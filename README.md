@@ -1,4 +1,5 @@
-# kasir_app
+# posarus
+posarus is Local-first, encrypted pos and inventory app built for small businesses. Built with Flutter and SQLCipher, support Android and Windows.
 
 A new Flutter project.
 
