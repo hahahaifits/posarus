@@ -206,6 +206,68 @@ UI Bagian 7 boleh dimulai.**
 Urutan: setup, auth, products, pos, stock, reports, backup, settings.
 `features/` tidak boleh impor `core/db/` langsung (wajib lewat `domain/services/`).
 
+**Status Gelombang 2 (20 Des 2026, ▶): `products` + `pos` selesai; sisa
+`stock`, `reports`, `backup`, `settings` belum dikerjakan.**
+
+- Migrasi `v002_product_price.dart`: `ALTER TABLE product_units ADD COLUMN
+  sell_price INTEGER NOT NULL DEFAULT 0 CHECK (sell_price >= 0)`. Alasan:
+  harga jual default per satuan harus `INTEGER` dan dijaga DB; menyimpannya di
+  `settings` akan jadi JSON tanpa constraint dan rawan yatim. `v001` tidak
+  diubah; `docs/schema_v2.sql` + `docs/schema_v2.md` disinkronkan.
+  `currentSchemaVersion` sekarang mengikuti `v002Version` (2), dan
+  `test/backup/` memakai `currentSchemaVersion` (bukan angka `1` hardcoded).
+- Lapisan baca `lib/domain/queries/product_queries.dart` &
+  `pos_queries.dart`; facade tulis `lib/domain/services/product_service.dart`
+  & `pos_service.dart` menerima `AppSession`, sehingga `lib/features/` nol
+  impor `core/db/`.
+- `products`: daftar/cari, tambah/ubah (nama, kategori, satuan, barcode unik,
+  harga jual, aktif/nonaktif), stok awal + total modal lewat `postOpeningStock`
+  (mutasi `opening`, gudang default), hapus permanen hanya bila belum dirujuk
+  `stock_movements`/`transaction_items`/item transfer — selain itu ditolak
+  dengan saran nonaktifkan. Barcode duplikat dipetakan ke pesan ramah.
+- `pos`: scan barcode/Enter (USB scanner Windows) atau ketik nama (Android),
+  keranjang multi-item dengan pilih satuan, qty integer >= 1, ubah harga baris,
+  hapus baris, total/kembalian integer, tolak uang kurang, opsi "tolak jika
+  stok kurang" mengikuti kontrak `postSale` (`rejectIfInsufficientStock` +
+  `stockShortage`). Satu UUIDv7 per draft; draft diganti setiap keranjang
+  berubah dan setelah sukses, sehingga retry payload identik aman (idempoten)
+  dan `IdempotencyConflictException` dipetakan ke pesan "keranjang berubah".
+  Struk ringkas menampilkan nomor invoice, item, total, dibayar, kembalian.
+- Riwayat transaksi + void: alasan wajib, verifikasi PIN admin Gelombang 1
+  (`showStaffPinDialog` → `StaffPinService`, `Isolate.run`/backoff/lockout),
+  lalu `postVoid`; `VoidInvariantConflictException` dipetakan ke pesan "void
+  transaksi yang lebih baru dulu".
+- `HomeShell`: menu Kasir/POS dan Produk membuka layar baru; menu lain tetap
+  placeholder.
+- Verifikasi: `dart format --set-exit-if-changed` (0 changed), `flutter
+  analyze` (No issues), `flutter test test/features` (42/42), `flutter test
+  --timeout 120s` (288/288). Cek statis: tidak ada impor `core/db/` di
+  `lib/features/`, tidak ada `assert(`/`print(`/`debugPrint(`/
+  `UnimplementedError`/`double`/`REAL` di fitur baru.
+- Temuan: `docs/architecture.md` menaruh SQL tulis di `core/db/`, tetapi
+  `post_*` yang sudah ada memang memuat SQL tulis; facade baru mengikuti pola
+  tersebut dan menaruh SQL di `domain/services/`. Perlu keputusan pemilik bila
+  ingin menormalkan lokasi SQL tulis nanti.
+- Tindak lanjut audit Gelombang 2 (tetap ▶): 2 patch diterapkan.
+  1. Atomisitas `createProduct` + stok awal: `post_adjustment.dart` mengekstrak
+     `postOpeningStockInTransaction` (inti tanpa `inTransaction`, guard
+     `StateError` bila dipanggil di luar transaksi) dan `postOpeningStock` kini
+     hanya mendelegasikan di dalam `inTransaction` sehingga perilaku publiknya
+     sama. `product_service.dart` menulis `products` + `product_units` + audit
+     `product_create` + stok awal dalam SATU transaksi; kompensasi
+     `_deleteProductRow()` beserta `catch (_) {}` dihapus, jadi tidak ada lagi
+     audit yatim atau produk tanpa stok awal.
+  2. Tes: `products_service_test.dart` menambah uji rollback penuh (exception
+     tetap dilempar; `products`/`product_units`/`stock_movements`/`audit_log`
+     tidak bertambah, termasuk tidak ada `product_create` yatim);
+     `migrator_test.dart` menambah upgrade nyata v001 berisi data (produk,
+     satuan, transaksi, item, ledger) -> v002 yang memastikan data lama identik,
+     `sell_price` unit lama `0`, dan `CHECK (sell_price >= 0)` menolak negatif.
+  Verifikasi patch: `dart format --set-exit-if-changed` (0 changed), `flutter
+  analyze` (No issues), `flutter test test/db/migrator_test.dart
+  test/features/products_service_test.dart --timeout 120s` (13/13), `flutter
+  test --timeout 120s` (288/288).
+
 ## Bagian 8: Tes integrasi dan build ⬜
 Pintu keluar: 5 kriteria `acceptance_tests.md` lolos di Android dan Windows,
 APK + exe terbangun.

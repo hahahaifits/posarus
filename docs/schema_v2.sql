@@ -367,3 +367,12 @@ BEFORE DELETE ON audit_log
 BEGIN
     SELECT RAISE(ABORT, 'audit_log: DELETE ditolak (append-only)');
 END;
+
+------------------------------------------------------------------------------
+-- Migrasi v002: harga jual default per satuan.
+-- `product_units.sell_price` adalah harga master; `transaction_items.unit_price`
+-- tetap snapshot harga saat transaksi.
+------------------------------------------------------------------------------
+
+ALTER TABLE product_units
+    ADD COLUMN sell_price INTEGER NOT NULL DEFAULT 0 CHECK (sell_price >= 0);

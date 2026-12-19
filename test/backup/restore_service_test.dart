@@ -52,7 +52,7 @@ void main() {
       tempRoot: tempRoot,
     );
 
-    expect(result.userVersion, 1);
+    expect(result.userVersion, currentSchemaVersion);
     expect(result.transactionCount, 1);
     expect(result.cipherVersion, isNotEmpty);
     expect(result.autoBackupPath, isNotNull);
@@ -69,7 +69,7 @@ void main() {
     expect(restored['stock_movements'], equals(expected['stock_movements']));
     expect(restored['audit_log'], equals(expected['audit_log']));
     expect(restored['products'], equals(expected['products']));
-    expect(restored['user_version'], 1);
+    expect(restored['user_version'], currentSchemaVersion);
     expect(restored['integrity'], ['ok']);
     expect(restored['foreign_keys'], isEmpty);
 

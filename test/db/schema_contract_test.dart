@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kasir_app/core/db/migrations/rebuild.dart';
 import 'package:kasir_app/core/db/migrations/v001_init.dart';
+import 'package:kasir_app/core/db/migrations/v002_product_price.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 import '_support.dart';
@@ -97,13 +98,16 @@ void main() {
       expect(names, hasLength(13));
     });
 
-    test('4. DDL v001 identik dengan docs/schema_v2.sql', () {
+    test('4. DDL v001 + v002 identik dengan docs/schema_v2.sql', () {
       final file = File('docs/schema_v2.sql');
       expect(file.existsSync(), isTrue);
       final expected = parseSchemaStatements(file.readAsStringSync())
           .map(normalizeSql)
           .toList();
-      final actual = v001Statements.map(normalizeSql).toList();
+      final actual = [
+        ...v001Statements,
+        ...v002Statements,
+      ].map(normalizeSql).toList();
 
       expect(actual, hasLength(expected.length));
       for (var i = 0; i < expected.length; i++) {

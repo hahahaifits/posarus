@@ -7,6 +7,8 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/services/app_bootstrap.dart';
+import '../pos/pos_screen.dart';
+import '../products/products_screen.dart';
 import '../setup/setup_screen.dart';
 import 'change_password_dialog.dart';
 
@@ -36,6 +38,18 @@ class HomeShell extends StatelessWidget {
     }
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Kata sandi admin sudah diganti.')),
+    );
+  }
+
+  void _openPos(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => PosScreen(session: session)),
+    );
+  }
+
+  void _openProducts(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => ProductsScreen(session: session)),
     );
   }
 
@@ -88,9 +102,27 @@ class HomeShell extends StatelessWidget {
             const SizedBox(height: 16),
             Text('Menu Utama', style: theme.textTheme.titleMedium),
             const SizedBox(height: 8),
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.point_of_sale),
+                title: const Text('Kasir / POS'),
+                subtitle: const Text('Scan barcode, bayar, dan lihat struk'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => _openPos(context),
+              ),
+            ),
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.inventory_2),
+                title: const Text('Produk'),
+                subtitle: const Text(
+                  'Tambah produk, satuan, barcode, dan harga jual',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => _openProducts(context),
+              ),
+            ),
             for (final item in const <({IconData icon, String label})>[
-              (icon: Icons.point_of_sale, label: 'Kasir / POS'),
-              (icon: Icons.inventory_2, label: 'Produk'),
               (icon: Icons.warehouse, label: 'Stok & Gudang'),
               (icon: Icons.bar_chart, label: 'Laporan'),
               (icon: Icons.backup, label: 'Cadangan / Backup'),

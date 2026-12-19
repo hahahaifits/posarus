@@ -1,0 +1,151 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kasir_app/domain/queries/product_queries.dart';
+import 'package:kasir_app/domain/services/app_bootstrap.dart';
+import 'package:kasir_app/domain/services/pos_service.dart';
+import 'package:kasir_app/domain/services/product_service.dart';
+import 'package:kasir_app/domain/services/staff_pin_service.dart';
+import 'package:kasir_app/features/pos/pos_screen.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '_support.dart';
+
+class _FakePinPosService extends PosService {
+  _FakePinPosService({required super.session});
+
+  @override
+  Future<StaffPinCheck> verifyAdminPin(String pin) async {
+    return const StaffPinCheck(
+      outcome: StaffPinOutcome.verified,
+      failedAttempts: 0,
+    );
+  }
+}
+
+void main() {
+  late Directory directory;
+  late SetupResult setup;
+  late ProductCatalogRow product;
+
+  setUp(() async {
+    directory = createTestDirectory('posarus_pos_screen');
+    setup = await fastSetup(testPaths(directory));
+    product = ProductService(session: setup.session).createProduct(
+      const CreateProductRequest(
+        name: 'Kopi Sachet',
+        units: [
+          ProductUnitInput(
+            name: 'pcs',
+            barcode: '8991234567890',
+            conversionFactor: 1,
+            isBaseUnit: true,
+            sellPrice: 5000,
+          ),
+        ],
+        openingQty: 10,
+        openingTotalValue: 40000,
+      ),
+    );
+  });
+
+  tearDown(() {
+    if (setup.session.isOpen) {
+      setup.session.lock();
+    }
+    deleteTestDirectory(directory);
+  });
+
+  Future<void> pumpPos(WidgetTester tester, {PosService? service}) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PosScreen(session: setup.session, service: service),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('scan barcode lalu bayar menampilkan struk dan riwayat', (
+    WidgetTester tester,
+  ) async {
+    await pumpPos(tester);
+
+    await tester.enterText(find.byKey(const Key('pos-scan')), '8991234567890');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Kopi Sachet'), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('pos-total'))).data,
+      'Rp 5.000',
+    );
+
+    await tester.enterText(find.byKey(const Key('paid-amount')), '10000');
+    await tester.pump();
+    expect(find.textContaining('Kembalian: Rp 5.000'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('pay-button')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Struk Pembayaran'), findsOneWidget);
+    expect(find.textContaining('Kembalian'), findsWidgets);
+    await tester.tap(find.text('Selesai'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Riwayat'));
+    await tester.pumpAndSettle();
+    expect(find.text('Void'), findsOneWidget);
+  });
+
+  testWidgets('uang kurang ditolak di layar kasir', (
+    WidgetTester tester,
+  ) async {
+    await pumpPos(tester);
+
+    await tester.enterText(find.byKey(const Key('pos-scan')), '8991234567890');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('paid-amount')), '1000');
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('pay-button')));
+    await tester.pump();
+
+    expect(find.textContaining('kurang dari total'), findsOneWidget);
+    expect(find.text('Struk Pembayaran'), findsNothing);
+  });
+
+  testWidgets('void dari riwayat meminta alasan dan PIN admin', (
+    WidgetTester tester,
+  ) async {
+    final service = _FakePinPosService(session: setup.session);
+    await pumpPos(tester, service: service);
+
+    await tester.enterText(find.byKey(const Key('pos-scan')), '8991234567890');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('paid-amount')), '5000');
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('pay-button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Selesai'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Riwayat'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Void'));
+    await tester.pumpAndSettle();
+    expect(find.text('Alasan void'), findsOneWidget);
+    await tester.tap(find.text('Lanjut'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('PIN Admin'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).last, '1234');
+    await tester.tap(find.text('Setujui'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Void'), findsOneWidget);
+    expect(
+      ProductService(session: setup.session).findProduct(product.id)?.stockQty,
+      10,
+    );
+  });
+}

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kasir_app/core/db/database.dart';
 import 'package:kasir_app/core/db/db_audit.dart';
+import 'package:kasir_app/core/db/migrations/migrator.dart';
 import 'package:kasir_app/domain/backup/backup_errors.dart';
 import 'package:kasir_app/domain/backup/backup_service.dart';
 import 'package:kasir_app/domain/backup/restore_service.dart';
@@ -130,7 +131,7 @@ void main() {
       appVersion: '9.9.9',
     );
 
-    expect(result.manifest.userVersion, 1);
+    expect(result.manifest.userVersion, currentSchemaVersion);
     expect(result.manifest.transactionCount, 1);
     expect(result.manifest.appVersion, '9.9.9');
     expect(result.manifest.createdAt, fixtureTime);

@@ -59,10 +59,15 @@ Constraint tabel: `CHECK (stock_qty > 0 OR stock_value = 0)` — jika qty global
 | `barcode` | `TEXT` | ya | — | `UNIQUE` |
 | `conversion_factor` | `INTEGER` | tidak | — | `CHECK (conversion_factor > 0)` |
 | `is_base_unit` | `INTEGER` | tidak | `0` | `CHECK (is_base_unit IN (0,1))` |
+| `sell_price` | `INTEGER` | tidak | `0` | `CHECK (sell_price >= 0)`; ditambahkan migrasi v002 |
 | `created_at` | `TEXT` | tidak | — | — |
 | `updated_at` | `TEXT` | tidak | — | — |
 
 Constraint tabel: `CHECK (is_base_unit = 0 OR conversion_factor = 1)`.
+
+`sell_price` adalah harga jual default per satuan dalam rupiah utuh. Harga ini
+hanya master; `transaction_items.unit_price` tetap menyimpan snapshot harga
+saat transaksi dibuat sehingga perubahan harga tidak mengubah dokumen lama.
 
 Indeks unik parsial `idx_product_units_one_base_per_product` menjamin
 **maksimal** satu unit dasar per produk di level DB. Jaminan **tepat satu**
