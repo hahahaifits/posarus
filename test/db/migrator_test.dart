@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kasir_app/core/db/migrations/migrator.dart';
 import 'package:kasir_app/core/db/migrations/rebuild.dart';
+import 'package:kasir_app/core/db/migrations/v001_init.dart';
 import 'package:kasir_app/core/errors.dart';
 import 'package:sqlite3/sqlite3.dart';
 
@@ -10,8 +11,91 @@ int _count(Database db, String type) =>
         ]).first['n']
         as int;
 
+List<Map<String, Object?>> _rows(Database db, String sql) => [
+  for (final row in db.select(sql)) {for (final key in row.keys) key: row[key]},
+];
+
+const String _t = '2026-12-01T00:00:00.000Z';
+
+/// Membuat DB persis seperti hasil rilis v001 (DDL v001 + user_version 1).
+void _applyV001(Database db) {
+  for (final statement in v001Statements) {
+    db.execute(statement);
+  }
+  db.userVersion = 1;
+}
+
+/// Data sampel v001: master, dokumen penjualan, ledger, dan cache produk.
+void _seedV001Data(Database db) {
+  db.execute(
+    'INSERT INTO staff_users (id, name, role, pin_hash, pin_salt, '
+    'created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    ['s1', 'Admin', 'admin', 'hash', 'salt', _t, _t],
+  );
+  db.execute(
+    'INSERT INTO warehouses (id, name, is_default, created_at, updated_at) '
+    'VALUES (?, ?, 1, ?, ?)',
+    ['w1', 'Gudang Utama', _t, _t],
+  );
+  db.execute(
+    'INSERT INTO products (id, sku, name, category, is_active, cost_known, '
+    'stock_qty, stock_value, last_cost, created_at, updated_at) '
+    'VALUES (?, ?, ?, ?, 1, 1, 3, 12000, 4000, ?, ?)',
+    ['p1', 'SKU-1', 'Kopi Sachet', 'Minuman', _t, _t],
+  );
+  db.execute(
+    'INSERT INTO product_units (id, product_id, name, barcode, '
+    'conversion_factor, is_base_unit, created_at, updated_at) '
+    'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    ['pu1', 'p1', 'pcs', '8990000000001', 1, 1, _t, _t],
+  );
+  db.execute(
+    'INSERT INTO product_units (id, product_id, name, barcode, '
+    'conversion_factor, is_base_unit, created_at, updated_at) '
+    'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    ['pu2', 'p1', 'dus', '8990000000002', 12, 0, _t, _t],
+  );
+  db.execute(
+    'INSERT INTO transactions (id, invoice_number, warehouse_id, staff_id, '
+    'status, payment_method, total_amount, paid_amount, change_amount, '
+    'created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [
+      't1',
+      'TS01-261201-0001',
+      'w1',
+      's1',
+      'completed',
+      'cash',
+      10000,
+      20000,
+      10000,
+      _t,
+      _t,
+    ],
+  );
+  db.execute(
+    'INSERT INTO transaction_items (id, transaction_id, product_id, '
+    'product_unit_id, qty, conversion_factor, qty_base, unit_price, '
+    'line_total, value_applied, created_at) '
+    'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    ['ti1', 't1', 'p1', 'pu1', 2, 1, 2, 5000, 10000, 8000, _t],
+  );
+  db.execute(
+    'INSERT INTO stock_movements (id, product_id, warehouse_id, movement_type, '
+    'qty_delta, value_delta, ref_type, ref_id, created_by, created_at, note) '
+    'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    ['sm1', 'p1', 'w1', 'opening', 5, 20000, 'opening', null, 's1', _t, null],
+  );
+  db.execute(
+    'INSERT INTO stock_movements (id, product_id, warehouse_id, movement_type, '
+    'qty_delta, value_delta, ref_type, ref_id, created_by, created_at, note) '
+    'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    ['sm2', 'p1', 'w1', 'sale', -2, -8000, 'transaction', 't1', 's1', _t, null],
+  );
+}
+
 void main() {
-  test('migrate menaikkan user_version 0 -> 1 dan membuat 12 tabel', () {
+  test('migrate menaikkan user_version 0 -> 2 dan membuat 12 tabel', () {
     final db = sqlite3.openInMemory();
     addTearDown(db.close);
     db.execute('PRAGMA foreign_keys = ON');
@@ -20,7 +104,7 @@ void main() {
     migrate(db);
 
     expect(db.userVersion, currentSchemaVersion);
-    expect(db.userVersion, 1);
+    expect(db.userVersion, 2);
     expect(_count(db, 'table'), 12);
     expect(_count(db, 'trigger'), 13);
     expect(foreignKeyViolations(db), isEmpty);
@@ -38,7 +122,7 @@ void main() {
     migrate(db);
     migrate(db);
 
-    expect(db.userVersion, 1);
+    expect(db.userVersion, 2);
     expect(_count(db, 'table'), tablesAfterFirst);
     expect(_count(db, 'trigger'), triggersAfterFirst);
   });
@@ -61,5 +145,90 @@ void main() {
       ),
     );
     expect(db.userVersion, currentSchemaVersion + 1);
+  });
+
+  test('migrate 1 -> 2 menjaga seluruh data v001 dan sell_price default 0', () {
+    final db = sqlite3.openInMemory();
+    addTearDown(db.close);
+    db.execute('PRAGMA foreign_keys = ON');
+
+    _applyV001(db);
+    expect(db.userVersion, 1);
+    _seedV001Data(db);
+
+    final productsBefore = _rows(db, 'SELECT * FROM products ORDER BY id');
+    final unitsBefore = _rows(
+      db,
+      'SELECT id, product_id, name, barcode, conversion_factor, is_base_unit, '
+      'created_at, updated_at FROM product_units ORDER BY id',
+    );
+    final transactionsBefore = _rows(
+      db,
+      'SELECT * FROM transactions ORDER BY id',
+    );
+    final itemsBefore = _rows(
+      db,
+      'SELECT * FROM transaction_items ORDER BY id',
+    );
+    final movementsBefore = _rows(
+      db,
+      'SELECT * FROM stock_movements ORDER BY id',
+    );
+    expect(productsBefore, hasLength(1));
+    expect(unitsBefore, hasLength(2));
+    expect(transactionsBefore, hasLength(1));
+    expect(itemsBefore, hasLength(1));
+    expect(movementsBefore, hasLength(2));
+
+    migrate(db);
+
+    expect(db.userVersion, 2);
+    expect(db.userVersion, currentSchemaVersion);
+
+    // Data v001 tidak boleh berubah sedikit pun.
+    expect(_rows(db, 'SELECT * FROM products ORDER BY id'), productsBefore);
+    expect(
+      _rows(db, 'SELECT * FROM transactions ORDER BY id'),
+      transactionsBefore,
+    );
+    expect(
+      _rows(db, 'SELECT * FROM transaction_items ORDER BY id'),
+      itemsBefore,
+    );
+    expect(
+      _rows(db, 'SELECT * FROM stock_movements ORDER BY id'),
+      movementsBefore,
+    );
+
+    final unitsAfter = _rows(
+      db,
+      'SELECT id, product_id, name, barcode, conversion_factor, is_base_unit, '
+      'created_at, updated_at, sell_price FROM product_units ORDER BY id',
+    );
+    expect(unitsAfter, hasLength(unitsBefore.length));
+    for (var index = 0; index < unitsBefore.length; index++) {
+      expect(unitsAfter[index]['sell_price'], 0);
+      final withoutPrice = {...unitsAfter[index]}..remove('sell_price');
+      expect(withoutPrice, unitsBefore[index]);
+    }
+
+    db.execute("UPDATE product_units SET sell_price = 6500 WHERE id = 'pu1'");
+    expect(
+      _rows(
+        db,
+        "SELECT sell_price FROM product_units WHERE id = 'pu1'",
+      ).single['sell_price'],
+      6500,
+    );
+    expect(
+      () => db.execute(
+        "UPDATE product_units SET sell_price = -1 WHERE id = 'pu1'",
+      ),
+      throwsA(isA<SqliteException>()),
+    );
+
+    expect(foreignKeyViolations(db), isEmpty);
+    expect(db.select('PRAGMA integrity_check').first.columnAt(0), 'ok');
+    expect(db.select('PRAGMA user_version').first.columnAt(0), 2);
   });
 }

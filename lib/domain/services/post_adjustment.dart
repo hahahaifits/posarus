@@ -221,12 +221,35 @@ PostAdjustmentResult postAdjustment(
 }
 
 /// Mencatat stok awal (mutasi `opening`) secara idempoten.
+///
+/// Membuka transaksi sendiri sehingga perilaku publik tidak berubah. Pemanggil
+/// yang sudah punya transaksi aktif (mis. pembuatan master produk + stok awal)
+/// memakai [postOpeningStockInTransaction].
 PostAdjustmentResult postOpeningStock(
   Database db,
   PostOpeningRequest request, {
   Clock? clock,
   UuidV7Generator? ids,
+}) => db.inTransaction(
+  () => postOpeningStockInTransaction(db, request, clock: clock, ids: ids),
+);
+
+/// Inti [postOpeningStock] tanpa membuka transaksi baru.
+///
+/// Wajib dipanggil di dalam transaksi milik pemanggil agar master produk dan
+/// stok awal commit/rollback bersama. Melempar [StateError] bila dipanggil di
+/// luar transaksi supaya tidak ada tulisan setengah jadi.
+PostAdjustmentResult postOpeningStockInTransaction(
+  Database db,
+  PostOpeningRequest request, {
+  Clock? clock,
+  UuidV7Generator? ids,
 }) {
+  if (db.autocommit) {
+    throw StateError(
+      'postOpeningStockInTransaction wajib dipanggil di dalam transaksi.',
+    );
+  }
   if (!isUuidV7(request.openingRefId)) {
     throw const DomainValidationException('openingRefId harus UUIDv7.');
   }
@@ -251,95 +274,93 @@ PostAdjustmentResult postOpeningStock(
     'note': request.note,
   };
 
-  return db.inTransaction(() {
-    final existingAudit = db.select(
-      'SELECT details FROM audit_log WHERE event_type = ? AND entity_type = ? '
-      'AND entity_id = ? AND instr(details, ?) > 0 '
-      'ORDER BY created_at LIMIT 1',
-      [
-        'opening',
-        'product',
-        request.productId,
-        _refFragment(request.openingRefId),
-      ],
-    );
-    if (existingAudit.isNotEmpty) {
-      final original = existingAudit.first['details'] as String?;
-      if (!_matchesStoredPayload(original, requestPayload)) {
-        throw const IdempotencyConflictException();
-      }
-      return _replayAdjustment(
-        db,
-        PostAdjustmentRequest(
-          adjustmentRefId: request.openingRefId,
-          warehouseId: warehouseId,
-          productId: request.productId,
-          qtyDelta: request.qty,
-          createdBy: createdBy,
-        ),
-        movementType: 'opening',
-      );
+  final existingAudit = db.select(
+    'SELECT details FROM audit_log WHERE event_type = ? AND entity_type = ? '
+    'AND entity_id = ? AND instr(details, ?) > 0 '
+    'ORDER BY created_at LIMIT 1',
+    [
+      'opening',
+      'product',
+      request.productId,
+      _refFragment(request.openingRefId),
+    ],
+  );
+  if (existingAudit.isNotEmpty) {
+    final original = existingAudit.first['details'] as String?;
+    if (!_matchesStoredPayload(original, requestPayload)) {
+      throw const IdempotencyConflictException();
     }
-    _rejectExistingMovement(db, request.openingRefId);
-
-    final product = readProduct(db, request.productId);
-    final cost = applyPurchaseCost(
-      qtyStok: product.stockQty,
-      stockValue: product.stockValue,
-      qtyBeli: request.qty,
-      totalBayar: request.totalValue,
-      lastCost: product.lastCost,
-      costKnown: product.costKnown,
-    );
-    final newQty = cost.qty;
-    final newValue = cost.stockValue;
-    final valueDelta = subtractInt64(newValue, product.stockValue);
-    final lastCost = divRoundHalfUp(request.totalValue, request.qty);
-    final costKnown = product.costKnown == 1 || request.totalValue > 0 ? 1 : 0;
-
-    insertMovement(
+    return _replayAdjustment(
       db,
-      ids: idGen,
-      productId: request.productId,
-      warehouseId: warehouseId,
+      PostAdjustmentRequest(
+        adjustmentRefId: request.openingRefId,
+        warehouseId: warehouseId,
+        productId: request.productId,
+        qtyDelta: request.qty,
+        createdBy: createdBy,
+      ),
       movementType: 'opening',
-      qtyDelta: request.qty,
-      valueDelta: valueDelta,
-      refType: 'opening',
-      refId: request.openingRefId,
-      createdBy: createdBy,
-      createdAt: createdAt,
-      note: request.note,
     );
-    updateProductCache(
-      db,
-      productId: request.productId,
-      stockQty: newQty,
-      stockValue: newValue,
-      costKnown: costKnown,
-      lastCost: lastCost,
-      updatedAt: createdAt,
-    );
-    insertAuditLog(
-      db,
-      ids: idGen,
-      eventType: 'opening',
-      entityType: 'product',
-      entityId: request.productId,
-      actorId: createdBy,
-      approvedBy: null,
-      details: canonicalJson({...requestPayload, 'value_delta': valueDelta}),
-      createdAt: createdAt,
-    );
+  }
+  _rejectExistingMovement(db, request.openingRefId);
 
-    return PostAdjustmentResult(
-      productId: request.productId,
-      qtyDelta: request.qty,
-      valueDelta: valueDelta,
-      stockQty: newQty,
-      stockValue: newValue,
-    );
-  });
+  final product = readProduct(db, request.productId);
+  final cost = applyPurchaseCost(
+    qtyStok: product.stockQty,
+    stockValue: product.stockValue,
+    qtyBeli: request.qty,
+    totalBayar: request.totalValue,
+    lastCost: product.lastCost,
+    costKnown: product.costKnown,
+  );
+  final newQty = cost.qty;
+  final newValue = cost.stockValue;
+  final valueDelta = subtractInt64(newValue, product.stockValue);
+  final lastCost = divRoundHalfUp(request.totalValue, request.qty);
+  final costKnown = product.costKnown == 1 || request.totalValue > 0 ? 1 : 0;
+
+  insertMovement(
+    db,
+    ids: idGen,
+    productId: request.productId,
+    warehouseId: warehouseId,
+    movementType: 'opening',
+    qtyDelta: request.qty,
+    valueDelta: valueDelta,
+    refType: 'opening',
+    refId: request.openingRefId,
+    createdBy: createdBy,
+    createdAt: createdAt,
+    note: request.note,
+  );
+  updateProductCache(
+    db,
+    productId: request.productId,
+    stockQty: newQty,
+    stockValue: newValue,
+    costKnown: costKnown,
+    lastCost: lastCost,
+    updatedAt: createdAt,
+  );
+  insertAuditLog(
+    db,
+    ids: idGen,
+    eventType: 'opening',
+    entityType: 'product',
+    entityId: request.productId,
+    actorId: createdBy,
+    approvedBy: null,
+    details: canonicalJson({...requestPayload, 'value_delta': valueDelta}),
+    createdAt: createdAt,
+  );
+
+  return PostAdjustmentResult(
+    productId: request.productId,
+    qtyDelta: request.qty,
+    valueDelta: valueDelta,
+    stockQty: newQty,
+    stockValue: newValue,
+  );
 }
 
 PostAdjustmentResult _replayAdjustment(

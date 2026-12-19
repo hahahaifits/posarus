@@ -7,9 +7,10 @@ import '../../errors.dart';
 import '../database.dart';
 import 'rebuild.dart';
 import 'v001_init.dart';
+import 'v002_product_price.dart';
 
 /// Versi skema terbaru yang dikenal aplikasi ini.
-const int currentSchemaVersion = v001Version;
+const int currentSchemaVersion = v002Version;
 
 /// Menaikkan `PRAGMA user_version` dari versi saat ini ke
 /// [currentSchemaVersion].
@@ -33,6 +34,9 @@ void migrate(Database db) {
 
   if (from < v001Version) {
     _apply(db, v001Version, v001Statements);
+  }
+  if (from < v002Version) {
+    _apply(db, v002Version, v002Statements);
   }
 
   if (db.userVersion != currentSchemaVersion) {
