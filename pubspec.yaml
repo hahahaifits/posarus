@@ -33,10 +33,9 @@ dependencies:
   material_ui: ^1.1.0
 
   # The following adds the Cupertino Icons font to your application.
-  # Use with the CupertinoIcons class for iOS style icons.
+    # Use with the CupertinoIcons class for iOS style icons.
   cupertino_icons: ^1.0.8
   sqlite3: ^3.9.3
-  sqlcipher_flutter_libs: ^0.7.0+eol
   path_provider: ^2.1.7
 
 dev_dependencies:
@@ -49,6 +48,14 @@ dev_dependencies:
   # package. See that file for information about deactivating specific lint
   # rules and activating additional ones.
   flutter_lints: ^6.0.0
+
+# Aktifkan build SQLCipher untuk package:sqlite3 3.x (pengganti
+# sqlcipher_flutter_libs yang sudah EOL / tidak berisi kode apa pun).
+# Struktur mengikuti doc/hook.md paket sqlite3-3.9.3.
+hooks:
+  user_defines:
+    sqlite3:
+      source: sqlcipher
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec

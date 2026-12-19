@@ -55,3 +55,6 @@ app.*.map.json
 
 # Auth Key
 auth_meta.json
+
+GEMINI.md
+AGENTS.md
