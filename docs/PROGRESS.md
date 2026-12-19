@@ -562,3 +562,32 @@ int divRoundHalfUp(int a, int b) {
     salah) yang memang diharapkan, bukan kegagalan.
   - Hanya `docs/PROGRESS.md` yang diubah pada langkah ini; tidak ada file kode
     yang disentuh dan tidak ada `git add`/`git commit`/`git push`.
+- 19 Desember 2026: **Gelombang 1 Bagian 7 ditulis**: onboarding setup, auth
+  admin, helper PIN staf, dan shell `lib/main.dart`.
+  - Facade tipis `lib/domain/services/app_bootstrap.dart` (setup, buka/kunci
+    sesi, ganti kata sandi, reset lewat recovery key) dan
+    `lib/domain/services/staff_pin_service.dart` (verifikasi PIN + backoff
+    atomik) agar `lib/features/` tidak mengimpor `core/db/`.
+  - Setup: nama toko, zona waktu (bawaan `+07:00`), kata sandi admin +
+    ulangan, PIN admin opsional; membuat DEK baru, membungkus slot `admin`
+    dan `recovery` di `auth_meta.json`, migrasi `v001`, satu gudang default,
+    settings (`store_name`, `store_timezone`, `device_code`,
+    `last_invoice_seq`), lalu menampilkan recovery key sekali dengan
+    peringatan dan checkbox sebelum masuk.
+  - Auth: masuk kata sandi dengan pesan ramah bila salah, "Lupa kata sandi?"
+    lewat recovery key (bungkus ulang DEK yang sama; DB tidak dienkripsi
+    ulang), ganti kata sandi, dan "Kunci / Keluar" yang menutup DB serta
+    membersihkan DEK dari memori. `widget_test.dart` diubah agar memakai
+    `PosarusApp` dengan injeksi folder/pemeriksaan `auth_meta` stub (tanpa
+    `path_provider` atau disk asli di fake async).
+  - Verifikasi: `dart format --set-exit-if-changed lib/main.dart
+    lib/features/setup lib/features/auth test/features test/widget_test.dart`
+    exit 0 (13 file, 0 changed); `flutter analyze` bersih;
+    `flutter test test/features` = **19/19 lulus**;
+    `flutter test --timeout 120s` penuh = **264/264 lulus**.
+  - Catatan lingkungan: `flutter test` bawaan (timeout 30 dtk) gagal hanya di
+    5 tes `test/crypto/auth_meta_test.dart` karena PBKDF2 600.000 iterasi di
+    mesin ini butuh 5,3-9,1 dtk per panggilan (tes 26-51 dtk). Tidak ada
+    perubahan `test/crypto/`; tes yang sama lulus dengan `--timeout 120s`.
+  - Bagian 7 tetap ▶; gelombang berikutnya: products, pos, stock, reports,
+    backup, settings. Tidak ada `git add`/`git commit`/`git push`.
