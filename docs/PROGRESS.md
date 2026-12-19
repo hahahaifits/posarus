@@ -25,8 +25,8 @@ Legenda: ✅ selesai | ▶ sedang dikerjakan | ⏭ berikutnya | ⬜ nanti | ⛔ 
 | 1 | Spike SQLCipher | ✅ | Laporan lengkap + keputusan metode snapshot |
 | 2 | Dokumen: `architecture.md`, `rules.md`, `schema_v2.sql`, `schema_v2.md`, `acceptance_tests.md` | ✅ | Skema SQL lolos dijalankan di SQLite, tes penerimaan tertulis |
 | 3 | `lib/core/db/`: open_db, pragma, migrasi bernomor, `db_audit.dart` | ✅ | `test/db/` lolos (buka DB, migrasi, audit cache) |
-| 4 | `lib/core/crypto/`: KDF, HKDF, AES-256-GCM, key slot, recovery key, PIN | ▶ | `test/crypto/` lolos, ganti password tanpa enkripsi ulang |
-| 5 | `lib/domain/services/`: `costing.dart`, `post_sale`, `post_purchase`, `post_void`, `post_adjustment`, `post_transfer` | ⬜ | `test/domain/` lolos (invarian nilai persediaan) |
+| 4 | `lib/core/crypto/`: KDF, HKDF, AES-256-GCM, key slot, recovery key, PIN | ✅ | `test/crypto/` lolos, ganti password tanpa enkripsi ulang |
+| 5 | `lib/domain/services/`: `costing.dart`, `post_sale`, `post_purchase`, `post_void`, `post_adjustment`, `post_transfer` | ▶ | `test/domain/` lolos (invarian nilai persediaan) |
 | 6 | `lib/domain/backup/`: audit cache, snapshot `VACUUM INTO`, `.enc`, manifest, restore | ⬜ | `test/backup/` lolos (backup, restore, integrity_check) |
 | 7 | Fitur UI `lib/features/`: setup, auth, products, pos, stock, reports, backup, settings | ⬜ | Tiap fitur: tes penerimaan terkait lolos |
 | 8 | Tes integrasi (5 kriteria) dan build APK + exe | ⬜ | 5 kriteria lolos di Android dan Windows |
@@ -131,7 +131,7 @@ Pintu keluar: `test/db/` lolos.
 - Verifikasi akhir: `flutter analyze` = No issues found!;
   `flutter test test/db` = All tests passed! (60).
 
-## Bagian 4: `lib/core/crypto/` ▶
+## Bagian 4: `lib/core/crypto/` ✅
 Pintu keluar: `test/crypto/` lolos, ganti password tanpa enkripsi ulang.
 
 - `kdf.dart` (PBKDF2-HMAC-SHA256, 600.000 iterasi), `hkdf.dart` (label terpisah
@@ -144,7 +144,7 @@ Pintu keluar: `test/crypto/` lolos, ganti password tanpa enkripsi ulang.
 - **Catatan dependensi:** paket `cryptography: ^2.9.0` sudah tercantum di
   `pubspec.yaml` (tidak diubah pada sesi ini).
 
-**Status implementasi (19 Desember 2026, kripto inti selesai; tetap ▶):**
+**Status implementasi (19 Desember 2026, kripto inti selesai; ✅):**
 - `kdf.dart`: PBKDF2-HMAC-SHA256 `package:cryptography`, default 600.000
   iterasi/output 32 byte, salt CSPRNG, varian `Isolate.run` lewat fungsi
   top-level, validasi asynchronous, dan zeroing buffer password byte sementara.
@@ -172,9 +172,9 @@ Pintu keluar: `test/crypto/` lolos, ganti password tanpa enkripsi ulang.
   (run sebelumnya 7.043 ms), diukur dengan Stopwatch pada pemanggilan langsung.
 - Cek statis `lib/core/crypto/`: tidak ada impor UI/`core/db`, `print(`,
   `debugPrint(`, atau sisa `UnimplementedError`.
-- Bagian 4 **tetap `▶`** menunggu verifikasi pemilik; belum ditutup menjadi ✅.
+- Bagian 4 **✅** ditutup sesuai verifikasi pemilik; Bagian 5 (`lib/domain/services/`) menjadi ▶.
 
-## Bagian 5: `lib/domain/services/` ⬜
+## Bagian 5: `lib/domain/services/` ▶
 Pintu keluar: `test/domain/` lolos.
 
 - `costing.dart` (fungsi murni, memakai `divRoundHalfUp`), lalu `post_sale`,
@@ -333,6 +333,12 @@ int divRoundHalfUp(int a, int b) {
 - **Durasi KDF:** sekitar 7,0-7,2 detik per PBKDF2 600k pada Windows sesi ini;
   pemakaian background isolate wajib dipertahankan untuk UI. Durasi Android perlu
   diukur pada perangkat nyata saat gerbang Android tersedia.
+- **Parameter PIN belum disimpan:** `PinService.createPin` & `verifyPin` masih
+  memakai default PBKDF2 600.000 iterasi (~7 detik di laptop); tinjau ulang saat
+  benchmark Android (1d-android) dan pertimbangkan simpan jumlah iterasi di
+  `PinRecord` bila parameter diubah nanti.
+- **Batas atas iterasi KDF:** `KdfParams.fromJson` belum memiliki batas atas
+  `kdf_iterations` (baru validasi `< 1`).
 
 ## Catatan
 - 19 Desember 2026: Bagian 1 ditutup. `spike/sqlcipher_check.dart` dijadikan
@@ -390,3 +396,6 @@ int divRoundHalfUp(int a, int b) {
   lulus setelah koreksi IKM yang diizinkan pemilik. API publik/tipe tetap;
   hasil benchmark dan batas keamanan dicatat di Bagian 4/Temuan. Bagian 4 tetap ▶
   dan tidak ada `git add`/`git commit` yang dijalankan.
+- 19 Desember 2026: **Bagian 4 ditutup** (✅) setelah verifikasi pemilik; Bagian 5
+  (`lib/domain/services/`) ditandai ▶. Tidak ada file kode yang diubah dan tidak
+  ada `git add`/`git commit`/`git push` pada langkah penutupan ini.
