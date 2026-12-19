@@ -1,0 +1,261 @@
+-- posarus / kasir_app — skema DB v2 (SQLite 3 / SQLCipher 4).
+--
+-- SUMBER UTAMA skema. File ini dijalankan apa adanya di tes Bagian 3 dan
+-- wajib tetap selaras dengan docs/schema_v2.md.
+--
+-- Konvensi:
+--   * ID entitas  : TEXT PRIMARY KEY berisi UUIDv7.
+--   * Waktu       : TEXT ISO-8601 UTC, contoh 2026-12-19T03:04:05.000Z.
+--   * Uang & qty  : INTEGER (rupiah utuh / satuan terkecil), bukan floating point.
+--   * Semua tabel : STRICT agar SQLite menolak nilai non-INTEGER untuk kolom
+--                   INTEGER dan nilai non-TEXT untuk kolom TEXT.
+--   * File ini hanya berisi DDL. Kunci DB, foreign key, dan WAL diatur oleh
+--     open_db (lihat docs/rules.md) sebelum file ini dijalankan.
+--
+-- Cache vs sumber kebenaran:
+--   * products.stock_qty   = CACHE dari SUM(stock_movements.qty_delta)
+--                            untuk seluruh gudang.
+--   * products.stock_value = CACHE dari SUM(stock_movements.value_delta)
+--                            untuk seluruh gudang; CHECK >= 0.
+--   * qty per gudang TIDAK disimpan sebagai kolom cache. Nilainya selalu
+--     diturunkan dari stock_movements(product_id, warehouse_id).
+--   * stock_movements adalah buku besar append-only: trigger menolak UPDATE
+--     dan DELETE. Koreksi dilakukan dengan mutasi baru (void/opname/rusak).
+
+-------------------------------------------------------------------------------
+-- Lapisan MASTER
+-------------------------------------------------------------------------------
+
+CREATE TABLE products (
+    id           TEXT    PRIMARY KEY NOT NULL,
+    sku          TEXT    UNIQUE,
+    name         TEXT    NOT NULL,
+    category     TEXT,
+    is_active    INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+    cost_known   INTEGER NOT NULL DEFAULT 0 CHECK (cost_known IN (0, 1)),
+    stock_qty    INTEGER NOT NULL DEFAULT 0,
+    stock_value  INTEGER NOT NULL DEFAULT 0 CHECK (stock_value >= 0),
+    last_cost    INTEGER NOT NULL DEFAULT 0 CHECK (last_cost >= 0),
+    created_at   TEXT    NOT NULL,
+    updated_at   TEXT    NOT NULL
+) STRICT;
+
+CREATE TABLE product_units (
+    id                TEXT    PRIMARY KEY NOT NULL,
+    product_id        TEXT    NOT NULL REFERENCES products (id) ON DELETE CASCADE,
+    name              TEXT    NOT NULL,
+    barcode           TEXT    UNIQUE,
+    conversion_factor INTEGER NOT NULL CHECK (conversion_factor > 0),
+    is_base_unit      INTEGER NOT NULL DEFAULT 0 CHECK (is_base_unit IN (0, 1)),
+    created_at        TEXT    NOT NULL,
+    updated_at        TEXT    NOT NULL,
+    CHECK (is_base_unit = 0 OR conversion_factor = 1)
+) STRICT;
+
+CREATE UNIQUE INDEX idx_product_units_one_base_per_product
+    ON product_units (product_id)
+    WHERE is_base_unit = 1;
+
+CREATE INDEX idx_product_units_product_id
+    ON product_units (product_id);
+
+-- Tabel pelanggan ada, tetapi UI-nya ditunda (lihat docs/architecture.md).
+CREATE TABLE customers (
+    id         TEXT    PRIMARY KEY NOT NULL,
+    name       TEXT    NOT NULL,
+    phone      TEXT,
+    address    TEXT,
+    notes      TEXT,
+    is_active  INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+    created_at TEXT    NOT NULL,
+    updated_at TEXT    NOT NULL
+) STRICT;
+
+CREATE TABLE staff_users (
+    id              TEXT    PRIMARY KEY NOT NULL,
+    name            TEXT    NOT NULL UNIQUE,
+    role            TEXT    NOT NULL CHECK (role IN ('admin', 'cashier')),
+    pin_hash        TEXT    NOT NULL,
+    pin_salt        TEXT    NOT NULL,
+    failed_attempts INTEGER NOT NULL DEFAULT 0 CHECK (failed_attempts >= 0),
+    locked_until    TEXT,
+    is_active       INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+    created_at      TEXT    NOT NULL,
+    updated_at      TEXT    NOT NULL
+) STRICT;
+
+CREATE TABLE warehouses (
+    id         TEXT    PRIMARY KEY NOT NULL,
+    name       TEXT    NOT NULL UNIQUE,
+    is_default INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1)),
+    is_active  INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+    created_at TEXT    NOT NULL,
+    updated_at TEXT    NOT NULL
+) STRICT;
+
+CREATE UNIQUE INDEX idx_warehouses_one_default
+    ON warehouses (is_default)
+    WHERE is_default = 1;
+
+-- Key-value toko. "key" dikutip karena merupakan kata kunci SQLite.
+CREATE TABLE settings (
+    id         TEXT PRIMARY KEY NOT NULL,
+    "key"      TEXT NOT NULL UNIQUE,
+    value      TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+) STRICT;
+
+-------------------------------------------------------------------------------
+-- Lapisan BUKU BESAR (append-only)
+-------------------------------------------------------------------------------
+
+CREATE TABLE stock_movements (
+    id            TEXT    PRIMARY KEY NOT NULL,
+    product_id    TEXT    NOT NULL REFERENCES products (id) ON DELETE RESTRICT,
+    warehouse_id  TEXT    NOT NULL REFERENCES warehouses (id) ON DELETE RESTRICT,
+    movement_type TEXT    NOT NULL CHECK (movement_type IN (
+                              'opening',
+                              'purchase',
+                              'sale',
+                              'void_sale',
+                              'adjustment',
+                              'transfer_out',
+                              'transfer_in'
+                          )),
+    qty_delta     INTEGER NOT NULL,
+    value_delta   INTEGER NOT NULL,
+    ref_type      TEXT    NOT NULL CHECK (ref_type IN (
+                              'opening',
+                              'purchase',
+                              'transaction',
+                              'transfer',
+                              'adjustment'
+                          )),
+    ref_id        TEXT,
+    created_by    TEXT    REFERENCES staff_users (id) ON DELETE RESTRICT,
+    created_at    TEXT    NOT NULL,
+    note          TEXT
+) STRICT;
+
+CREATE INDEX idx_stock_movements_product_warehouse_created_at
+    ON stock_movements (product_id, warehouse_id, created_at);
+
+CREATE INDEX idx_stock_movements_ref_id
+    ON stock_movements (ref_id);
+
+CREATE TRIGGER trg_stock_movements_reject_update
+BEFORE UPDATE ON stock_movements
+BEGIN
+    SELECT RAISE(ABORT, 'stock_movements append-only: UPDATE ditolak');
+END;
+
+CREATE TRIGGER trg_stock_movements_reject_delete
+BEFORE DELETE ON stock_movements
+BEGIN
+    SELECT RAISE(ABORT, 'stock_movements append-only: DELETE ditolak');
+END;
+
+-------------------------------------------------------------------------------
+-- Lapisan DOKUMEN
+-------------------------------------------------------------------------------
+
+CREATE TABLE transactions (
+    id             TEXT    PRIMARY KEY NOT NULL,
+    -- Format: {4 karakter kode perangkat}-{yymmdd zona toko}-{urutan}
+    invoice_number TEXT    NOT NULL UNIQUE,
+    warehouse_id   TEXT    NOT NULL REFERENCES warehouses (id) ON DELETE RESTRICT,
+    customer_id    TEXT    REFERENCES customers (id) ON DELETE SET NULL,
+    staff_id       TEXT    NOT NULL REFERENCES staff_users (id) ON DELETE RESTRICT,
+    status         TEXT    NOT NULL DEFAULT 'completed'
+                           CHECK (status IN ('completed', 'voided')),
+    payment_method TEXT    NOT NULL
+                           CHECK (payment_method IN ('cash', 'qris', 'transfer')),
+    total_amount   INTEGER NOT NULL CHECK (total_amount >= 0),
+    paid_amount    INTEGER NOT NULL CHECK (paid_amount >= 0),
+    change_amount  INTEGER NOT NULL CHECK (change_amount >= 0),
+    -- Diisi saat void: admin yang menyetujui dengan PIN.
+    approved_by    TEXT    REFERENCES staff_users (id) ON DELETE RESTRICT,
+    voided_at      TEXT,
+    void_reason    TEXT,
+    created_at     TEXT    NOT NULL,
+    updated_at     TEXT    NOT NULL,
+    CHECK (paid_amount = total_amount + change_amount),
+    CHECK (status <> 'voided' OR approved_by IS NOT NULL),
+    CHECK (status <> 'voided' OR voided_at IS NOT NULL),
+    CHECK (invoice_number GLOB
+        '[0-9A-Za-z][0-9A-Za-z][0-9A-Za-z][0-9A-Za-z]-[0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9]*')
+) STRICT;
+
+CREATE INDEX idx_transactions_created_at_status
+    ON transactions (created_at, status);
+
+CREATE TABLE transaction_items (
+    id                TEXT    PRIMARY KEY NOT NULL,
+    transaction_id    TEXT    NOT NULL REFERENCES transactions (id) ON DELETE RESTRICT,
+    product_id        TEXT    NOT NULL REFERENCES products (id) ON DELETE RESTRICT,
+    product_unit_id   TEXT    NOT NULL REFERENCES product_units (id) ON DELETE RESTRICT,
+    qty               INTEGER NOT NULL CHECK (qty > 0),
+    conversion_factor INTEGER NOT NULL CHECK (conversion_factor > 0),
+    qty_base          INTEGER NOT NULL CHECK (qty_base > 0),
+    unit_price        INTEGER NOT NULL CHECK (unit_price >= 0),
+    line_total        INTEGER NOT NULL CHECK (line_total >= 0),
+    -- Nilai persediaan yang benar-benar dipotong untuk baris ini. Dipakai
+    -- post_void untuk mengembalikan nilai tepat sebesar value_applied.
+    value_applied     INTEGER NOT NULL CHECK (value_applied >= 0),
+    created_at        TEXT    NOT NULL,
+    CHECK (qty_base = qty * conversion_factor),
+    CHECK (line_total = qty * unit_price)
+) STRICT;
+
+CREATE INDEX idx_transaction_items_transaction_id
+    ON transaction_items (transaction_id);
+
+CREATE INDEX idx_transaction_items_product_id
+    ON transaction_items (product_id);
+
+CREATE TABLE stock_transfers (
+    id                TEXT    PRIMARY KEY NOT NULL,
+    from_warehouse_id TEXT    NOT NULL REFERENCES warehouses (id) ON DELETE RESTRICT,
+    to_warehouse_id   TEXT    NOT NULL REFERENCES warehouses (id) ON DELETE RESTRICT,
+    status            TEXT    NOT NULL DEFAULT 'draft'
+                              CHECK (status IN ('draft', 'completed')),
+    created_by        TEXT    NOT NULL REFERENCES staff_users (id) ON DELETE RESTRICT,
+    completed_at      TEXT,
+    note              TEXT,
+    created_at        TEXT    NOT NULL,
+    updated_at        TEXT    NOT NULL,
+    CHECK (from_warehouse_id <> to_warehouse_id),
+    CHECK (status = 'draft' OR completed_at IS NOT NULL)
+) STRICT;
+
+CREATE TABLE stock_transfer_items (
+    id                TEXT    PRIMARY KEY NOT NULL,
+    transfer_id       TEXT    NOT NULL REFERENCES stock_transfers (id) ON DELETE CASCADE,
+    product_id        TEXT    NOT NULL REFERENCES products (id) ON DELETE RESTRICT,
+    product_unit_id   TEXT    NOT NULL REFERENCES product_units (id) ON DELETE RESTRICT,
+    qty               INTEGER NOT NULL CHECK (qty > 0),
+    conversion_factor INTEGER NOT NULL CHECK (conversion_factor > 0),
+    qty_base          INTEGER NOT NULL CHECK (qty_base > 0),
+    created_at        TEXT    NOT NULL,
+    CHECK (qty_base = qty * conversion_factor)
+) STRICT;
+
+CREATE INDEX idx_stock_transfer_items_transfer_id
+    ON stock_transfer_items (transfer_id);
+
+CREATE TABLE audit_log (
+    id          TEXT PRIMARY KEY NOT NULL,
+    event_type  TEXT NOT NULL,
+    entity_type TEXT,
+    entity_id   TEXT,
+    actor_id    TEXT REFERENCES staff_users (id) ON DELETE RESTRICT,
+    approved_by TEXT REFERENCES staff_users (id) ON DELETE RESTRICT,
+    details     TEXT,
+    created_at  TEXT NOT NULL
+) STRICT;
+
+CREATE INDEX idx_audit_log_created_at
+    ON audit_log (created_at);
+
+CREATE INDEX idx_audit_log_entity
+    ON audit_log (entity_type, entity_id);

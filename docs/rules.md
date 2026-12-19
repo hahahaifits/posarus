@@ -1,0 +1,242 @@
+# Aturan bisnis & teknis posarus (`kasir_app`)
+
+Status: **draf Bagian 2**, menunggu audit model kuat. Semua aturan di sini
+adalah keputusan terkunci. Berhenti dan tanya pemilik bila implementasi
+bertentangan dengan aturan ini. Skema yang mengikat ada di
+`docs/schema_v2.sql`.
+
+## 1. Tiga aturan besi
+
+1. **Buku besar adalah kebenaran.** Stok = `SUM(stock_movements.qty_delta)` dan
+   nilai persediaan = `SUM(stock_movements.value_delta)`. Kolom stok/nilai di
+   tabel master hanya **cache turunan** dan wajib dicocokkan oleh `db_audit`.
+2. **Satu peristiwa = satu DB transaction.** Dokumen, mutasi, cache, dan audit
+   ditulis sekaligus. Tidak boleh ada mutasi tanpa dokumen atau cache yang
+   tertinggal.
+3. **Koreksi lewat mutasi baru.** `stock_movements` append-only: trigger menolak
+   `UPDATE` dan `DELETE`. Koreksi dilakukan dengan void, opname, barang rusak,
+   atau transfer balik. Tidak pernah mengedit/menghapus baris lama.
+
+## 2. Uang, qty, dan tipe data
+
+- Uang dalam rupiah utuh. Qty dalam satuan terkecil. Keduanya `INTEGER`
+  (integer 64-bit native, bukan web). **Dilarang `double`/`REAL`.**
+- Tidak ada pembulatan implisit dari floating point. Semua pembagian memakai
+  `divRoundHalfUp`.
+- Tabel memakai `STRICT`; SQLite menolak nilai non-`INTEGER` untuk kolom
+  `INTEGER`.
+- ID entitas = UUIDv7 `TEXT PRIMARY KEY`.
+- Waktu = ISO-8601 UTC `TEXT`, contoh `2026-12-19T03:04:05.000Z`.
+
+## 3. Helper pembulatan tunggal
+
+```dart
+int divRoundHalfUp(int a, int b) {
+  if (a < 0 || b <= 0) throw ArgumentError('divRoundHalfUp: a>=0 dan b>0');
+  return (a + b ~/ 2) ~/ b;
+}
+```
+
+- **Dilarang memakai `assert`** untuk guard uang/qty karena hilang di build
+  release. Guard wajib `throw`.
+- `a < 0` atau `b <= 0` selalu error; pemanggil harus memastikan input valid.
+- Hanya fungsi ini yang boleh membulatkan nilai uang/qty. Tidak ada helper
+  pembulatan kedua.
+
+## 4. Enam aturan `stock_value`
+
+`stock_value` adalah nilai persediaan **global per produk** (semua gudang).
+Invarian: `stock_value >= 0`, dan jika qty global `<= 0` maka
+`stock_value = 0`.
+
+Notasi: `qty_stok`/`stock_value` = nilai sebelum peristiwa; `qty_beli`,
+`qty_jual`, `total_bayar` bilangan bulat.
+
+1. **Beli saat stok awal `>= 0`** — tambah `total_bayar` tanpa pembagian.
+2. **Beli saat stok awal `< 0`** — jika `stok_akhir <= 0`, tambah `0`; jika
+   `stok_akhir > 0`, tambah
+   `divRoundHalfUp(stok_akhir * total_bayar, qty_beli)`.
+   `stok_akhir = qty_stok + qty_beli`.
+3. **Jual normal (`qty_jual < qty_stok`)** — kurangi sebesar
+   `divRoundHalfUp(stock_value * qty_jual, qty_stok)`.
+4. **Jual habis atau jual nyebrang nol** (dari `qty_stok > 0` menjadi
+   `stok_akhir <= 0`) — potong **seluruh** sisa `stock_value` tanpa pembagian.
+5. **Jual saat qty awal `<= 0`** — nilai yang dipotong tetap `0`. Modal unit
+   memakai `last_cost` bila `cost_known = 1`, atau `0` bila `cost_known = 0`.
+6. **Void** — mutasi cermin: `qty_delta` dan `value_delta` dinegasikan tepat
+   dari mutasi penjualan asli, sehingga nilai yang dikembalikan sama persis
+   dengan `transaction_items.value_applied`.
+
+Aturan tambahan:
+
+- Pembelian memperbarui `last_cost` (modal unit terakhir) dan menandai
+  `cost_known = 1` bila nilai pembelian diketahui.
+- Nilai yang dipotong untuk satu baris jual disimpan di
+  `transaction_items.value_applied`; jangan menghitung ulang saat void.
+
+## 5. Lazy onboarding & `cost_known`
+
+- Produk boleh dibuat saat penjualan/pembelian pertama tanpa data modal lengkap.
+- `cost_known = 0` berarti modal belum diketahui. Penjualan tetap boleh;
+  nilai persediaan yang dipotong `0`.
+- Saat pembelian pertama dengan harga diketahui, isi `last_cost`, set
+  `cost_known = 1`, dan mulai membentuk `stock_value` sesuai §4.
+- `cost_known` tidak boleh direset ke `0` selama masih ada stok/nilai.
+
+## 6. Gudang default
+
+- Saat setup dibuat **tepat satu** gudang default (`warehouses.is_default = 1`).
+- Indeks unik parsial menolak lebih dari satu gudang default.
+- Semua transaksi dan mutasi wajib punya `warehouse_id NOT NULL`.
+- Gudang default dipakai bila kasir tidak memilih gudang. Mengganti default
+  harus tetap menyisakan tepat satu default.
+- Qty per gudang selalu dihitung dari `stock_movements`; tidak ada kolom cache
+  qty per gudang.
+
+## 7. Transfer stok
+
+- `stock_transfers.status`: `draft` atau `completed`.
+- `from_warehouse_id <> to_warehouse_id` (dibatasi `CHECK`).
+- Qty tiap item `> 0` (dibatasi `CHECK`).
+- **Draft** tidak menyentuh stok dan boleh diubah/dihapus.
+- **Completed** menulis `transfer_out` (negatif) dan `transfer_in` (positif)
+  dengan `ref_id` yang sama, dalam satu DB transaction. `value_delta` transfer
+  = `0` karena nilai global produk tidak berubah.
+- Transfer completed **tidak bisa dibatalkan**. Koreksi dilakukan dengan
+  transfer balik (arah berlawanan).
+
+## 8. Stok minus
+
+- Stok minus **diizinkan** dengan peringatan kecil di UI.
+- Opsi "tolak jika stok kurang" bersifat opsional dan **default mati**.
+- Penjualan saat qty `<= 0` tetap mencatat mutasi dan mengikuti aturan nilai §4
+  butir 5. `stock_value` tidak boleh negatif.
+
+## 9. Void & PIN admin
+
+- Kasir mengajukan void; **PIN admin** disetujui di tempat.
+- `transactions.status` berubah `completed` -> `voided`, `approved_by` diisi
+  admin, `voided_at` diisi, dan `audit_log` mencatat aktor + approver.
+- Void menulis mutasi cermin untuk setiap mutasi penjualan asli, dengan
+  `ref_type = 'transaction'` dan `ref_id` transaksi yang sama.
+- Nilai yang dikembalikan tepat sebesar `value_applied` tiap baris; qty
+  dikembalikan ke gudang asal.
+- Transaksi `voided` tidak boleh di-void lagi. Transaksi void tidak dihapus.
+- Tanpa PIN admin yang valid, tombol void harus gagal dan tidak menulis apa pun.
+
+## 10. Produk aktif/nonaktif
+
+- Menonaktifkan produk = `products.is_active = 0`. Produk hilang dari daftar
+  POS tetapi riwayat, mutasi, dan item transaksi tetap utuh.
+- Hapus permanen **hanya** jika produk belum punya baris di `stock_movements`
+  dan belum punya baris di `transaction_items`. Jika ragu, nonaktifkan.
+- `product_units` boleh dihapus hanya jika tidak direferensikan item transaksi
+  atau transfer.
+
+## 11. Satuan & barcode
+
+- Barcode **hanya** di `product_units.barcode` dan `UNIQUE`.
+- Dilarang menambah `products.barcode` atau `idx_products_barcode`.
+- Tepat satu unit dasar per produk: indeks unik parsial
+  `WHERE is_base_unit = 1`.
+- Unit dasar wajib `conversion_factor = 1` (`CHECK`).
+- `conversion_factor` disimpan sebagai snapshot di item transaksi/transfer saat
+  dokumen dibuat; perubahan master tidak mengubah dokumen lama.
+
+## 12. Nomor invoice
+
+- Format: `{4 karakter kode perangkat}-{yymmdd}-{urutan}`.
+- `invoice_number` `UNIQUE`.
+- `yymmdd` dihitung memakai **zona waktu toko** (`settings.store_timezone`),
+  bukan UTC.
+- Urutan naik per perangkat; `settings.last_invoice_seq` boleh dipakai sebagai
+  cache, tetapi keunikan tetap dijaga constraint DB.
+- `created_at` tetap UTC.
+
+### 12.1 Idempotency checkout
+
+- `transactions.id` (UUIDv7) dibuat **sekali** saat checkout dimulai dan dipakai
+  ulang untuk setiap retry/double-tap.
+- `post_sale` wajib memeriksa `transactions.id` di dalam DB transaction yang
+  sama sebelum menulis item/mutasi. Jika sudah ada, kembalikan hasil lama atau
+  lempar error terdefinisi; jangan menulis item/mutasi kedua kali.
+- Constraint PK/UNIQUE di DB adalah jaring pengaman terakhir, bukan alasan untuk
+  menulis item lebih dulu.
+- Pembelian memakai `ref_id` UUIDv7 yang sama untuk seluruh `stock_movements`
+  dengan `ref_type = 'purchase'`; `audit_log.entity_id` memakai `ref_id` itu.
+
+## 13. Waktu: UTC vs zona toko
+
+- Semua timestamp di DB (`created_at`, `updated_at`, `voided_at`,
+  `locked_until`, `completed_at`) = UTC ISO-8601.
+- Zona waktu toko disimpan di `settings.store_timezone` dan hanya dipakai untuk:
+  - komponen `yymmdd` nomor invoice,
+  - batas "hari ini"/laporan harian,
+  - tampilan tanggal/jam.
+- Jangan menyimpan waktu lokal ke DB.
+
+## 14. Migrasi skema
+
+- Versi skema = `PRAGMA user_version`.
+- Migrasi bernomor di `lib/core/db/migrations/`.
+- Pola wajib: buat tabel baru -> salin data -> ganti nama.
+- Saat rebuild: `foreign_keys = OFF` -> buat/salin -> ganti nama ->
+  `foreign_keys = ON` -> `PRAGMA foreign_key_check`.
+- Migrasi harus idempoten terhadap versi yang sudah diterapkan dan tidak boleh
+  kehilangan data.
+- Perubahan skema wajib memperbarui `docs/schema_v2.sql` dan
+  `docs/schema_v2.md` pada commit yang sama.
+
+## 15. Urutan PRAGMA dan koneksi
+
+Setiap koneksi baru:
+
+1. `PRAGMA key = "x'<64 hex dek>'";` (raw hex 32 byte)
+2. `PRAGMA foreign_keys = ON;`
+3. `PRAGMA journal_mode = WAL;`
+
+- Urutan ini wajib. Jangan mengaktifkan WAL sebelum key/foreign key.
+- Setelah membuka, verifikasi `PRAGMA cipher_version` non-kosong. Kosong =
+  berhenti (anti-fallback).
+- `docs/schema_v2.sql` tidak memuat `PRAGMA key`.
+- `PRAGMA foreign_keys` bersifat per koneksi dan tidak boleh dimatikan di luar
+  alur migrasi yang terkontrol.
+
+## 16. Backup & restore
+
+- Snapshot konsisten memakai `VACUUM INTO ?`. **Dilarang** menyalin file `.db`
+  mentah saat WAL aktif.
+- `VACUUM INTO` gagal bila file tujuan sudah ada; gunakan nama unik.
+- Paket backup: `.enc` + `auth_meta.json` + manifest (versi skema, versi app,
+  hash, jumlah transaksi, `cipher_version`).
+- Restore: dekripsi ke file temp -> `PRAGMA integrity_check` -> cocokkan
+  manifest -> backup DB lama -> swap. Jika salah satu langkah gagal, DB aktif
+  tidak boleh berubah.
+- Setelah restore, jalankan audit cache dan `PRAGMA foreign_key_check`.
+
+## 17. Keamanan & batas jujur
+
+- Password admin: PBKDF2-HMAC-SHA256 600.000 iterasi -> HKDF label `KEK` dan
+  `Auth Key` -> unwrap DEK. Verifikasi password = tag GCM slot `admin` valid.
+- Slot `recovery` membungkus DEK yang sama. Recovery key ditampilkan sekali.
+- AES-256-GCM nonce 12 byte acak baru setiap enkripsi.
+- `PRAGMA rekey` dipakai saat kunci diganti agar backup lama tidak bisa dibuka
+  dengan kunci baru.
+- PIN staf = otorisasi UI + jejak audit, **bukan** lapisan enkripsi. Backoff
+  memakai `failed_attempts`/`locked_until`.
+- Tidak ada backdoor, tidak ada pemulihan data tanpa password/recovery key valid.
+- Dilarang memakai `sqlcipher_flutter_libs`, `sqlite3_flutter_libs`, `sqflite`,
+  atau `sqlcipher_library_windows`.
+
+## 18. Invariant DB yang harus dijaga
+
+- `stock_movements` append-only.
+- `products.stock_value >= 0`; qty `<= 0` => nilai `0` (dijaga domain + audit).
+- `product_units`: satu unit dasar per produk, `conversion_factor = 1`.
+- `transactions`: `paid_amount = total_amount + change_amount`; status void
+  wajib punya `approved_by` dan `voided_at`; invoice unik dan sesuai format.
+- `stock_transfers`: asal != tujuan; item `qty > 0`.
+- `transaction_items.value_applied >= 0` dan disimpan permanen.
+- Semua FK memakai `ON DELETE RESTRICT` kecuali yang eksplisit di skema
+  (`product_units` -> produk `CASCADE`, `stock_transfer_items` -> transfer
+  `CASCADE`, `transactions.customer_id` -> customer `SET NULL`).

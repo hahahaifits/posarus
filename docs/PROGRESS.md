@@ -1,0 +1,244 @@
+# PROGRESS: posarus (kasir UMKM) - Flutter + SQLCipher
+
+Dokumen ini adalah SATU-SATUNYA sumber status proyek. Disimpan di
+`docs/PROGRESS.md`, encoding UTF-8 tanpa BOM, dan di-track Git (tidak lagi
+di-ignore). Jangan membuat salinan kedua di root repo.
+
+## Aturan kerja (untuk pemilik dan agen AI)
+1. Baca file ini dulu. Kerjakan **hanya bagian bertanda ▶**.
+2. Bagian berikutnya baru dimulai setelah **Pintu keluar** bagian sebelumnya terpenuhi.
+3. Satu bagian = satu commit (atau satu rangkaian commit) dan satu laporan singkat.
+4. Di akhir sesi: ubah tanda, isi Catatan, jangan menyentuh file di luar bagian aktif.
+5. Jika menemukan masalah di bagian lain, catat di "Temuan", jangan diperbaiki diam-diam.
+6. **Aturan transisi bagian:** saat Bagian N ditutup, ubah Bagian N menjadi ✅
+   dan tandai Bagian N+1 menjadi ▶ **dalam commit yang sama**.
+7. Item ⛔ di Bagian 1 adalah **gerbang tertunda**: tidak menahan
+   Bagian 2-6, tetapi **WAJIB ✅ sebelum Bagian 7** (`lib/features/` UI) dimulai.
+
+Legenda: ✅ selesai | ▶ sedang dikerjakan | ⏭ berikutnya | ⬜ nanti | ⛔ terblokir
+
+## Ringkasan
+
+| # | Bagian | Status | Pintu keluar |
+|---|---|---|---|
+| 0 | Scaffold proyek, folder, dependensi | ✅ | `flutter pub get` sukses |
+| 1 | Spike SQLCipher | ✅ | Laporan lengkap + keputusan metode snapshot |
+| 2 | Dokumen: `architecture.md`, `rules.md`, `schema_v2.sql`, `schema_v2.md`, `acceptance_tests.md` | ▶ | Skema SQL lolos dijalankan di SQLite, tes penerimaan tertulis |
+| 3 | `lib/core/db/`: open_db, pragma, migrasi bernomor, `db_audit.dart` | ⬜ | `test/db/` lolos (buka DB, migrasi, audit cache) |
+| 4 | `lib/core/crypto/`: KDF, HKDF, AES-256-GCM, key slot, recovery key, PIN | ⬜ | `test/crypto/` lolos, ganti password tanpa enkripsi ulang |
+| 5 | `lib/domain/services/`: `costing.dart`, `post_sale`, `post_purchase`, `post_void`, `post_adjustment`, `post_transfer` | ⬜ | `test/domain/` lolos (invarian nilai persediaan) |
+| 6 | `lib/domain/backup/`: audit cache, snapshot `VACUUM INTO`, `.enc`, manifest, restore | ⬜ | `test/backup/` lolos (backup, restore, integrity_check) |
+| 7 | Fitur UI `lib/features/`: setup, auth, products, pos, stock, reports, backup, settings | ⬜ | Tiap fitur: tes penerimaan terkait lolos |
+| 8 | Tes integrasi (5 kriteria) dan build APK + exe | ⬜ | 5 kriteria lolos di Android dan Windows |
+
+## Bagian 0: Scaffold proyek, folder, dependensi ✅
+- Proyek Flutter `kasir_app`: folder `docs/ spike/ lib/core lib/domain lib/features test/`.
+- Dependensi aktif: `sqlite3 ^3.9.3`, `path_provider ^2.1.7`, `material_ui ^1.1.0`.
+- `sqlcipher_flutter_libs` **dihapus** (paket EOL tanpa kode).
+- Pintu keluar: `flutter pub get` sukses. ✅
+
+## Bagian 1: Spike SQLCipher ✅
+Pintu keluar: laporan lengkap + keputusan metode snapshot. **Terpenuhi.**
+
+| Langkah | Status | Bukti |
+|---|---|---|
+| 1a. Audit versi paket + perbaikan konfigurasi enkripsi | ✅ | `sqlcipher_flutter_libs` 0.7.0+eol dihapus; `hooks: user_defines: sqlite3: source: sqlcipher` di `pubspec.yaml` |
+| 1b. `flutter analyze spike/sqlcipher_check.dart spike/android_main.dart` bersih | ✅ | No issues found! |
+| 1b. `dart format --set-exit-if-changed` | ✅ | 0 changed |
+| 1c-pure-dart. Jalan di Windows tanpa runner | ✅ | `dart run spike/sqlcipher_check.dart` -> exit 0, 25 pemeriksaan lolos |
+| 1c-app-windows. `flutter run -d windows` | ⛔ | Gerbang tertunda: Visual Studio + workload "Desktop development with C++" belum terpasang |
+| 1d-android. `flutter run -d android -t spike/android_main.dart` | ⛔ | Gerbang tertunda: tidak ada perangkat/emulator (lihat Temuan) |
+| 1e. Laporan akhir + keputusan metode snapshot | ✅ | Snapshot = `VACUUM INTO ?` (lihat Keputusan terkunci) |
+
+**Hasil terverifikasi (Windows 10, pure Dart, `dart run`):**
+- Binary aktif: SQLCipher `4.21.0 community` di atas SQLite `3.54.1`
+  (SHA-256 DLL hook = entri `sqlcipher.x64.windows.dll` di `asset_hashes.dart`).
+- Pagar anti-fallback bekerja: `PRAGMA cipher_version` kosong -> exit 10, tanpa fallback.
+- Raw hex key 32 byte diterima; `journal_mode = WAL` aktif pada DB terenkripsi.
+- Header file bukan `SQLite format 3` (ciphertext + salt).
+- Tanpa kunci dan dengan kunci salah -> `SQLITE_NOTADB (26)`.
+- `foreign_keys = ON` menolak `INSERT` anak tanpa induk (`787`).
+- `VACUUM INTO ?`: terenkripsi, menolak kunci salah, `user_version 7 -> 7`,
+  `parents` & `children` sama, 2 trigger append-only ikut dan menolak `UPDATE`.
+- `sqlcipher_export()`: `user_version` langsung terbaca 0 (perilaku 7 -> 0);
+  setelah `PRAGMA snap.user_version = 7` sebelum `DETACH`, snapshot terbaca 7
+  dan seluruh pemeriksaan lain sama dengan `VACUUM INTO`.
+- `PRAGMA rekey` saat WAL aktif: kunci lama ditolak, kunci baru membuka data,
+  `integrity_check = ok`.
+- [INFO] Salin file `.db` mentah saat WAL aktif & belum checkpoint: 1 baris
+  terbaru HILANG (12288 byte vs -wal 4152 byte). Backup wajib `VACUUM INTO`,
+  bukan salin file.
+
+**Uji ulang di Android** (setelah 1d tidak terblokir): jalankan
+`flutter run -d android -t spike/android_main.dart`, pastikan layar menampilkan
+`LULUS: SQLCipher aktif, semua gate lolos.` dan `exitCode = 0`.
+## Bagian 2: Dokumen ▶
+Pintu keluar: skema SQL lolos dijalankan di SQLite + tes penerimaan tertulis.
+
+- `docs/architecture.md`: struktur folder, lapisan (master / buku besar / dokumen),
+  pintu tulis tunggal (`features/` dilarang impor `core/db/` langsung), daftar
+  layanan di `domain/services/`.
+- `docs/rules.md`: aturan bisnis + seluruh isi "Keputusan terkunci" di bawah.
+- `docs/schema_v2.sql`: **sumber utama** skema DB dan **dijalankan di tes**
+  (dibuka dengan `sqlite3` + dijalankan lewat migrasi Bagian 3).
+- `docs/schema_v2.md`: penjelasan selaras dengan `schema_v2.sql` (tidak boleh
+  menyimpang; kalau berubah, ubah keduanya dalam satu commit).
+- `docs/acceptance_tests.md`: 5 kriteria (bayar dua kali, listrik mati, dua kasir,
+  restore, role).
+- `spec.md` **tidak dipakai** (isi spesifikasi masuk ke `architecture.md` + `rules.md`).
+- Catatan: `docs/architecture.md`, `docs/rules.md`, `docs/schema_v2.md` saat ini
+  masih 0 byte (stub) dan belum boleh diisi sebelum Bagian 2 dikerjakan.
+
+## Bagian 3: `lib/core/db/` ⬜
+Pintu keluar: `test/db/` lolos.
+
+- `open_db`: buka DB + `PRAGMA key = "x'<64 hex dek>'"`, `foreign_keys = ON`,
+  `journal_mode = WAL` (urutan ini wajib, lihat Keputusan terkunci).
+- Verifikasi `PRAGMA cipher_version` non-kosong setiap buka DB; kosong = berhenti.
+- Migrasi bernomor lewat `PRAGMA user_version` dengan pola buat-salin-ganti-nama
+  (matikan `foreign_keys` sementara -> salin -> nyalakan -> `PRAGMA foreign_key_check`).
+- `db_audit.dart`: cocokkan cache stok/`stock_value` dengan `SUM(qty_delta)` dan
+  `SUM(value_delta)`.
+- Indeks wajib: `transaction_items(transaction_id)`, `transaction_items(product_id)`,
+  `stock_movements(product_id, warehouse_id, created_at)`, `stock_movements(ref_id)`,
+  `transactions(created_at, status)`.
+
+## Bagian 4: `lib/core/crypto/` ⬜
+Pintu keluar: `test/crypto/` lolos, ganti password tanpa enkripsi ulang.
+
+- `kdf.dart` (PBKDF2-HMAC-SHA256, 600.000 iterasi), `hkdf.dart` (label terpisah
+  untuk KEK dan Auth Key), `aead.dart` (AES-256-GCM, nonce 12 byte acak baru
+  setiap enkripsi), `auth_meta.dart`, `recovery_key.dart`, `pin_service.dart`.
+- Tanpa `password_hash` Bcrypt: verifikasi password = buka `wrapped_dek`
+  (tag GCM gagal = password salah).
+- PIN staf: hash + salt per user + `failed_attempts` & `locked_until` (backoff).
+  Batas jujur: otorisasi UI + jejak audit, bukan pagar keamanan.
+
+## Bagian 5: `lib/domain/services/` ⬜
+Pintu keluar: `test/domain/` lolos.
+
+- `costing.dart` (fungsi murni, memakai `divRoundHalfUp`), lalu `post_sale`,
+  `post_purchase`, `post_void`, `post_adjustment`, `post_transfer`.
+- Setiap peristiwa = satu DB transaction (dokumen + mutasi + cache).
+- Void = mutasi cermin; nilai dikembalikan tepat sebesar `value_applied`.
+
+## Bagian 6: `lib/domain/backup/` ⬜
+Pintu keluar: `test/backup/` lolos.
+
+- Urutan: audit cache -> snapshot `VACUUM INTO ?` -> paket `.enc` +
+  `auth_meta.json` + manifest (versi skema, versi app, hash, jumlah transaksi,
+  `cipher_version`).
+- Restore: file sementara -> `PRAGMA integrity_check` -> cocokkan manifest ->
+  backup DB lama otomatis -> baru swap.
+- `VACUUM INTO` gagal bila file tujuan sudah ada: hapus/beri nama unik dulu.
+
+## Bagian 7: Fitur UI `lib/features/` ⬜
+**Syarat masuk: semua item ⛔ di Bagian 1 sudah ✅.**
+Urutan: setup, auth, products, pos, stock, reports, backup, settings.
+`features/` tidak boleh impor `core/db/` langsung (wajib lewat `domain/services/`).
+
+## Bagian 8: Tes integrasi dan build ⬜
+Pintu keluar: 5 kriteria `acceptance_tests.md` lolos di Android dan Windows,
+APK + exe terbangun.
+
+## Keputusan terkunci
+- `sqlite3` `^3.9.3` dengan `hooks: user_defines: sqlite3: source: sqlcipher`
+  di `pubspec.yaml`. **JANGAN** pakai `sqlcipher4` (tidak dikenal 3.9.3 dan
+  melempar `ArgumentError`). `sqlcipher_flutter_libs` (EOL, tanpa kode) sudah
+  dihapus. Sebelum mengubah `pubspec.yaml` terkait `sqlite3`, **wajib cek versi
+  dan `doc/hook.md` lebih dulu, lalu usulkan dan tunggu konfirmasi pemilik**.
+- Jangan pakai `sqlcipher_library_windows`.
+- Snapshot backup: `VACUUM INTO ?`. Cadangan: `sqlcipher_export()` + salin
+  `PRAGMA snap.user_version` manual (ekspor tidak menyalin `user_version`,
+  terbaca 0). `VACUUM INTO` gagal jika file tujuan sudah ada. `journal_mode = WAL`
+  tersimpan di header DB; snapshot berdiri sendiri tanpa file `-wal`.
+- Uang dan qty = `INTEGER` (rupiah utuh, satuan terkecil). Dilarang `REAL`.
+- Helper pembulatan tunggal (integer 64-bit native, bukan web; **dilarang
+  `assert`** karena hilang di build release):
+```dart
+int divRoundHalfUp(int a, int b) {
+  if (a < 0 || b <= 0) throw ArgumentError('divRoundHalfUp: a>=0 dan b>0');
+  return (a + b ~/ 2) ~/ b;
+}
+```
+- Aturan nilai persediaan (`stock_value` global per produk; invarian
+  `qty <= 0 => stock_value = 0`, nilai tidak pernah negatif):
+  - Beli saat stok awal `>= 0`: tambah `total_bayar` (tanpa pembagian).
+  - Beli saat stok awal `< 0`: tambah `0` jika `stok_akhir <= 0`, atau
+    `divRoundHalfUp(stok_akhir * total_bayar, qty_beli)` jika `stok_akhir > 0`.
+  - Jual normal (`qty_jual < qty_stok`): modal =
+    `divRoundHalfUp(stock_value * qty_jual, qty_stok)`.
+  - Jual habis atau jual nyebrang nol (dari `qty_stok > 0` ke `<= 0`): potong
+    seluruh sisa `stock_value` (tanpa pembagian).
+  - Jual saat `qty` awal `<= 0`: nilai tetap `0` (modal unit pakai modal terakhir
+    atau `cost_known = 0`).
+- Void: mutasi cermin - `qty_delta` dan `value_delta` dinegasikan tepat dari
+  mutasi penjualan asli (`value_applied` dikembalikan persis).
+- `docs/schema_v2.sql` = sumber utama skema DB yang dijalankan di tes;
+  `docs/schema_v2.md` wajib selaras dengan `.sql`.
+
+**Keputusan terkunci lama (tetap berlaku):**
+- **3 aturan besi:** (1) stok dan `stock_value` = `SUM(qty_delta)` /
+  `SUM(value_delta)` di buku besar, kolom di tabel master hanya cache turunan;
+  (2) setiap peristiwa = satu DB transaction yang menulis dokumen, mutasi, dan
+  cache sekaligus; (3) koreksi lewat mutasi baru (void/opname/rusak/transfer
+  balik), tidak pernah mengedit atau menghapus baris lama.
+- `stock_movements` append-only: trigger menolak `UPDATE` dan `DELETE`
+  (`RAISE(ABORT, 'append-only')`).
+- Stok minus diizinkan dengan peringatan kecil ("tolak jika stok kurang"
+  opsional, default mati).
+- `warehouse_id` NOT NULL di mutasi dan transaksi; satu gudang default dibuat
+  saat setup; `qty` per gudang dari mutasi, `stock_value` global per produk.
+- Transfer: draft tidak menyentuh stok; completed menulis `transfer_out` +
+  `transfer_in` (`ref_id` sama) dalam satu transaksi; tidak bisa dibatalkan
+  (koreksi via transfer balik); asal != tujuan, qty > 0.
+- Void: kasir mengajukan, **PIN admin** menyetujui di tempat, `approved_by`
+  tercatat di `transactions` dan `audit_log`.
+- Produk dinonaktifkan (`is_active = 0`). Hapus permanen hanya jika belum ada
+  mutasi dan item transaksi.
+- Barcode hanya di `product_units` (`UNIQUE`); indeks unik parsial hanya satu
+  `is_base_unit = 1` per produk dengan `conversion_factor = 1`.
+- ID UUIDv7. Invoice `{kode perangkat}-{yymmdd zona toko}-{urutan}` (UNIQUE).
+  Waktu disimpan UTC ISO-8601, zona toko di `settings`.
+- `PRAGMA` per koneksi, urutan: `key` (raw hex), `foreign_keys = ON`,
+  `journal_mode = WAL`.
+- Backup: snapshot konsisten (bukan salin file mentah), manifest, restore lewat
+  file sementara + `PRAGMA integrity_check`, backup DB lama otomatis sebelum swap.
+
+## Temuan (diisi saat bekerja)
+- **⛔ `flutter run -d windows` terblokir** (gerbang tertunda): Visual
+  Studio + workload "Desktop development with C++" belum terpasang. Varian pure
+  Dart (`dart run`) tidak butuh Visual Studio dan sudah lolos.
+- **⛔ Uji 1d Android terblokir** (gerbang tertunda): `adb devices` kosong,
+  tanpa emulator/AVD/`system-images`/NDK. Saat perangkat siap jalankan
+  `flutter run -d android -t spike/android_main.dart`.
+- **Risiko build Android:** `android/app/build.gradle.kts` punya blok `kotlin {}`
+  sementara `plugins {}` hanya menerapkan `com.android.application` +
+  `dev.flutter.flutter-gradle-plugin` (tanpa `org.jetbrains.kotlin.android`),
+  dan `android/gradle.properties` memuat `android.builtInKotlin=false`.
+  Perlu diperiksa lebih dulu kalau build Android gagal.
+- `android/local.properties` hanya berisi `flutter.sdk` (tanpa `sdk.dir`).
+- Folder `lib/domain/queries/` ada di disk tetapi belum tercantum di arsitektur
+  yang disepakati. Putuskan di Bagian 2: definisikan di `docs/architecture.md`
+  atau hapus folder kosongnya.
+- `README.md` memiliki perubahan lama sebelum sesi Bagian 1 (jangan ikut
+  di-commit bersama pekerjaan Bagian 1).
+- `lib/main.dart` masih template Flutter (demo counter) dan `lib/` berisi 27
+  file stub 0 byte. Wajar untuk tahap ini, jangan diisi sebelum bagiannya aktif.
+
+## Catatan
+- 19 Desember 2026: Bagian 1 ditutup. `spike/sqlcipher_check.dart` dijadikan
+  runner bersama (`runSqlCipherSpike({Directory? baseDir})` -> `SpikeResult`
+  berisi log + `exitCode`, tanpa `exit()` di dalamnya); `spike/android_main.dart`
+  ditambahkan sebagai entry point Flutter tipis untuk 1d. Legacy `PROGRESS.md`
+  di root dihapus dan isinya dipindah ke file ini (UTF-8, di-track Git).
+- Bagian 2 dimulai: dokumen. Belum ada kode `lib/` yang ditulis.
+- 19 Desember 2026: draf Bagian 2 ditulis: `docs/architecture.md`,
+  `docs/rules.md`, `docs/schema_v2.sql`, `docs/schema_v2.md`,
+  `docs/acceptance_tests.md`. `docs/schema_v2.sql` diverifikasi lewat skrip Dart
+  sementara + `package:sqlite3` di DB in-memory: DDL PASS,
+  `PRAGMA foreign_key_check` kosong, `PRAGMA integrity_check = ok`, trigger
+  append-only menolak `UPDATE`/`DELETE`, dua unit dasar, barcode duplikat, dan
+  transfer asal=tujuan ditolak. Skrip sementara sudah dihapus.
+  **Bagian 2 tetap ▶** menunggu audit model kuat. `lib/domain/queries/`
+  didefinisikan di `docs/architecture.md` sebagai lapisan query baca.
