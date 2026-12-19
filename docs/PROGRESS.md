@@ -23,8 +23,8 @@ Legenda: ✅ selesai | ▶ sedang dikerjakan | ⏭ berikutnya | ⬜ nanti | ⛔ 
 |---|---|---|---|
 | 0 | Scaffold proyek, folder, dependensi | ✅ | `flutter pub get` sukses |
 | 1 | Spike SQLCipher | ✅ | Laporan lengkap + keputusan metode snapshot |
-| 2 | Dokumen: `architecture.md`, `rules.md`, `schema_v2.sql`, `schema_v2.md`, `acceptance_tests.md` | ▶ | Skema SQL lolos dijalankan di SQLite, tes penerimaan tertulis |
-| 3 | `lib/core/db/`: open_db, pragma, migrasi bernomor, `db_audit.dart` | ⬜ | `test/db/` lolos (buka DB, migrasi, audit cache) |
+| 2 | Dokumen: `architecture.md`, `rules.md`, `schema_v2.sql`, `schema_v2.md`, `acceptance_tests.md` | ✅ | Skema SQL lolos dijalankan di SQLite, tes penerimaan tertulis |
+| 3 | `lib/core/db/`: open_db, pragma, migrasi bernomor, `db_audit.dart` | ▶ | `test/db/` lolos (buka DB, migrasi, audit cache) |
 | 4 | `lib/core/crypto/`: KDF, HKDF, AES-256-GCM, key slot, recovery key, PIN | ⬜ | `test/crypto/` lolos, ganti password tanpa enkripsi ulang |
 | 5 | `lib/domain/services/`: `costing.dart`, `post_sale`, `post_purchase`, `post_void`, `post_adjustment`, `post_transfer` | ⬜ | `test/domain/` lolos (invarian nilai persediaan) |
 | 6 | `lib/domain/backup/`: audit cache, snapshot `VACUUM INTO`, `.enc`, manifest, restore | ⬜ | `test/backup/` lolos (backup, restore, integrity_check) |
@@ -72,8 +72,9 @@ Pintu keluar: laporan lengkap + keputusan metode snapshot. **Terpenuhi.**
 **Uji ulang di Android** (setelah 1d tidak terblokir): jalankan
 `flutter run -d android -t spike/android_main.dart`, pastikan layar menampilkan
 `LULUS: SQLCipher aktif, semua gate lolos.` dan `exitCode = 0`.
-## Bagian 2: Dokumen ▶
+## Bagian 2: Dokumen ✅
 Pintu keluar: skema SQL lolos dijalankan di SQLite + tes penerimaan tertulis.
+**Terpenuhi** (audit Kimi K3.1 Pro diterapkan; 41/41 pemeriksaan PASS).
 
 - `docs/architecture.md`: struktur folder, lapisan (master / buku besar / dokumen),
   pintu tulis tunggal (`features/` dilarang impor `core/db/` langsung), daftar
@@ -86,10 +87,11 @@ Pintu keluar: skema SQL lolos dijalankan di SQLite + tes penerimaan tertulis.
 - `docs/acceptance_tests.md`: 5 kriteria (bayar dua kali, listrik mati, dua kasir,
   restore, role).
 - `spec.md` **tidak dipakai** (isi spesifikasi masuk ke `architecture.md` + `rules.md`).
-- Catatan: `docs/architecture.md`, `docs/rules.md`, `docs/schema_v2.md` saat ini
-  masih 0 byte (stub) dan belum boleh diisi sebelum Bagian 2 dikerjakan.
+- `docs/architecture.md`, `docs/rules.md`, `docs/schema_v2.md`,
+  `docs/schema_v2.sql`, dan `docs/acceptance_tests.md` sudah terisi (bukan stub
+  0 byte). `docs/schema_v2.sql` diverifikasi dengan `package:sqlite3` in-memory.
 
-## Bagian 3: `lib/core/db/` ⬜
+## Bagian 3: `lib/core/db/` ▶
 Pintu keluar: `test/db/` lolos.
 
 - `open_db`: buka DB + `PRAGMA key = "x'<64 hex dek>'"`, `foreign_keys = ON`,
@@ -218,9 +220,9 @@ int divRoundHalfUp(int a, int b) {
   dan `android/gradle.properties` memuat `android.builtInKotlin=false`.
   Perlu diperiksa lebih dulu kalau build Android gagal.
 - `android/local.properties` hanya berisi `flutter.sdk` (tanpa `sdk.dir`).
-- Folder `lib/domain/queries/` ada di disk tetapi belum tercantum di arsitektur
-  yang disepakati. Putuskan di Bagian 2: definisikan di `docs/architecture.md`
-  atau hapus folder kosongnya.
+- `lib/domain/queries/` sudah diputuskan dan didefinisikan di
+  `docs/architecture.md` sebagai lapisan query **read-only** antara
+  `features/` dan `core/db/` (fitur tidak impor `core/db/` langsung).
 - `README.md` memiliki perubahan lama sebelum sesi Bagian 1 (jangan ikut
   di-commit bersama pekerjaan Bagian 1).
 - `lib/main.dart` masih template Flutter (demo counter) dan `lib/` berisi 27
@@ -240,5 +242,21 @@ int divRoundHalfUp(int a, int b) {
   `PRAGMA foreign_key_check` kosong, `PRAGMA integrity_check = ok`, trigger
   append-only menolak `UPDATE`/`DELETE`, dua unit dasar, barcode duplikat, dan
   transfer asal=tujuan ditolak. Skrip sementara sudah dihapus.
-  **Bagian 2 tetap ▶** menunggu audit model kuat. `lib/domain/queries/`
-  didefinisikan di `docs/architecture.md` sebagai lapisan query baca.
+- 19 Desember 2026: **Bagian 2 ditutup** setelah audit Kimi K3.1 Pro diterapkan.
+  Patch: `products` `CHECK (stock_qty > 0 OR stock_value = 0)`; `stock_movements`
+  `CHECK` `ref_id` wajib non-kosong kecuali `opening`; FK
+  `stock_transfer_items.transfer_id` -> `ON DELETE RESTRICT`; `transactions`
+  `CHECK` `void_reason` non-kosong saat `voided` + GLOB invoice diperketat;
+  trigger `trg_transactions_only_void` (kunci `id`, `invoice_number`,
+  `warehouse_id`, `customer_id`, `staff_id`, `payment_method`, `total_amount`,
+  `paid_amount`, `change_amount`, `created_at`) dan trigger reject
+  update/delete untuk transaksi, item, transfer completed, item transfer
+  completed, serta `audit_log`. Verifikasi ulang `.tmp_schema_check.dart`
+  (in-memory, FK ON): **41/41 PASS**, `foreign_key_check` kosong,
+  `integrity_check = ok`; skrip sementara dihapus.
+- Risiko jujur yang tercatat: tanpa tabel `purchases`/`purchase_items`
+  idempotensi pembelian tidak dijamin DB (ditegakkan di service); `Process.kill`
+  hanya simulasi proses berhenti, bukan listrik mati fisik; perkalian/penjumlahan
+  uang-qty wajib dicek overflow 64-bit di domain (tanpa `assert`).
+  `lib/domain/queries/` didefinisikan di `docs/architecture.md` sebagai lapisan
+  query baca. Bagian 2 = ✅, Bagian 3 (`lib/core/db/`) = ▶.

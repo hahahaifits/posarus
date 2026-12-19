@@ -1,8 +1,9 @@
 # Tes penerimaan posarus (`kasir_app`)
 
-Status: **draf Bagian 2**, menunggu audit model kuat. Tes ini menjadi target
-Bagian 8 dan harus lolos di **Android dan Windows**. Selama Bagian 2–7, bagian
-yang bisa diuji di level domain/DB dijalankan lebih dulu lewat `dart test`.
+Status: **Bagian 2 selesai** (audit Kimi K3.1 Pro diterapkan). Tes ini menjadi
+target Bagian 8 dan harus lolos di **Android dan Windows**. Selama Bagian 2–7,
+bagian yang bisa diuji di level domain/DB dijalankan lebih dulu lewat
+`dart test`.
 
 ## Prinsip umum
 
@@ -23,7 +24,7 @@ yang bisa diuji di level domain/DB dijalankan lebih dulu lewat `dart test`.
 | ID | Kriteria | Level minimum |
 |---|---|---|
 | AT-01 | Bayar dua kali tidak menggandakan transaksi/mutasi | service + DB |
-| AT-02 | Listrik mati di tengah transaksi: atomisitas + pemulihan WAL | proses + DB |
+| AT-02 | Proses berhenti mendadak di tengah transaksi: atomisitas + pemulihan WAL | proses + DB |
 | AT-03 | Dua kasir/pergantian user + otorisasi void | service + DB + UI |
 | AT-04 | Restore dari `.enc`, termasuk input rusak | backup/restore + DB |
 | AT-05 | Role & PIN staf, backoff, batas jujur | crypto + service + UI |
@@ -49,9 +50,12 @@ di-retry.
 
 1. Panggil `post_sale` dengan `transaction_id = T`, 2 baris item, bayar tunai.
 2. Panggil `post_sale` lagi dengan payload identik (`T` yang sama).
-3. Ulangi langkah 1–2 secara bersamaan dari dua isolate/proses (jika platform
+3. Panggil `post_sale` dengan `transaction_id = T` tetapi payload **berbeda**
+   (mis. nominal/gudang/item lain) — wajib `idempotency_conflict` dan **tanpa**
+   perubahan baris/cache.
+4. Ulangi langkah 1–2 secara bersamaan dari dua isolate/proses (jika platform
    mendukung) untuk menguji race.
-4. Hitung:
+5. Hitung:
 
    ```sql
    SELECT COUNT(*) FROM transactions;
@@ -69,6 +73,9 @@ di-retry.
 - Panggilan kedua **tidak menambah** baris apa pun. Boleh mengembalikan hasil
   transaksi yang sudah ada, atau melempar error terdefinisi
   (`already_posted`/constraint); keduanya harus terukur.
+- Panggilan dengan `id` sama tetapi payload berbeda **wajib** menghasilkan
+  `idempotency_conflict`, dengan `COUNT(transactions)`, item, mutasi, cache, dan
+  `audit_log` tetap identik dengan sebelum percobaan.
 - `COUNT(transactions) = 1`, `COUNT(transaction_items) = 2`,
   `COUNT(stock_movements ref_id = T) = 2` (satu per baris item).
 - `stock_qty` dan `stock_value` berubah **tepat satu kali** dan sama dengan
@@ -81,10 +88,14 @@ di-retry.
 
 ---
 
-## AT-02 — Listrik mati di tengah transaksi
+## AT-02 — Proses berhenti mendadak di tengah transaksi
 
 **Tujuan.** DB transaction atomik: peristiwa bisnis tersimpan seluruhnya atau
 tidak sama sekali. WAL memulihkan DB setelah proses berhenti mendadak.
+
+> Catatan jujur: `Process.kill` menghentikan proses pada level OS, **bukan**
+> simulasi listrik mati fisik. Ini tidak menguji daya tahan media/disk; yang
+> diuji adalah atomisitas DB transaction + pemulihan WAL.
 
 **Prakondisi.**
 
@@ -113,6 +124,7 @@ tidak sama sekali. WAL memulihkan DB setelah proses berhenti mendadak.
    SELECT COUNT(*) FROM stock_movements WHERE ref_id = :T;
    SELECT stock_qty, stock_value FROM products WHERE id = :P;
    SELECT SUM(qty_delta), SUM(value_delta) FROM stock_movements WHERE product_id = :P;
+   SELECT COUNT(*) FROM audit_log WHERE entity_id = :T;
    ```
 
 4. Ulangi 3 kali per titik untuk memastikan hasil deterministik.
@@ -122,9 +134,11 @@ tidak sama sekali. WAL memulihkan DB setelah proses berhenti mendadak.
 **Hasil wajib.**
 
 - Crash sebelum `COMMIT`: `transactions`, `transaction_items`, dan
-  `stock_movements` untuk `T` semuanya **0 baris**. Cache `stock_qty`/
-  `stock_value` kembali ke nilai awal. Tidak ada dokumen setengah jadi.
-- Crash setelah `COMMIT`: semua baris ada dan cache cocok dengan agregat.
+  `stock_movements` untuk `T` semuanya **0 baris**. `COUNT(audit_log entity_id =
+  T) = 0` (audit belum ter-commit). Cache `stock_qty`/`stock_value` kembali ke
+  nilai awal. Tidak ada dokumen setengah jadi.
+- Crash setelah `COMMIT`: semua baris ada, `COUNT(audit_log entity_id = T) = 1`,
+  dan cache cocok dengan agregat.
 - Untuk semua kasus: `integrity_check = ok`, `foreign_key_check` kosong,
   `stock_value >= 0`, dan tidak ada baris `stock_movements` yatim.
 - File `-wal` boleh tersisa; setelah DB dibuka ulang, data konsisten. Backup
@@ -151,8 +165,12 @@ PIN admin, tercatat di audit log, dan stok/nilai kembali konsisten.
 2. Login K2, coba void T1 **tanpa** PIN admin.
 3. Masih sebagai K2, coba void T1 dengan PIN kasir K2 (bukan admin).
 4. Sebagai K2, ajukan void dan masukkan PIN admin A yang valid.
-5. Query status T1, mutasi cermin, cache, dan audit log.
-6. Login K1 lagi dan pastikan transaksi K1 terlihat, sesi K2 tidak bocor.
+5. Coba void T1 **kedua kali** (sudah `voided`); harus ditolak dan tidak
+   menambah mutasi cermin kedua.
+6. Coba `UPDATE` nominal/gudang/item T1 (langsung SQL maupun lewat service);
+   harus ditolak trigger tanpa mutasi tambahan.
+7. Query status T1, mutasi cermin, cache, dan audit log.
+8. Login K1 lagi dan pastikan transaksi K1 terlihat, sesi K2 tidak bocor.
 
 **Hasil wajib.**
 
@@ -160,7 +178,11 @@ PIN admin, tercatat di audit log, dan stok/nilai kembali konsisten.
   `void_sale`; cache tidak berubah. Jika kebijakan mencatat percobaan gagal,
   `audit_log` mencatat event ditolak tanpa mengubah dokumen.
 - Langkah 4: T1 menjadi `voided`, `approved_by = A`, `voided_at` terisi,
-  `void_reason` terisi.
+  `void_reason` terisi (non-kosong).
+- Langkah 5: void kedua **ditolak**; tidak ada mutasi `void_sale` tambahan dan
+  `SUM(qty_delta)`/`SUM(value_delta)` tidak berubah.
+- Langkah 6: `UPDATE` nominal/gudang/item T1 ditolak trigger; jumlah baris dan
+  agregat tidak berubah.
 - Mutasi cermin:
   - `qty_delta` dan `value_delta` adalah negasi tepat dari mutasi `sale` asli;
   - `ref_id = T1`, `ref_type = 'transaction'`;
@@ -191,14 +213,20 @@ aktif.
 
 **Langkah.**
 
-1. Catat hash file DB aktif A dan hash seluruh isinya (mis. SHA-256 file).
+1. Catat **baseline** DB aktif A: tutup koneksi/checkpoint terkendali
+   (`PRAGMA wal_checkpoint(TRUNCATE)` lalu tutup) sebelum mengambil sidik jari,
+   lalu simpan (a) keadaan logis kanonik: hasil query terurut atas tabel inti
+   (transaksi, item, mutasi, cache) dan (b) hash file hasil snapshot
+   `VACUUM INTO` yang konsisten. Jangan memakai hash file `.db` mentah saat WAL
+   aktif sebagai bukti utama.
 2. Restore paket valid ke A.
 3. Query data A; bandingkan dengan S; jalankan `PRAGMA integrity_check`,
    `PRAGMA foreign_key_check`, dan audit cache.
 4. Ulangi restore dari masing-masing input rusak (kunci salah, `.enc` korup,
    manifest beda, versi skema tidak didukung) ke A yang sudah berisi data valid.
-5. Setelah setiap kegagalan, bandingkan hash file DB aktif dengan hash sebelum
-   percobaan.
+5. Setelah setiap kegagalan, bandingkan **keadaan logis kanonik** DB aktif
+   dengan baseline langkah 1, lalu jalankan `PRAGMA integrity_check` dan
+   `PRAGMA foreign_key_check`.
 6. Periksa folder temp: tidak boleh ada file sementara yang tertinggal.
 
 **Hasil wajib.**
@@ -206,11 +234,11 @@ aktif.
 - Restore valid: data A = data S; `integrity_check = ok`; `foreign_key_check`
   kosong; cache = agregat; `cipher_version` tetap non-kosong; backup DB lama
   otomatis dibuat dan bisa dibuka dengan kunci lama.
-- Kunci salah/tag GCM gagal: restore **batal**, error jelas, hash DB aktif
-  **identik** dengan sebelum percobaan.
-- `.enc` korup: batal sebelum swap, hash DB aktif identik.
-- Manifest beda (hash/jumlah transaksi/versi skema): batal sebelum swap, hash
-  DB aktif identik.
+- Kunci salah/tag GCM gagal: restore **batal**, error jelas, keadaan logis
+  kanonik DB aktif **identik** dengan baseline.
+- `.enc` korup: batal sebelum swap, keadaan logis kanonik identik.
+- Manifest beda (hash/jumlah transaksi/versi skema): batal sebelum swap,
+  keadaan logis kanonik identik.
 - Tidak ada swap parsial: file DB aktif tidak pernah dalam keadaan setengah
   tertulis. Jika swap gagal, DB lama dikembalikan.
 - Setelah restore sukses, audit cache dan `foreign_key_check` bersih.
@@ -231,20 +259,24 @@ terukur. Batas keamanan dijelaskan jujur: PIN bukan enkripsi.
 **Langkah.**
 
 1. Coba login K dengan PIN salah 1–4 kali; catat `failed_attempts`.
-2. Coba ke-5 kali; periksa `failed_attempts` dan `locked_until`.
-3. Saat masih terkunci, coba PIN benar; harus ditolak.
-4. Majukan waktu tes melewati `locked_until`; coba PIN benar; harus diterima
+2. Jalankan **dua** percobaan PIN salah secara paralel (dua koneksi/proses);
+   `failed_attempts` wajib bertambah tepat 2, bukan 1 (update atomik, tidak
+   saling menimpa).
+3. Coba ke-5 kali; periksa `failed_attempts` dan `locked_until`.
+4. Saat masih terkunci, coba PIN benar; harus ditolak.
+5. Majukan waktu tes melewati `locked_until`; coba PIN benar; harus diterima
    dan `failed_attempts` kembali 0.
-5. Login K, coba void transaksi tanpa PIN admin; harus ditolak.
-6. Masukkan PIN admin A; void harus berhasil dan `audit_log` mencatat approver.
-7. Periksa `staff_users`: `pin_hash` dan `pin_salt` berbeda antar user, tidak
+6. Login K, coba void transaksi tanpa PIN admin; harus ditolak.
+7. Masukkan PIN admin A; void harus berhasil dan `audit_log` mencatat approver.
+8. Periksa `staff_users`: `pin_hash` dan `pin_salt` berbeda antar user, tidak
    ada PIN plaintext di kolom mana pun.
-8. Buka DB dengan kunci DB (tanpa PIN staf) dan pastikan data terbaca. Ini
+9. Buka DB dengan kunci DB (tanpa PIN staf) dan pastikan data terbaca. Ini
    **diharapkan** dan bukan kegagalan: PIN staf bukan lapisan enkripsi.
 
 **Hasil wajib.**
 
-- `failed_attempts` bertambah tepat satu per PIN salah.
+- `failed_attempts` bertambah tepat satu per PIN salah; pada uji paralel dua
+  percobaan menaikkan tepat 2 (update atomik terhadap login paralel).
 - Pada ambang ke-5, `locked_until` terisi waktu UTC di masa depan; PIN benar
   ditolak selama lock.
 - Setelah lock lewat, PIN benar diterima; `failed_attempts = 0`;
@@ -254,9 +286,36 @@ terukur. Batas keamanan dijelaskan jujur: PIN bukan enkripsi.
 - Tidak ada PIN plaintext di DB, log, atau `auth_meta.json`.
 - Hash + salt per user unik; dua user dengan PIN sama tetap menghasilkan hash
   berbeda.
-- Batas jujur terdokumentasi dan diuji: siapa pun dengan file DB + kunci DB
-  dapat membaca data tanpa PIN staf. PIN hanya untuk otorisasi dan audit.
+- Batas jujur terdokumentasi dan diuji: siapa pun dengan file DB + kunci DB/DEK
+  dapat membaca data tanpa PIN staf, dan bahkan dapat memodifikasi PIN, role,
+  data, maupun trigger. `audit_log` adalah jejak audit aplikasi, **bukan**
+  anti-tamper kriptografis. PIN hanya untuk otorisasi dan audit.
 - `integrity_check = ok`; `foreign_key_check` kosong.
+
+---
+
+## AT-DB — Kontrak DB imutabilitas (tanpa UI)
+
+**Tujuan.** Membuktikan trigger skema menegakkan kontrak dokumen & log, terpisah
+dari service.
+
+**Kasus wajib (semua harus PASS).**
+
+1. Transfer `completed`:
+   - `UPDATE` header dan `DELETE` header ditolak.
+   - `INSERT` item baru, `UPDATE` item, dan `DELETE` item ditolak, termasuk
+     upaya memindahkan `transfer_id` dari/ke transfer `completed`.
+2. Transfer `draft` yang masih punya item: `DELETE` header ditolak (FK
+   `RESTRICT`); setelah item dihapus lebih dulu, header berhasil dihapus.
+3. `transactions`: `completed -> voided` sah diterima (dengan `approved_by`,
+   `voided_at`, `void_reason` terisi); `voided -> completed` ditolak; `UPDATE`
+   kolom historis saat `completed` ditolak; `DELETE` ditolak.
+4. `transaction_items`: `UPDATE` dan `DELETE` ditolak.
+5. `audit_log`: `UPDATE` dan `DELETE` ditolak (append-only).
+6. `stock_movements`: `UPDATE` dan `DELETE` ditolak (append-only).
+
+Setelah seluruh kasus: `COUNT` baris dokumen tidak berubah dan
+`PRAGMA foreign_key_check` kosong, `PRAGMA integrity_check = ok`.
 
 ---
 
