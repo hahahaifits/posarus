@@ -1,30 +1,36 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
+// Smoke test entry point aplikasi: tanpa `auth_meta.json` harus tampil setup.
+
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
-
+import 'package:kasir_app/domain/services/app_bootstrap.dart';
 import 'package:kasir_app/main.dart';
 
+import 'features/_support.dart';
+
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  testWidgets('menampilkan layar buat toko saat belum ada auth_meta', (
+    WidgetTester tester,
+  ) async {
+    // Tanpa disk/`path_provider`: shell cukup diberi folder dan jawaban
+    // "auth_meta belum ada" dari stub. Tidak ada I/O asli di fake async.
+    final paths = AppDataPaths(directory: Directory('posarus_stub'));
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+    await tester.pumpWidget(
+      PosarusApp(
+        pathsLoader: () async => paths,
+        preparePaths: (_) async {},
+        hasAuthMeta: (_) async => false,
+      ),
+    );
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
+    await pumpUntil(
+      tester,
+      () => find.text('Buat Toko Baru').evaluate().isNotEmpty,
+      maxPumps: 10,
+    );
 
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+    expect(find.text('Buat Toko Baru'), findsOneWidget);
+    expect(find.text('Buat Toko'), findsOneWidget);
   });
 }
