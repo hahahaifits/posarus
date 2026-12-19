@@ -26,8 +26,8 @@ Legenda: ✅ selesai | ▶ sedang dikerjakan | ⏭ berikutnya | ⬜ nanti | ⛔ 
 | 2 | Dokumen: `architecture.md`, `rules.md`, `schema_v2.sql`, `schema_v2.md`, `acceptance_tests.md` | ✅ | Skema SQL lolos dijalankan di SQLite, tes penerimaan tertulis |
 | 3 | `lib/core/db/`: open_db, pragma, migrasi bernomor, `db_audit.dart` | ✅ | `test/db/` lolos (buka DB, migrasi, audit cache) |
 | 4 | `lib/core/crypto/`: KDF, HKDF, AES-256-GCM, key slot, recovery key, PIN | ✅ | `test/crypto/` lolos, ganti password tanpa enkripsi ulang |
-| 5 | `lib/domain/services/`: `costing.dart`, `post_sale`, `post_purchase`, `post_void`, `post_adjustment`, `post_transfer` | ▶ | `test/domain/` lolos (invarian nilai persediaan) |
-| 6 | `lib/domain/backup/`: audit cache, snapshot `VACUUM INTO`, `.enc`, manifest, restore | ⬜ | `test/backup/` lolos (backup, restore, integrity_check) |
+| 5 | `lib/domain/services/`: `costing.dart`, `post_sale`, `post_purchase`, `post_void`, `post_adjustment`, `post_transfer` | ✅ | `test/domain/` lolos (invarian nilai persediaan) |
+| 6 | `lib/domain/backup/`: audit cache, snapshot `VACUUM INTO`, `.enc`, manifest, restore | ▶ | `test/backup/` lolos (backup, restore, integrity_check) |
 | 7 | Fitur UI `lib/features/`: setup, auth, products, pos, stock, reports, backup, settings | ⬜ | Tiap fitur: tes penerimaan terkait lolos |
 | 8 | Tes integrasi (5 kriteria) dan build APK + exe | ⬜ | 5 kriteria lolos di Android dan Windows |
 
@@ -174,7 +174,7 @@ Pintu keluar: `test/crypto/` lolos, ganti password tanpa enkripsi ulang.
   `debugPrint(`, atau sisa `UnimplementedError`.
 - Bagian 4 **✅** ditutup sesuai verifikasi pemilik; Bagian 5 (`lib/domain/services/`) menjadi ▶.
 
-## Bagian 5: `lib/domain/services/` ▶
+## Bagian 5: `lib/domain/services/` ✅
 Pintu keluar: `test/domain/` lolos.
 
 - `costing.dart` (fungsi murni, memakai `divRoundHalfUp`), lalu `post_sale`,
@@ -182,7 +182,7 @@ Pintu keluar: `test/domain/` lolos.
 - Setiap peristiwa = satu DB transaction (dokumen + mutasi + cache).
 - Void = mutasi cermin; nilai dikembalikan tepat sebesar `value_applied`.
 
-## Bagian 6: `lib/domain/backup/` ⬜
+## Bagian 6: `lib/domain/backup/` ▶
 Pintu keluar: `test/backup/` lolos.
 
 - Urutan: audit cache -> snapshot `VACUUM INTO ?` -> paket `.enc` +
@@ -339,6 +339,42 @@ int divRoundHalfUp(int a, int b) {
   `PinRecord` bila parameter diubah nanti.
 - **Batas atas iterasi KDF:** `KdfParams.fromJson` belum memiliki batas atas
   `kdf_iterations` (baru validasi `< 1`).
+- **Temuan Bagian 5:**
+  - Skema tidak punya tabel `purchases`/`purchase_items` (keputusan terkunci).
+    Idempotensi pembelian memakai `purchase_ref_id` (UUIDv7) + salinan payload
+    JSON kanonik di `audit_log` (`event_type`/`entity_type` = `purchase`,
+    `entity_id` = ref id). Tidak ada FK ke dokumen; perubahan format JSON kanonik
+    di masa depan harus tetap kompatibel atau lewat versi baru.
+  - Tidak ada cache qty per gudang. Qty gudang dihitung `SUM(qty_delta)` dari
+    `stock_movements` (indeks `(product_id, warehouse_id, created_at)` sudah ada);
+    transfer completed tidak mengubah cache global produk karena qty global tetap.
+  - `invoice_gen` hanya mendukung offset tetap (WIB/WITA/WIT, `UTC`/`GMT`, offset
+    numerik). Zona IANA penuh/DST tidak didukung; nilai `store_timezone` tak
+    dikenal melempar `ArgumentError` dari `StoreOffset.parse` (bukan
+    `DomainException`), dan urutan invoice disimpan global tanpa reset harian.
+  - Void memvalidasi `approved_by` sebagai admin aktif di `staff_users`, tetapi
+    verifikasi PIN admin tetap tanggung jawab lapisan auth/UI (domain tidak
+    menerima PIN). Void kedua dan payload idempoten yang berbeda ditolak.
+  - Jual dengan stok minus default diizinkan (hasil membawa `stockShortage`);
+    penolakan stok kurang hanya aktif bila `rejectIfInsufficientStock` diisi.
+  - Semua penjumlahan/perkalian uang-qty memakai helper checked 64-bit; overflow
+    melempar `IntegerOverflowException` (tanpa `assert`).
+  - Patch audit Bagian 5: idempotensi adjustment/opening mencari payload lewat
+    `instr(audit_log.details, '"ref_id":"<uuid>"')`; UUIDv7 tidak mengandung
+    karakter escape JSON sehingga fragmen aman, tetapi query ini tidak memakai
+    indeks `entity_id` untuk ref non-produk.
+  - Replay penjualan membandingkan payload mentah permintaan dengan
+    `transaction_items`/header tanpa membaca ulang `conversion_factor`; nilai
+    `stock_shortage` diambil dari `audit_log`. Invoice eksplisit hanya menaikkan
+    `last_invoice_seq` bila cocok format allocator (`kode-yymmdd-4digit`);
+    tabrakan invoice eksplisit dipetakan ke `InvoiceConflictException`.
+  - **Format alat:** `dart format --set-exit-if-changed lib/core/utils lib/domain/services lib/domain/queries test/domain test/utils` exit 0 (28 file, 0 changed). Cakupan ini tidak menyentuh `lib/domain/backup/` yang berada di luar bagian aktif.
+  - **Catatan non-blokir verifikasi akhir:**
+    - Duplikasi rumus qty negatif di `post_adjustment.dart:150-170` (belum memanggil helper `applySaleCost`).
+    - `service_support.dart:updateProductCache` hanya menjaga `qty <= 0 => stock_value = 0`; guard `cost_known = 0 => stock_value = 0` hanya ada di `costing.dart`.
+    - Opening `totalValue = 0` menulis `last_cost = 0` sementara `cost_known` bisa tetap `1`.
+    - Transfer duplikat menolak retry identik (`post_transfer.dart:111`) — UI Bagian 7 perlu menanganinya sebagai "sudah tercatat".
+    - Keputusan Opsi A untuk void non-LIFO: ditolak dengan `VoidInvariantConflictException` tanpa mengubah `value_applied`.
 
 ## Catatan
 - 19 Desember 2026: Bagian 1 ditutup. `spike/sqlcipher_check.dart` dijadikan
@@ -399,3 +435,21 @@ int divRoundHalfUp(int a, int b) {
 - 19 Desember 2026: **Bagian 4 ditutup** (✅) setelah verifikasi pemilik; Bagian 5
   (`lib/domain/services/`) ditandai ▶. Tidak ada file kode yang diubah dan tidak
   ada `git add`/`git commit`/`git push` pada langkah penutupan ini.
+- 19 Desember 2026: implementasi Bagian 5 ditulis (`core/utils` clock/id/invoice,
+  `domain/services` costing + post_*, `domain/queries` read-only) beserta tes.
+  `flutter test test/domain test/utils` = **54/54 lulus**; `flutter test` penuh =
+  **194/194 lulus**; `flutter analyze` bersih; cek statis bebas `double`/`REAL`,
+  `assert(`, `print(`, `debugPrint(`, dan `UnimplementedError`. Bagian 5 tetap ▶
+  menunggu verifikasi pemilik; tidak ada `git add`/`git commit`/`git push`.
+- 19 Desember 2026: patch audit Bagian 5 diterapkan (K1, S1-S7, R1-R3) dan tes
+  wajib ditambahkan. Verifikasi: `flutter analyze` bersih;
+  `flutter test test/domain test/utils` = **85/85 lulus**; `flutter test` penuh =
+  **225/225 lulus**; cek statis bersih dari `double`/`REAL`, `assert(`, `print(`,
+  `debugPrint(`, dan `UnimplementedError`. Status Bagian 5 tetap ▶; tidak ada
+  `git add`/`git commit`/`git push`.
+- 19 Desember 2026: **Bagian 5 ditutup** (✅) dan Bagian 6 (`lib/domain/backup/`)
+  ditandai ▶. Verifikasi akhir: `flutter test test/domain test/utils` = **85/85
+  lulus**; `flutter test` penuh = **225/225 lulus**; format
+  `dart format --set-exit-if-changed lib/core/utils lib/domain/services lib/domain/queries test/domain test/utils` exit 0 (28 file, 0 changed). Tidak ada file
+  kode yang diubah dan tidak ada `git add`/`git commit`/`git push` pada langkah
+  penutupan ini.
