@@ -24,8 +24,8 @@ Legenda: ✅ selesai | ▶ sedang dikerjakan | ⏭ berikutnya | ⬜ nanti | ⛔ 
 | 0 | Scaffold proyek, folder, dependensi | ✅ | `flutter pub get` sukses |
 | 1 | Spike SQLCipher | ✅ | Laporan lengkap + keputusan metode snapshot |
 | 2 | Dokumen: `architecture.md`, `rules.md`, `schema_v2.sql`, `schema_v2.md`, `acceptance_tests.md` | ✅ | Skema SQL lolos dijalankan di SQLite, tes penerimaan tertulis |
-| 3 | `lib/core/db/`: open_db, pragma, migrasi bernomor, `db_audit.dart` | ▶ | `test/db/` lolos (buka DB, migrasi, audit cache) |
-| 4 | `lib/core/crypto/`: KDF, HKDF, AES-256-GCM, key slot, recovery key, PIN | ⬜ | `test/crypto/` lolos, ganti password tanpa enkripsi ulang |
+| 3 | `lib/core/db/`: open_db, pragma, migrasi bernomor, `db_audit.dart` | ✅ | `test/db/` lolos (buka DB, migrasi, audit cache) |
+| 4 | `lib/core/crypto/`: KDF, HKDF, AES-256-GCM, key slot, recovery key, PIN | ▶ | `test/crypto/` lolos, ganti password tanpa enkripsi ulang |
 | 5 | `lib/domain/services/`: `costing.dart`, `post_sale`, `post_purchase`, `post_void`, `post_adjustment`, `post_transfer` | ⬜ | `test/domain/` lolos (invarian nilai persediaan) |
 | 6 | `lib/domain/backup/`: audit cache, snapshot `VACUUM INTO`, `.enc`, manifest, restore | ⬜ | `test/backup/` lolos (backup, restore, integrity_check) |
 | 7 | Fitur UI `lib/features/`: setup, auth, products, pos, stock, reports, backup, settings | ⬜ | Tiap fitur: tes penerimaan terkait lolos |
@@ -91,7 +91,7 @@ Pintu keluar: skema SQL lolos dijalankan di SQLite + tes penerimaan tertulis.
   `docs/schema_v2.sql`, dan `docs/acceptance_tests.md` sudah terisi (bukan stub
   0 byte). `docs/schema_v2.sql` diverifikasi dengan `package:sqlite3` in-memory.
 
-## Bagian 3: `lib/core/db/` ▶
+## Bagian 3: `lib/core/db/` ✅
 Pintu keluar: `test/db/` lolos.
 
 - `open_db`: buka DB + `PRAGMA key = "x'<64 hex dek>'"`, `foreign_keys = ON`,
@@ -105,7 +105,33 @@ Pintu keluar: `test/db/` lolos.
   `stock_movements(product_id, warehouse_id, created_at)`, `stock_movements(ref_id)`,
   `transactions(created_at, status)`.
 
-## Bagian 4: `lib/core/crypto/` ⬜
+**Status implementasi (19 Des 2026, ✅):**
+- `errors.dart`: exception tanpa membocorkan kunci; `database.dart`:
+  `openDb` memvalidasi 64 hex SEBELUM membuka file, `key` -> `cipher_version`
+  (anti-fallback) -> `foreign_keys = ON` -> `journal_mode = WAL` -> baca
+  `sqlite_master` untuk memunculkan `SQLITE_NOTADB`; koneksi ditutup bila gagal.
+  `Database.inTransaction` (`BEGIN IMMEDIATE`, rollback saat error, tolak nested).
+- DDL: `tables/{master,ledger,docs}.dart` + `migrations/v001_init.dart`
+  (36 statement: 12 tabel STRICT, 11 indeks, 13 trigger). Tes membandingkan
+  statement Dart dengan `docs/schema_v2.sql` setelah normalisasi spasi/komentar.
+- `migrations/migrator.dart`: `user_version` 0 -> 1, idempoten, tolak downgrade.
+  `migrations/rebuild.dart`: pola buat-salin-ganti-nama + rollback saat
+  `PRAGMA foreign_key_check` menemukan pelanggaran; `foreign_keys` dipulihkan ON.
+- `db_audit.dart`: `auditStockCache` mengembalikan `StockCacheMismatch` (qty/nilai
+  cache vs `SUM` buku besar); `isStockCacheConsistent` untuk backup.
+- Tes `test/db/` (60 tes): openDb/SQLCipher, kunci salah `SQLITE_NOTADB`,
+  format hex invalid, FK ON, WAL, header terenkripsi, `inTransaction`,
+  41 kontrak skema (12 tabel/11 indeks/13 trigger/FK/CHECK), migrasi, rebuild,
+  audit cache sinkron vs dirusak, serta sanitasi pesan error agar DEK/SQL
+  `PRAGMA key` tidak bocor.
+- Ringkasan audit: temuan **KRITIS** pada eksekusi `PRAGMA key` sudah di-patch
+  dengan exception aman tanpa exception asli/DEK; temuan **SEDANG** pada
+  `cipher_version` sudah di-patch agar hasil kosong maupun kegagalan pembacaan
+  sama-sama melempar `SqlCipherUnavailableException`.
+- Verifikasi akhir: `flutter analyze` = No issues found!;
+  `flutter test test/db` = All tests passed! (60).
+
+## Bagian 4: `lib/core/crypto/` ▶
 Pintu keluar: `test/crypto/` lolos, ganti password tanpa enkripsi ulang.
 
 - `kdf.dart` (PBKDF2-HMAC-SHA256, 600.000 iterasi), `hkdf.dart` (label terpisah
@@ -115,6 +141,9 @@ Pintu keluar: `test/crypto/` lolos, ganti password tanpa enkripsi ulang.
   (tag GCM gagal = password salah).
 - PIN staf: hash + salt per user + `failed_attempts` & `locked_until` (backoff).
   Batas jujur: otorisasi UI + jejak audit, bukan pagar keamanan.
+- **Catatan dependensi:** paket `cryptography` **belum terpasang** di
+  `pubspec.yaml`; wajib konfirmasi pemilik sebelum mulai implementasi
+  `lib/core/crypto/`.
 
 ## Bagian 5: `lib/domain/services/` ⬜
 Pintu keluar: `test/domain/` lolos.
@@ -142,6 +171,31 @@ Urutan: setup, auth, products, pos, stock, reports, backup, settings.
 ## Bagian 8: Tes integrasi dan build ⬜
 Pintu keluar: 5 kriteria `acceptance_tests.md` lolos di Android dan Windows,
 APK + exe terbangun.
+
+## Backlog Lanjutan (di luar alur aktif Bagian 0–8)
+
+### MVP ringan (rencana Bagian 5 & 7)
+- Nomor HP pelanggan baku `628...` (`phone_norm.dart`, kosong wajib `NULL`) +
+  kirim struk WhatsApp manual (`wa.me`, boleh sekali jalan tanpa simpan kontak;
+  tanpa membocorkan `value_applied`/`cost_known`/ID staf). Catatan skema aktual:
+  `customers.is_active` sudah ada, tetapi `customers.phone` saat ini masih
+  nullable tanpa `UNIQUE` dan tanpa `CHECK` format `628...` -> rapikan lewat
+  migrasi bernomor lanjutan sebelum UI pelanggan/struk.
+- QRIS Mode 1 (offline / EMVCo client-side: ubah Tag `01` `11` -> `12`, sisipkan
+  Tag `54` integer rupiah, hitung ulang CRC16-CCITT; wajib validasi CRC16 saat
+  simpan `qris_static_payload` di `settings`; konfirmasi tetap manual oleh kasir).
+
+### Pasca-v1.0
+- **Bagian 8.5:** Cetak struk thermal fisik (ESC/POS Bluetooth Android / USB
+  Windows) dipisah agar driver printer tidak menahan rilis v1.0.
+- **Bagian 9:** Sistem hutang/kasbon terkontrol (`customer_debt_ledger`
+  append-only, split payment, void lintas dua ledger, wajib no. HP + PIN admin
+  untuk pelanggan baru / di atas limit / write-off, catatan di `audit_log`) lewat
+  migrasi bernomor lanjutan (sekalian putuskan penyesuaian FK
+  `transactions.customer_id` yang sebelumnya tercatat di Temuan).
+- **Bagian 10+ (Fase Premium / Managed Service):** Cloud Sync Zero-Knowledge
+  (termasuk remote approval kasbon terenkripsi E2E), AI siap pakai, dan QRIS
+  Mode 2 (Payment Gateway + webhook auto-confirm).
 
 ## Keputusan terkunci
 - `sqlite3` `^3.9.3` dengan `hooks: user_defines: sqlite3: source: sqlcipher`
@@ -227,6 +281,18 @@ int divRoundHalfUp(int a, int b) {
   di-commit bersama pekerjaan Bagian 1).
 - `lib/main.dart` masih template Flutter (demo counter) dan `lib/` berisi 27
   file stub 0 byte. Wajar untuk tahap ini, jangan diisi sebelum bagiannya aktif.
+- **Temuan Bagian 3 (perlu keputusan sebelum Bagian 5):**
+  `transactions.customer_id REFERENCES customers(id) ON DELETE SET NULL` secara
+  efektif tidak bisa dieksekusi bila customer masih dirujuk transaksi: action
+  `SET NULL` adalah UPDATE internal yang ditolak
+  `trg_transactions_only_void` (`SQLITE_CONSTRAINT_TRIGGER`, 1811). Menghapus
+  customer hanya aman bila belum pernah dipakai transaksi. Skema tidak diubah
+  (keputusan terkunci); tes hanya memverifikasi deklarasi FK + hapus customer
+  tanpa rujukan.
+- Catatan tes: pelanggaran FK `ON DELETE RESTRICT` di SQLite 3.50.4 dilaporkan
+  dengan extended code `1811` (`SQLITE_CONSTRAINT_TRIGGER`), bukan `787`;
+  INSERT anak tanpa induk tetap `787`. Tes mencocokkan pesan
+  "FOREIGN KEY constraint failed" agar tidak rapuh terhadap kode extended.
 
 ## Catatan
 - 19 Desember 2026: Bagian 1 ditutup. `spike/sqlcipher_check.dart` dijadikan
@@ -260,3 +326,16 @@ int divRoundHalfUp(int a, int b) {
   uang-qty wajib dicek overflow 64-bit di domain (tanpa `assert`).
   `lib/domain/queries/` didefinisikan di `docs/architecture.md` sebagai lapisan
   query baca. Bagian 2 = ✅, Bagian 3 (`lib/core/db/`) = ▶.
+- 19 Desember 2026: implementasi Bagian 3 ditulis (database, DDL v001, migrator,
+  rebuild, db_audit, tes `test/db/`). `flutter analyze` bersih dan
+  `flutter test test/db` 58/58 lolos. Bagian 3 tetap `▶` menunggu verifikasi
+  akhir pemilik; Bagian 4 belum diaktifkan. Temuan SET NULL vs trigger
+  imutabilitas dicatat di atas.
+- 19 Desember 2026: **Bagian 3 ditutup** setelah patch audit diterapkan.
+  Eksekusi `PRAGMA key` kini melempar `DatabaseException` generik tanpa
+  exception asli/DEK; pembacaan `cipher_version` yang gagal atau kosong kini
+  dinormalisasi ke `SqlCipherUnavailableException`. Ditambahkan tes sanitasi
+  pesan error, `flutter analyze` bersih, dan `flutter test test/db` 60/60 lolos.
+  Bagian 4 (`lib/core/crypto/`) = ▶; paket `cryptography` belum terpasang dan
+  penambahannya wajib menunggu konfirmasi pemilik. Backlog Lanjutan dicatat
+  terpisah dari alur aktif Bagian 0-8.
