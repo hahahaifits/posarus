@@ -46,6 +46,9 @@ ditulis dalam DB transaction yang sama dengan mutasi baru.
 | `created_at` | `TEXT` | tidak | — | — |
 | `updated_at` | `TEXT` | tidak | — | — |
 
+Constraint tabel: `CHECK (stock_qty > 0 OR stock_value = 0)` — jika qty global
+`<= 0` maka nilai persediaan wajib `0`.
+
 ### `product_units`
 
 | Kolom | Tipe | Null | Default | Constraint |
@@ -60,6 +63,11 @@ ditulis dalam DB transaction yang sama dengan mutasi baru.
 | `updated_at` | `TEXT` | tidak | — | — |
 
 Constraint tabel: `CHECK (is_base_unit = 0 OR conversion_factor = 1)`.
+
+Indeks unik parsial `idx_product_units_one_base_per_product` menjamin
+**maksimal** satu unit dasar per produk di level DB. Jaminan **tepat satu**
+unit dasar (dan `conversion_factor = 1`) ada di service pembuatan produk, bukan
+di skema.
 
 Aturan barcode: **hanya** di `product_units.barcode`; tidak ada
 `products.barcode` dan tidak ada `idx_products_barcode`.
@@ -123,6 +131,11 @@ Kunci yang dipakai aplikasi: `store_name`, `store_timezone`, `device_code`
 (4 karakter), dan `last_invoice_seq`. Waktu `created_at` tidak disimpan di sini;
 gunakan `updated_at`.
 
+`settings` di-upsert berdasarkan `"key"` (bukan `id`), sehingga pemanggil wajib
+memakai `INSERT ... ON CONFLICT("key") DO UPDATE`. Nilai `last_invoice_seq`
+wajib divalidasi di layer domain sebagai digit non-negatif sebelum ditulis;
+skema tidak memaksa tipe angka karena kolomnya `TEXT`.
+
 ## Lapisan buku besar (append-only)
 
 ### `stock_movements`
@@ -136,10 +149,14 @@ gunakan `updated_at`.
 | `qty_delta` | `INTEGER` | tidak | — | Bertanda; negatif = keluar |
 | `value_delta` | `INTEGER` | tidak | — | Bertanda; negatif = nilai keluar |
 | `ref_type` | `TEXT` | tidak | — | `CHECK IN ('opening','purchase','transaction','transfer','adjustment')` |
-| `ref_id` | `TEXT` | ya | — | ID dokumen sumber; `NULL` hanya untuk `opening` |
+| `ref_id` | `TEXT` | ya | — | ID dokumen sumber; wajib non-kosong kecuali `ref_type = 'opening'` |
 | `created_by` | `TEXT` | ya | — | FK -> `staff_users.id` `ON DELETE RESTRICT` |
 | `created_at` | `TEXT` | tidak | — | — |
 | `note` | `TEXT` | ya | — | — |
+
+Constraint tabel:
+`CHECK (ref_type = 'opening' OR NULLIF(trim(ref_id), '') IS NOT NULL)` —
+semua jenis mutasi selain `opening` wajib punya `ref_id` non-kosong.
 
 Trigger menolak perubahan dan penghapusan:
 
@@ -151,6 +168,11 @@ satu DB transaction yang menulis `stock_movements` dengan `ref_type =
 'purchase'` dan `ref_id` UUIDv7 yang sama untuk seluruh baris, ditambah
 `audit_log` dengan `entity_id = ref_id`. Penjualan memakai
 `ref_type = 'transaction'` dan `ref_id = transactions.id`.
+
+Batas jujur: tanpa tabel `purchases`/`purchase_items`, mutasi pembelian **tidak
+dijamin idempoten** di level DB. Idempotensi pembelian (memakai `ref_id` yang
+sama untuk retry) harus ditegakkan di service; skema hanya menjamin `ref_id`
+wajib terisi dan FK/append-only konsisten.
 
 ## Lapisan dokumen
 
@@ -168,9 +190,9 @@ satu DB transaction yang menulis `stock_movements` dengan `ref_type =
 | `total_amount` | `INTEGER` | tidak | — | `CHECK (total_amount >= 0)` |
 | `paid_amount` | `INTEGER` | tidak | — | `CHECK (paid_amount >= 0)` |
 | `change_amount` | `INTEGER` | tidak | — | `CHECK (change_amount >= 0)` |
-| `approved_by` | `TEXT` | ya | — | FK -> `staff_users.id`; wajib saat `voided` |
+| `approved_by` | `TEXT` | ya | — | FK -> `staff_users.id` `ON DELETE RESTRICT`; wajib saat `voided` |
 | `voided_at` | `TEXT` | ya | — | Wajib saat `voided` |
-| `void_reason` | `TEXT` | ya | — | — |
+| `void_reason` | `TEXT` | ya | — | Wajib non-kosong saat `voided` |
 | `created_at` | `TEXT` | tidak | — | — |
 | `updated_at` | `TEXT` | tidak | — | — |
 
@@ -179,11 +201,19 @@ Constraint tabel:
 - `CHECK (paid_amount = total_amount + change_amount)`
 - `CHECK (status <> 'voided' OR approved_by IS NOT NULL)`
 - `CHECK (status <> 'voided' OR voided_at IS NOT NULL)`
-- `CHECK (invoice_number GLOB '<pola>')` dengan pola:
-  `[0-9A-Za-z]{4}-[0-9]{6}-[0-9][0-9]*`
+- `CHECK (status <> 'voided' OR NULLIF(trim(void_reason), '') IS NOT NULL)`
+- `CHECK (invoice_number GLOB '<pola>')` dengan gerbang kedua:
+  `substr(invoice_number, 13) NOT GLOB '*[^0-9]*'` (seluruh karakter urutan
+  wajib digit). Pola `[0-9A-Za-z]{4}-[0-9]{6}-[0-9][0-9]*` di dokumen ini hanya
+  **ringkasan** `{4}`/`{6}`; SQL memakai penulisan karakter-per-karakter.
 
 `invoice_number` memakai `yymmdd` menurut zona waktu toko, sedangkan
 `created_at`/`voided_at` disimpan UTC.
+
+`id` (UUIDv7) dan timestamp ISO-8601 UTC berakhiran `Z` dijaga di layer domain;
+skema **tidak** memvalidasinya lewat regex/GLOB. `approved_by` memakai
+`ON DELETE RESTRICT` sehingga admin yang pernah menyetujui void tidak bisa
+dihapus.
 
 ### `transaction_items`
 
@@ -233,7 +263,7 @@ Constraint tabel:
 | Kolom | Tipe | Null | Default | Constraint |
 |---|---|---|---|---|
 | `id` | `TEXT` | tidak | — | PK |
-| `transfer_id` | `TEXT` | tidak | — | FK -> `stock_transfers.id` `ON DELETE CASCADE` |
+| `transfer_id` | `TEXT` | tidak | — | FK -> `stock_transfers.id` `ON DELETE RESTRICT` |
 | `product_id` | `TEXT` | tidak | — | FK -> `products.id` `ON DELETE RESTRICT` |
 | `product_unit_id` | `TEXT` | tidak | — | FK -> `product_units.id` `ON DELETE RESTRICT` |
 | `qty` | `INTEGER` | tidak | — | `CHECK (qty > 0)` |
@@ -242,6 +272,10 @@ Constraint tabel:
 | `created_at` | `TEXT` | tidak | — | — |
 
 Constraint tabel: `CHECK (qty_base = qty * conversion_factor)`.
+
+Menghapus transfer `draft` wajib menghapus `stock_transfer_items` lebih dulu,
+lalu header `stock_transfers` (FK `ON DELETE RESTRICT`). Item milik transfer
+`completed` terkunci oleh trigger (lihat §Trigger).
 
 Transfer `draft` tidak menyentuh stok. Transfer `completed` menulis dua mutasi
 (`transfer_out`, `transfer_in`) dengan `ref_id` yang sama dalam satu DB
@@ -259,6 +293,9 @@ transaction. Transfer tidak bisa dibatalkan; koreksi lewat transfer balik.
 | `approved_by` | `TEXT` | ya | — | FK -> `staff_users.id` `ON DELETE RESTRICT` |
 | `details` | `TEXT` | ya | — | JSON bebas |
 | `created_at` | `TEXT` | tidak | — | — |
+
+`audit_log` bersifat append-only: trigger menolak `UPDATE` dan `DELETE`.
+Ini jejak audit aplikasi, **bukan** anti-tamper kriptografis.
 
 ## Daftar indeks
 
@@ -284,6 +321,24 @@ Indeks otomatis tambahan dibuat SQLite untuk setiap `PRIMARY KEY` dan `UNIQUE`.
 |---|---|---|---|
 | `trg_stock_movements_reject_update` | `stock_movements` | `BEFORE UPDATE` | `RAISE(ABORT, 'stock_movements append-only: UPDATE ditolak')` |
 | `trg_stock_movements_reject_delete` | `stock_movements` | `BEFORE DELETE` | `RAISE(ABORT, 'stock_movements append-only: DELETE ditolak')` |
+| `trg_transactions_only_void` | `transactions` | `BEFORE UPDATE` | Hanya `completed -> voided`; kolom historis dikunci |
+| `trg_transactions_reject_delete` | `transactions` | `BEFORE DELETE` | Tolak hapus dokumen |
+| `trg_transaction_items_reject_update` | `transaction_items` | `BEFORE UPDATE` | Tolak ubah item |
+| `trg_transaction_items_reject_delete` | `transaction_items` | `BEFORE DELETE` | Tolak hapus item |
+| `trg_stock_transfers_completed_reject_update` | `stock_transfers` | `BEFORE UPDATE` saat `OLD.status = 'completed'` | Tolak ubah header completed |
+| `trg_stock_transfers_completed_reject_delete` | `stock_transfers` | `BEFORE DELETE` saat `OLD.status = 'completed'` | Tolak hapus header completed |
+| `trg_stock_transfer_items_completed_reject_insert` | `stock_transfer_items` | `BEFORE INSERT` bila transfer `NEW.transfer_id` completed | Tolak tambah item |
+| `trg_stock_transfer_items_completed_reject_update` | `stock_transfer_items` | `BEFORE UPDATE` bila transfer `OLD`/`NEW.transfer_id` completed | Tolak ubah/pindah item |
+| `trg_stock_transfer_items_completed_reject_delete` | `stock_transfer_items` | `BEFORE DELETE` bila transfer `OLD.transfer_id` completed | Tolak hapus item |
+| `trg_audit_log_reject_update` | `audit_log` | `BEFORE UPDATE` | Tolak ubah log |
+| `trg_audit_log_reject_delete` | `audit_log` | `BEFORE DELETE` | Tolak hapus log |
+
+`trg_transactions_only_void` mengunci seluruh kolom historis dengan
+`NEW.<kolom> IS OLD.<kolom>`: `id`, `invoice_number`, `warehouse_id`,
+`customer_id`, `staff_id`, `payment_method`, `total_amount`, `paid_amount`,
+`change_amount`, dan `created_at`. Kolom yang boleh berubah saat void:
+`status` (hanya `completed -> voided`), `approved_by`, `void_reason`,
+`voided_at`, dan `updated_at`.
 
 ## Relasi ringkas
 

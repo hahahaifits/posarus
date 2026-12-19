@@ -37,7 +37,9 @@ CREATE TABLE products (
     stock_value  INTEGER NOT NULL DEFAULT 0 CHECK (stock_value >= 0),
     last_cost    INTEGER NOT NULL DEFAULT 0 CHECK (last_cost >= 0),
     created_at   TEXT    NOT NULL,
-    updated_at   TEXT    NOT NULL
+    updated_at   TEXT    NOT NULL,
+    -- Invarian nilai persediaan: qty <= 0 => stock_value = 0.
+    CHECK (stock_qty > 0 OR stock_value = 0)
 ) STRICT;
 
 CREATE TABLE product_units (
@@ -134,7 +136,9 @@ CREATE TABLE stock_movements (
     ref_id        TEXT,
     created_by    TEXT    REFERENCES staff_users (id) ON DELETE RESTRICT,
     created_at    TEXT    NOT NULL,
-    note          TEXT
+    note          TEXT,
+    -- Semua ref_type selain 'opening' wajib punya ref_id non-kosong.
+    CHECK (ref_type = 'opening' OR NULLIF(trim(ref_id), '') IS NOT NULL)
 ) STRICT;
 
 CREATE INDEX idx_stock_movements_product_warehouse_created_at
@@ -182,8 +186,14 @@ CREATE TABLE transactions (
     CHECK (paid_amount = total_amount + change_amount),
     CHECK (status <> 'voided' OR approved_by IS NOT NULL),
     CHECK (status <> 'voided' OR voided_at IS NOT NULL),
-    CHECK (invoice_number GLOB
-        '[0-9A-Za-z][0-9A-Za-z][0-9A-Za-z][0-9A-Za-z]-[0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9]*')
+    CHECK (status <> 'voided' OR NULLIF(trim(void_reason), '') IS NOT NULL),
+    -- Seluruh karakter setelah posisi 12 (yymmdd-) wajib digit; pola GLOB di
+    -- atas hanya ringkasan {4}-{6}-{urutan}.
+    CHECK (
+        invoice_number GLOB
+            '[0-9A-Za-z][0-9A-Za-z][0-9A-Za-z][0-9A-Za-z]-[0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9]*'
+        AND substr(invoice_number, 13) NOT GLOB '*[^0-9]*'
+    )
 ) STRICT;
 
 CREATE INDEX idx_transactions_created_at_status
@@ -230,7 +240,7 @@ CREATE TABLE stock_transfers (
 
 CREATE TABLE stock_transfer_items (
     id                TEXT    PRIMARY KEY NOT NULL,
-    transfer_id       TEXT    NOT NULL REFERENCES stock_transfers (id) ON DELETE CASCADE,
+    transfer_id       TEXT    NOT NULL REFERENCES stock_transfers (id) ON DELETE RESTRICT,
     product_id        TEXT    NOT NULL REFERENCES products (id) ON DELETE RESTRICT,
     product_unit_id   TEXT    NOT NULL REFERENCES product_units (id) ON DELETE RESTRICT,
     qty               INTEGER NOT NULL CHECK (qty > 0),
@@ -259,3 +269,101 @@ CREATE INDEX idx_audit_log_created_at
 
 CREATE INDEX idx_audit_log_entity
     ON audit_log (entity_type, entity_id);
+
+------------------------------------------------------------------------------
+-- Trigger imutabilitas dokumen & log
+------------------------------------------------------------------------------
+
+-- transactions: satu-satunya UPDATE yang sah adalah completed -> voided, dan
+-- seluruh kolom historis harus tetap sama. Kolom void yang boleh berubah:
+-- approved_by, void_reason, voided_at, updated_at.
+CREATE TRIGGER trg_transactions_only_void
+BEFORE UPDATE ON transactions
+WHEN NOT (
+    OLD.status = 'completed'
+    AND NEW.status = 'voided'
+    AND NEW.id IS OLD.id
+    AND NEW.invoice_number IS OLD.invoice_number
+    AND NEW.warehouse_id IS OLD.warehouse_id
+    AND NEW.customer_id IS OLD.customer_id
+    AND NEW.staff_id IS OLD.staff_id
+    AND NEW.payment_method IS OLD.payment_method
+    AND NEW.total_amount IS OLD.total_amount
+    AND NEW.paid_amount IS OLD.paid_amount
+    AND NEW.change_amount IS OLD.change_amount
+    AND NEW.created_at IS OLD.created_at
+)
+BEGIN
+    SELECT RAISE(ABORT, 'transactions: hanya completed -> voided tanpa mengubah kolom historis');
+END;
+
+CREATE TRIGGER trg_transactions_reject_delete
+BEFORE DELETE ON transactions
+BEGIN
+    SELECT RAISE(ABORT, 'transactions: DELETE ditolak (dokumen append-only)');
+END;
+
+CREATE TRIGGER trg_transaction_items_reject_update
+BEFORE UPDATE ON transaction_items
+BEGIN
+    SELECT RAISE(ABORT, 'transaction_items: UPDATE ditolak (dokumen append-only)');
+END;
+
+CREATE TRIGGER trg_transaction_items_reject_delete
+BEFORE DELETE ON transaction_items
+BEGIN
+    SELECT RAISE(ABORT, 'transaction_items: DELETE ditolak (dokumen append-only)');
+END;
+
+-- stock_transfers: header yang sudah completed terkunci (tidak bisa diubah/dihapus).
+CREATE TRIGGER trg_stock_transfers_completed_reject_update
+BEFORE UPDATE ON stock_transfers
+WHEN OLD.status = 'completed'
+BEGIN
+    SELECT RAISE(ABORT, 'stock_transfers: transfer completed tidak boleh diubah');
+END;
+
+CREATE TRIGGER trg_stock_transfers_completed_reject_delete
+BEFORE DELETE ON stock_transfers
+WHEN OLD.status = 'completed'
+BEGIN
+    SELECT RAISE(ABORT, 'stock_transfers: transfer completed tidak boleh dihapus');
+END;
+
+-- stock_transfer_items: item milik transfer completed terkunci. Insert ditolak
+-- bila transfer tujuan sudah completed; update/delete ditolak bila transfer asal
+-- atau tujuan sudah completed (mencegah memindah item dari/ke transfer completed).
+CREATE TRIGGER trg_stock_transfer_items_completed_reject_insert
+BEFORE INSERT ON stock_transfer_items
+WHEN (SELECT status FROM stock_transfers WHERE id = NEW.transfer_id) = 'completed'
+BEGIN
+    SELECT RAISE(ABORT, 'stock_transfer_items: transfer completed tidak boleh ditambah item');
+END;
+
+CREATE TRIGGER trg_stock_transfer_items_completed_reject_update
+BEFORE UPDATE ON stock_transfer_items
+WHEN (SELECT status FROM stock_transfers WHERE id = OLD.transfer_id) = 'completed'
+  OR (SELECT status FROM stock_transfers WHERE id = NEW.transfer_id) = 'completed'
+BEGIN
+    SELECT RAISE(ABORT, 'stock_transfer_items: item transfer completed tidak boleh diubah');
+END;
+
+CREATE TRIGGER trg_stock_transfer_items_completed_reject_delete
+BEFORE DELETE ON stock_transfer_items
+WHEN (SELECT status FROM stock_transfers WHERE id = OLD.transfer_id) = 'completed'
+BEGIN
+    SELECT RAISE(ABORT, 'stock_transfer_items: item transfer completed tidak boleh dihapus');
+END;
+
+-- audit_log: append-only.
+CREATE TRIGGER trg_audit_log_reject_update
+BEFORE UPDATE ON audit_log
+BEGIN
+    SELECT RAISE(ABORT, 'audit_log: UPDATE ditolak (append-only)');
+END;
+
+CREATE TRIGGER trg_audit_log_reject_delete
+BEFORE DELETE ON audit_log
+BEGIN
+    SELECT RAISE(ABORT, 'audit_log: DELETE ditolak (append-only)');
+END;

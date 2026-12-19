@@ -1,7 +1,7 @@
 # Aturan bisnis & teknis posarus (`kasir_app`)
 
-Status: **draf Bagian 2**, menunggu audit model kuat. Semua aturan di sini
-adalah keputusan terkunci. Berhenti dan tanya pemilik bila implementasi
+Status: **Bagian 2 selesai** (audit Kimi K3.1 Pro diterapkan). Semua aturan di
+sini adalah keputusan terkunci. Berhenti dan tanya pemilik bila implementasi
 bertentangan dengan aturan ini. Skema yang mengikat ada di
 `docs/schema_v2.sql`.
 
@@ -27,6 +27,23 @@ bertentangan dengan aturan ini. Skema yang mengikat ada di
   `INTEGER`.
 - ID entitas = UUIDv7 `TEXT PRIMARY KEY`.
 - Waktu = ISO-8601 UTC `TEXT`, contoh `2026-12-19T03:04:05.000Z`.
+
+### 2.1 Deteksi overflow integer 64-bit
+
+Dart native memakai integer 64-bit bertanda; di luar jangkauan hasilnya
+membungkus (bukan error). **Sebelum** setiap perkalian/penjumlahan uang-qty,
+deteksi overflow secara eksplisit dan `throw` (bukan `assert`), lalu biarkan DB
+transaction rollback:
+
+- `qty * unit_price` (`line_total`),
+- `qty * conversion_factor` (`qty_base`),
+- `stock_value * qty_jual` (sebelum `divRoundHalfUp`),
+- `stok_akhir * total_bayar` (sebelum `divRoundHalfUp`),
+- `a + b ~/ 2` dan `(a + b ~/ 2) ~/ b` di dalam `divRoundHalfUp`.
+
+Batasan aman: perkalian/penjumlahan hanya boleh jika hasilnya berada di
+`[-2^63, 2^63 - 1]`. Jika tidak, lempar error terdefinisi dan jangan menulis
+apa pun.
 
 ## 3. Helper pembulatan tunggal
 
@@ -104,6 +121,16 @@ Aturan tambahan:
   = `0` karena nilai global produk tidak berubah.
 - Transfer completed **tidak bisa dibatalkan**. Koreksi dilakukan dengan
   transfer balik (arah berlawanan).
+- **Urutan `post_transfer`** dalam **satu DB transaction**:
+  1. insert header `stock_transfers` dengan `status = 'draft'`,
+  2. insert seluruh `stock_transfer_items`,
+  3. update header menjadi `completed` (isi `completed_at`).
+  Urutan ini wajib karena trigger mengunci item setelah header `completed`;
+  jangan insert item saat header sudah `completed`.
+- **Hapus draft transfer:** karena `stock_transfer_items.transfer_id` memakai
+  `ON DELETE RESTRICT` (tidak ada lagi pengecualian `CASCADE`), hapus
+  `stock_transfer_items` lebih dulu, lalu header `stock_transfers`. Transfer
+  `completed` tidak bisa dihapus (trigger).
 
 ## 8. Stok minus
 
@@ -116,7 +143,10 @@ Aturan tambahan:
 
 - Kasir mengajukan void; **PIN admin** disetujui di tempat.
 - `transactions.status` berubah `completed` -> `voided`, `approved_by` diisi
-  admin, `voided_at` diisi, dan `audit_log` mencatat aktor + approver.
+  admin, `voided_at` diisi, `void_reason` **wajib** tidak kosong/spasi, dan
+  `audit_log` mencatat aktor + approver.
+- Void hanya sah dari `completed`. Transaksi `voided` tidak boleh di-void lagi
+  (trigger DB menolak `voided -> completed` maupun update kolom historis).
 - Void menulis mutasi cermin untuk setiap mutasi penjualan asli, dengan
   `ref_type = 'transaction'` dan `ref_id` transaksi yang sama.
 - Nilai yang dikembalikan tepat sebesar `value_applied` tiap baris; qty
@@ -155,15 +185,20 @@ Aturan tambahan:
 
 ### 12.1 Idempotency checkout
 
-- `transactions.id` (UUIDv7) dibuat **sekali** saat checkout dimulai dan dipakai
-  ulang untuk setiap retry/double-tap.
+- `transactions.id` (UUIDv7) dibuat **sekali** di layer pemanggil **sebelum**
+  `post_sale` dipanggil, lalu dipakai ulang untuk setiap retry/double-tap.
+  `post_sale` **dilarang** membuat ID baru untuk retry.
 - `post_sale` wajib memeriksa `transactions.id` di dalam DB transaction yang
-  sama sebelum menulis item/mutasi. Jika sudah ada, kembalikan hasil lama atau
-  lempar error terdefinisi; jangan menulis item/mutasi kedua kali.
+  sama sebelum menulis item/mutasi. Jika sudah ada dengan payload **sama**,
+  kembalikan hasil lama tanpa menulis ulang.
+- Jika `id` sama tetapi payload **berbeda**, lempar `idempotency_conflict`
+  **tanpa mengubah data** apa pun.
 - Constraint PK/UNIQUE di DB adalah jaring pengaman terakhir, bukan alasan untuk
   menulis item lebih dulu.
 - Pembelian memakai `ref_id` UUIDv7 yang sama untuk seluruh `stock_movements`
   dengan `ref_type = 'purchase'`; `audit_log.entity_id` memakai `ref_id` itu.
+  Tanpa tabel `purchases`/`purchase_items`, idempotensi pembelian tidak dijamin
+  DB dan wajib ditegakkan di service.
 
 ## 13. Waktu: UTC vs zona toko
 
@@ -224,6 +259,16 @@ Setiap koneksi baru:
   dengan kunci baru.
 - PIN staf = otorisasi UI + jejak audit, **bukan** lapisan enkripsi. Backoff
   memakai `failed_attempts`/`locked_until`.
+- Update `failed_attempts`/`locked_until` wajib **atomik** terhadap login
+  paralel: satu DB transaction, baca-lalu-tulis di bawah kunci tulis yang sama
+  (mis. `UPDATE ... WHERE id = ?` yang mengembalikan jumlah baris terpengaruh),
+  sehingga dua percobaan PIN salah tidak saling menimpa dan tidak bisa
+  melewati ambang.
+- UUIDv7 (`id`) dan timestamp ISO-8601 UTC berakhiran `Z` divalidasi di layer
+  domain; skema tidak memaksanya lewat regex DB.
+- Batas jujur: pemegang file DB + DEK dapat memodifikasi PIN/role/data bahkan
+  trigger. `audit_log` adalah jejak audit aplikasi, **bukan** anti-tamper
+  kriptografis.
 - Tidak ada backdoor, tidak ada pemulihan data tanpa password/recovery key valid.
 - Dilarang memakai `sqlcipher_flutter_libs`, `sqlite3_flutter_libs`, `sqflite`,
   atau `sqlcipher_library_windows`.
@@ -234,9 +279,14 @@ Setiap koneksi baru:
 - `products.stock_value >= 0`; qty `<= 0` => nilai `0` (dijaga domain + audit).
 - `product_units`: satu unit dasar per produk, `conversion_factor = 1`.
 - `transactions`: `paid_amount = total_amount + change_amount`; status void
-  wajib punya `approved_by` dan `voided_at`; invoice unik dan sesuai format.
+  wajib punya `approved_by`, `voided_at`, dan `void_reason` non-kosong; invoice
+  unik dan sesuai format.
 - `stock_transfers`: asal != tujuan; item `qty > 0`.
 - `transaction_items.value_applied >= 0` dan disimpan permanen.
+- Dokumen & log append-only: `transactions` hanya boleh `completed -> voided`
+  (kolom historis terkunci), `transaction_items` tidak bisa diubah/dihapus,
+  header/item transfer `completed` terkunci, `audit_log` tidak bisa
+  diubah/dihapus.
 - Semua FK memakai `ON DELETE RESTRICT` kecuali yang eksplisit di skema
-  (`product_units` -> produk `CASCADE`, `stock_transfer_items` -> transfer
-  `CASCADE`, `transactions.customer_id` -> customer `SET NULL`).
+  (`product_units` -> produk `CASCADE`, `transactions.customer_id` -> customer
+  `SET NULL`). `stock_transfer_items` -> transfer memakai `RESTRICT`.
