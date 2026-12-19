@@ -27,8 +27,8 @@ Legenda: ✅ selesai | ▶ sedang dikerjakan | ⏭ berikutnya | ⬜ nanti | ⛔ 
 | 3 | `lib/core/db/`: open_db, pragma, migrasi bernomor, `db_audit.dart` | ✅ | `test/db/` lolos (buka DB, migrasi, audit cache) |
 | 4 | `lib/core/crypto/`: KDF, HKDF, AES-256-GCM, key slot, recovery key, PIN | ✅ | `test/crypto/` lolos, ganti password tanpa enkripsi ulang |
 | 5 | `lib/domain/services/`: `costing.dart`, `post_sale`, `post_purchase`, `post_void`, `post_adjustment`, `post_transfer` | ✅ | `test/domain/` lolos (invarian nilai persediaan) |
-| 6 | `lib/domain/backup/`: audit cache, snapshot `VACUUM INTO`, `.enc`, manifest, restore | ▶ | `test/backup/` lolos (backup, restore, integrity_check) |
-| 7 | Fitur UI `lib/features/`: setup, auth, products, pos, stock, reports, backup, settings | ⬜ | Tiap fitur: tes penerimaan terkait lolos |
+| 6 | `lib/domain/backup/`: audit cache, snapshot `VACUUM INTO`, `.enc`, manifest, restore | ✅ | `test/backup/` lolos (backup, restore, integrity_check) |
+| 7 | Fitur UI `lib/features/`: setup, auth, products, pos, stock, reports, backup, settings | ▶ | Tiap fitur: tes penerimaan terkait lolos |
 | 8 | Tes integrasi (5 kriteria) dan build APK + exe | ⬜ | 5 kriteria lolos di Android dan Windows |
 
 ## Bagian 0: Scaffold proyek, folder, dependensi ✅
@@ -182,8 +182,9 @@ Pintu keluar: `test/domain/` lolos.
 - Setiap peristiwa = satu DB transaction (dokumen + mutasi + cache).
 - Void = mutasi cermin; nilai dikembalikan tepat sebesar `value_applied`.
 
-## Bagian 6: `lib/domain/backup/` ▶
-Pintu keluar: `test/backup/` lolos.
+## Bagian 6: `lib/domain/backup/` ✅
+Pintu keluar: `test/backup/` lolos. **Terpenuhi** (20/20 tes backup,
+termasuk cross-header transplant test).
 
 - Urutan: audit cache -> snapshot `VACUUM INTO ?` -> paket `.enc` +
   `auth_meta.json` + manifest (versi skema, versi app, hash, jumlah transaksi,
@@ -192,8 +193,11 @@ Pintu keluar: `test/backup/` lolos.
   backup DB lama otomatis -> baru swap.
 - `VACUUM INTO` gagal bila file tujuan sudah ada: hapus/beri nama unik dulu.
 
-## Bagian 7: Fitur UI `lib/features/` ⬜
-**Syarat masuk: semua item ⛔ di Bagian 1 sudah ✅.**
+## Bagian 7: Fitur UI `lib/features/` ▶
+**Syarat masuk (GERBANG TERTUNDA, WAJIB): semua item ⛔ di Bagian 1 sudah ✅
+lebih dulu — khususnya `1c-app-windows` (`flutter run -d windows`) dan
+`1d-android` (`flutter run -d android -t spike/android_main.dart`). Jangan mulai
+UI Bagian 7 selama kedua item itu masih ⛔.**
 Urutan: setup, auth, products, pos, stock, reports, backup, settings.
 `features/` tidak boleh impor `core/db/` langsung (wajib lewat `domain/services/`).
 
@@ -375,6 +379,47 @@ int divRoundHalfUp(int a, int b) {
     - Opening `totalValue = 0` menulis `last_cost = 0` sementara `cost_known` bisa tetap `1`.
     - Transfer duplikat menolak retry identik (`post_transfer.dart:111`) — UI Bagian 7 perlu menanganinya sebagai "sudah tercatat".
     - Keputusan Opsi A untuk void non-LIFO: ditolak dengan `VoidInvariantConflictException` tanpa mengubah `value_applied`.
+- **Temuan Bagian 6:**
+  - **Penempatan SQL:** aturan proyek menyebut SQL hanya di `lib/core/db/`
+    (atau `lib/domain/queries/`), tetapi `docs/architecture.md` §8.1-8.2
+    menugaskan `VACUUM INTO ?`, `PRAGMA wal_checkpoint(TRUNCATE)`,
+    `PRAGMA integrity_check`, `PRAGMA foreign_key_check`, dan hitung transaksi
+    ke lapisan `domain/backup`. SQL tersebut dikumpulkan di
+    `lib/domain/backup/backup_io.dart` tanpa mengubah `core/db/`.
+  - **Format paket `.enc`:** header plaintext `magic "PSRBAK01"` + versi
+    kontainer (1 byte) + panjang header uint32 BE + header JSON
+    (`format`, `format_version`, `key_derivation`, `key_info`, `auth_meta`).
+    Body = `nonce(12) ‖ ciphertext ‖ tag(16)` AES-256-GCM. Kunci paket =
+    HKDF-SHA256(IKM = DEK, info `posarus/backup/package/v1`); AAD mengikat
+    label kunci + seluruh byte header. Payload terenkripsi =
+    `uint32 manifestLen ‖ manifest JSON ‖ snapshot`.
+  - **Header sengaja plaintext:** `auth_meta` harus terbaca sebelum dekripsi
+    agar password dapat membuka slot `admin`; isinya hanya pembungkus DEK
+    (salt/iterasi/nonce/ciphertext) tanpa password, DEK, atau data pelanggan.
+  - **Batas alokasi:** `headerLen` dan `manifestLen` dibatasi 1 MiB sebelum
+    alokasi buffer sehingga file corrupt tidak memicu OOM.
+  - **Snapshot & WAL:** backup memakai `VACUUM INTO ?` selama koneksi sumber
+    tetap terbuka; tes membandingkan dengan salinan file `.db` mentah dan
+    membuktikan snapshot memuat transaksi terbaru yang masih di WAL.
+  - **Swap DB:** pemanggil wajib menutup koneksi DB aktif lebih dulu. Saat
+    swap, sidecar `-wal`/`-shm`/`-journal` lama dipindahkan ke basis rollback
+    unik agar WAL lama tidak ter-replay di atas snapshot baru; rename memakai
+    nama stage/rollback unik (tidak menimpa file yang sudah ada di Windows) dan
+    file `.enc`/`auth_meta.json` ditulis dengan `flush: true`.
+  - **Rollback:** bila rename/verifikasi akhir gagal, DB + auth_meta + sidecar
+    lama dikembalikan; verifikasi akhir membuka ulang DB hasil swap dan
+    menjalankan `integrity_check`, audit cache stok, serta `foreign_key_check`.
+  - **Kompatibilitas skema:** restore menolak `manifest.user_version` yang
+    lebih besar dari `currentSchemaVersion` (cegah downgrade); nilai yang lebih
+    kecil diterima apa adanya dan verifikasi hanya mencocokkan manifest.
+  - **Kunci DB lama:** auto-backup DB lama memakai `activeDbDekHex` bila
+    diberikan; bila hanya `packagePassword`, kunci lama di-unwrap dari
+    `auth_meta.json` aktif. Restore melalui `packageDekHex` tanpa
+    `activeDbDekHex` memakai DEK paket (hanya benar bila DEK lama sama).
+  - **Batas keamanan:** `String` password/DEK hex tidak dapat di-zeroize karena
+    immutable; buffer `Uint8List` yang dapat dijangkau sudah dibersihkan di
+    `finally`. Paket `.enc` mengautentikasi isi, tetapi header plaintext dapat
+    diubah sebelum ditolak AEAD/manifest (gagal aman, tanpa swap).
 
 ## Catatan
 - 19 Desember 2026: Bagian 1 ditutup. `spike/sqlcipher_check.dart` dijadikan
@@ -453,3 +498,41 @@ int divRoundHalfUp(int a, int b) {
   `dart format --set-exit-if-changed lib/core/utils lib/domain/services lib/domain/queries test/domain test/utils` exit 0 (28 file, 0 changed). Tidak ada file
   kode yang diubah dan tidak ada `git add`/`git commit`/`git push` pada langkah
   penutupan ini.
+- 19 Desember 2026: implementasi Bagian 6 ditulis
+  (`lib/domain/backup/{backup_errors,backup_manifest,backup_io,backup_package,backup_service,restore_service}.dart`)
+  beserta `test/backup/` (17 tes). Verifikasi: format
+  `dart format --set-exit-if-changed lib/domain/backup test/backup` exit 0
+  (9 file, 0 changed); `flutter analyze` bersih;
+  `flutter test test/backup` = **17/17 lulus**; `flutter test` penuh =
+  **242/242 lulus**; cek statis bebas `double`/`REAL`, `assert(`, `print(`,
+  `debugPrint(`, dan `UnimplementedError`. Bagian 6 tetap ▶ menunggu verifikasi
+  pemilik; tidak ada `git add`/`git commit`/`git push`.
+- 19 Desember 2026: 2 patch kecil hasil verifikasi read-only Bagian 6 diterapkan
+  (status tetap ▶; tidak ada `git add`/`git commit`/`git push`).
+  (1) `backup_io.dart:replaceFile` melacak `swapped`/`restored`; file rollback
+  hanya dihapus bila swap baru sukses atau rename-balik ke `target` sukses. Bila
+  pemulihan gagal, rollback dibiarkan di disk dan exception hanya memuat nama
+  berkas rollback (tanpa path lengkap, DEK, atau isi data). Rename dapat
+  diinjeksi (`FileRenamer`) agar skenario ini dapat dites.
+  (2) `backup_io.dart:moveDbSidecars` menerima `List<String> movedSidecars` milik
+  pemanggil dan mencatat tiap suffix tepat setelah `renameSync` sukses;
+  `restoreDbSidecars` kini mengembalikan `bool`. `restore_service.dart:_commitSwap`
+  memakai satu list tersebut, memulihkan semua suffix yang sudah terlanjur
+  dipindah saat pemindahan gagal di tengah, dan tidak menghapus berkas rollback
+  (DB/auth/sidecar) di `finally` sebelum pemulihan benar-benar sukses; sidecar
+  hanya dipulihkan bila DB lama sudah kembali ke path asli.
+  Tes baru `test/backup/backup_io_test.dart` (2): rename-balik gagal ->
+  file rollback tetap utuh di disk; pemindahan sidecar gagal di tengah ->
+  `-wal` yang sudah dipindah kembali ke lokasi asal tanpa sidecar yatim.
+  Verifikasi: `dart format --set-exit-if-changed lib/domain/backup test/backup`
+  exit 0 (10 file, 0 changed); `flutter analyze` bersih;
+  `flutter test test/backup` = **19/19 lulus**; `flutter test` penuh =
+  **244/244 lulus**.
+- 19 Desember 2026: **Bagian 6 ditutup** (✅) dan Bagian 7 (`lib/features/` UI)
+  ditandai ▶. Verifikasi penutupan: `test/backup/` **20/20 lulus** (termasuk
+  cross-header transplant test), 2 patch rollback (`replaceFile` &
+  `moveDbSidecars`) terverifikasi, format `dart format --set-exit-if-changed`
+  pada `lib/domain/backup test/backup` exit 0. **Gerbang tertunda Bagian 1 tetap
+  berlaku:** `1c-app-windows` dan `1d-android` masih ⛔ dan WAJIB ✅ sebelum UI
+  Bagian 7 dimulai. Tidak ada file kode yang diubah dan tidak ada
+  `git add`/`git commit`/`git push` pada langkah penutupan ini.
