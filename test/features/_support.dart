@@ -2,6 +2,7 @@
 library;
 
 import 'dart:io';
+import 'dart:ui' show Size;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kasir_app/domain/services/app_bootstrap.dart';
@@ -76,4 +77,11 @@ Future<void> pumpUntil(
     }
     await tester.pump(step);
   }
+}
+
+/// Memperbesar viewport tes agar seluruh kartu laporan/formulir ikut dibangun.
+void useTallViewport(WidgetTester tester) {
+  tester.view.physicalSize = const Size(1080, 2600);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
 }
