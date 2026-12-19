@@ -141,9 +141,38 @@ Pintu keluar: `test/crypto/` lolos, ganti password tanpa enkripsi ulang.
   (tag GCM gagal = password salah).
 - PIN staf: hash + salt per user + `failed_attempts` & `locked_until` (backoff).
   Batas jujur: otorisasi UI + jejak audit, bukan pagar keamanan.
-- **Catatan dependensi:** paket `cryptography` **belum terpasang** di
-  `pubspec.yaml`; wajib konfirmasi pemilik sebelum mulai implementasi
-  `lib/core/crypto/`.
+- **Catatan dependensi:** paket `cryptography: ^2.9.0` sudah tercantum di
+  `pubspec.yaml` (tidak diubah pada sesi ini).
+
+**Status implementasi (19 Desember 2026, kripto inti selesai; tetap ▶):**
+- `kdf.dart`: PBKDF2-HMAC-SHA256 `package:cryptography`, default 600.000
+  iterasi/output 32 byte, salt CSPRNG, varian `Isolate.run` lewat fungsi
+  top-level, validasi asynchronous, dan zeroing buffer password byte sementara.
+- `hkdf.dart`: HKDF-SHA256 RFC 5869 dengan label terpisah untuk KEK/Auth Key,
+  validasi panjang output, dan zeroing PRK/block sementara.
+- `aead.dart`: AES-256-GCM, nonce acak baru 12 byte, tag 16 byte, AAD, validasi
+  format, serta exception autentikasi generik tanpa detail rahasia.
+- `auth_meta.dart`: wrap/unwrap DEK pada slot admin/recovery, ganti password
+  dengan DEK tetap, rotasi dengan DEK baru setelah kedua kredensial valid,
+  perbandingan constant-time, serta AAD yang mengikat `schema_version` dan nama
+  slot tanpa mengubah format JSON. Simpan atomik memakai temp + `flush: true` +
+  `rename`; target lama tidak dihapus/dipindahkan sebelum rename berhasil dan
+  temp dibersihkan saat gagal.
+- `recovery_key.dart`: generator CSPRNG dengan bitmask alfabet 32 karakter
+  (tanpa modulo bias), normalisasi, dan checksum SHA-256 sesuai vektor.
+- `pin_service.dart`: salt acak per user, PBKDF2 di background isolate,
+  verifikasi constant-time, validasi 4-6 digit, dan backoff 5/10/20/40/60
+  menit.
+- Koreksi tes atas izin pemilik: hanya input IKM RFC 5869 di dua lokasi dari 21
+  menjadi 22 byte. Expected PRK/OKM, vektor Python `hashlib`, dan checksum
+  SHA-256 tidak diubah. `kdf_test.dart` hanya ditambah Stopwatch/cetak durasi.
+- Verifikasi akhir Windows: `flutter analyze` = No issues found!;
+  `flutter test test/crypto` = **79/79 lulus** (sekitar 1 menit 39 detik).
+  PBKDF2-HMAC-SHA256 600.000 iterasi = **7.231 ms** pada run akhir
+  (run sebelumnya 7.043 ms), diukur dengan Stopwatch pada pemanggilan langsung.
+- Cek statis `lib/core/crypto/`: tidak ada impor UI/`core/db`, `print(`,
+  `debugPrint(`, atau sisa `UnimplementedError`.
+- Bagian 4 **tetap `▶`** menunggu verifikasi pemilik; belum ditutup menjadi ✅.
 
 ## Bagian 5: `lib/domain/services/` ⬜
 Pintu keluar: `test/domain/` lolos.
@@ -293,6 +322,17 @@ int divRoundHalfUp(int a, int b) {
   dengan extended code `1811` (`SQLITE_CONSTRAINT_TRIGGER`), bukan `787`;
   INSERT anak tanpa induk tetap `787`. Tes mencocokkan pesan
   "FOREIGN KEY constraint failed" agar tidak rapuh terhadap kode extended.
+- **Batas zeroing Bagian 4:** buffer `Uint8List` sementara yang dapat dijangkau
+  kode sudah dibersihkan di `finally`, tetapi Dart `String` untuk password,
+  PIN, dan recovery key bersifat immutable sehingga tidak dapat di-zeroize.
+  Salinan yang mungkin dibuat GC serta buffer internal `SecretKey`/paket kripto
+  juga di luar kendali; buffer kunci hasil tetap menjadi tanggung jawab pemanggil.
+- **AAD antar-slot:** tidak ada format serialisasi baru yang dibutuhkan. AAD
+  AES-GCM sudah mengikat minimal `schema_version` dan nama slot, sehingga menukar
+  ciphertext admin/recovery membuat autentikasi gagal.
+- **Durasi KDF:** sekitar 7,0-7,2 detik per PBKDF2 600k pada Windows sesi ini;
+  pemakaian background isolate wajib dipertahankan untuk UI. Durasi Android perlu
+  diukur pada perangkat nyata saat gerbang Android tersedia.
 
 ## Catatan
 - 19 Desember 2026: Bagian 1 ditutup. `spike/sqlcipher_check.dart` dijadikan
@@ -339,3 +379,14 @@ int divRoundHalfUp(int a, int b) {
   Bagian 4 (`lib/core/crypto/`) = ▶; paket `cryptography` belum terpasang dan
   penambahannya wajib menunggu konfirmasi pemilik. Backlog Lanjutan dicatat
   terpisah dari alur aktif Bagian 0-8.
+- 19 Desember 2026: Tahap awal Bagian 4 (kerangka + tes vektor uji) ditulis.
+  `cryptography: ^2.9.0` ternyata sudah tercantum di `pubspec.yaml`; tidak ada
+  perubahan dependensi. Enam file `lib/core/crypto/` berisi API/tipe dan validasi;
+  operasi kriptografi inti masih `UnimplementedError`. `test/crypto/` berisi
+  79 tes (41 lolos untuk validasi/serialisasi/backoff, 38 gagal
+  `UnimplementedError` sesuai tahap kerangka); `flutter analyze` bersih.
+  Bagian 4 tetap ▶.
+- 19 Desember 2026: implementasi inti Bagian 4 selesai dan seluruh 79 tes crypto
+  lulus setelah koreksi IKM yang diizinkan pemilik. API publik/tipe tetap;
+  hasil benchmark dan batas keamanan dicatat di Bagian 4/Temuan. Bagian 4 tetap ▶
+  dan tidak ada `git add`/`git commit` yang dijalankan.
