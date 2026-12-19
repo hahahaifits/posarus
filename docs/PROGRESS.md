@@ -14,6 +14,8 @@ di-ignore). Jangan membuat salinan kedua di root repo.
    dan tandai Bagian N+1 menjadi ▶ **dalam commit yang sama**.
 7. Item ⛔ di Bagian 1 adalah **gerbang tertunda**: tidak menahan
    Bagian 2-6, tetapi **WAJIB ✅ sebelum Bagian 7** (`lib/features/` UI) dimulai.
+   Status 19 Des 2026: **tidak ada item ⛔ tersisa** (1c-app-windows dan
+   1d-android sudah ✅), jadi syarat masuk Bagian 7 terpenuhi.
 
 Legenda: ✅ selesai | ▶ sedang dikerjakan | ⏭ berikutnya | ⬜ nanti | ⛔ terblokir
 
@@ -46,8 +48,8 @@ Pintu keluar: laporan lengkap + keputusan metode snapshot. **Terpenuhi.**
 | 1b. `flutter analyze spike/sqlcipher_check.dart spike/android_main.dart` bersih | ✅ | No issues found! |
 | 1b. `dart format --set-exit-if-changed` | ✅ | 0 changed |
 | 1c-pure-dart. Jalan di Windows tanpa runner | ✅ | `dart run spike/sqlcipher_check.dart` -> exit 0, 25 pemeriksaan lolos |
-| 1c-app-windows. `flutter run -d windows` | ⛔ | Gerbang tertunda: Visual Studio + workload "Desktop development with C++" belum terpasang |
-| 1d-android. `flutter run -d android -t spike/android_main.dart` | ⛔ | Gerbang tertunda: tidak ada perangkat/emulator (lihat Temuan) |
+| 1c-app-windows. `flutter run -d windows` | ✅ | Build Windows debug 11,4 dtk + `spike/android_main.dart` jalan; 4x log `hmac check failed` = tes negatif yang diharapkan |
+| 1d-android. `flutter run -d android -t spike/android_main.dart` | ✅ | Infinix X6528B, SDK Platform 35 + NDK 28.2.13676358; build APK debug 323,7 dtk + `spike/android_main.dart` jalan; 4x log `hmac check failed` = tes negatif yang diharapkan |
 | 1e. Laporan akhir + keputusan metode snapshot | ✅ | Snapshot = `VACUUM INTO ?` (lihat Keputusan terkunci) |
 
 **Hasil terverifikasi (Windows 10, pure Dart, `dart run`):**
@@ -69,9 +71,11 @@ Pintu keluar: laporan lengkap + keputusan metode snapshot. **Terpenuhi.**
   terbaru HILANG (12288 byte vs -wal 4152 byte). Backup wajib `VACUUM INTO`,
   bukan salin file.
 
-**Uji ulang di Android** (setelah 1d tidak terblokir): jalankan
-`flutter run -d android -t spike/android_main.dart`, pastikan layar menampilkan
-`LULUS: SQLCipher aktif, semua gate lolos.` dan `exitCode = 0`.
+**Uji ulang di Android** (gerbang 1d sudah ✅): `flutter run -d android -t
+spike/android_main.dart` dijalankan pada Infinix X6528B (SDK Platform 35, NDK
+28.2.13676358) dan layar menampilkan `LULUS: SQLCipher aktif, semua gate lolos.`
+dengan `exitCode = 0`. Log `hmac check failed` yang muncul 4x adalah bagian dari
+tes negatif (uji kunci salah) yang memang diharapkan, bukan kegagalan.
 ## Bagian 2: Dokumen ✅
 Pintu keluar: skema SQL lolos dijalankan di SQLite + tes penerimaan tertulis.
 **Terpenuhi** (audit Kimi K3.1 Pro diterapkan; 41/41 pemeriksaan PASS).
@@ -194,10 +198,11 @@ termasuk cross-header transplant test).
 - `VACUUM INTO` gagal bila file tujuan sudah ada: hapus/beri nama unik dulu.
 
 ## Bagian 7: Fitur UI `lib/features/` ▶
-**Syarat masuk (GERBANG TERTUNDA, WAJIB): semua item ⛔ di Bagian 1 sudah ✅
-lebih dulu — khususnya `1c-app-windows` (`flutter run -d windows`) dan
-`1d-android` (`flutter run -d android -t spike/android_main.dart`). Jangan mulai
-UI Bagian 7 selama kedua item itu masih ⛔.**
+**Syarat masuk TERPENUHI (19 Des 2026): kedua gerbang tertunda Bagian 1 sudah ✅
+— `1c-app-windows` (`flutter run -d windows`, build debug 11,4 dtk) dan
+`1d-android` (`flutter run -d android -t spike/android_main.dart`, Infinix
+X6528B, build APK debug 323,7 dtk). Tidak ada item ⛔ tersisa di Bagian 1, jadi
+UI Bagian 7 boleh dimulai.**
 Urutan: setup, auth, products, pos, stock, reports, backup, settings.
 `features/` tidak boleh impor `core/db/` langsung (wajib lewat `domain/services/`).
 
@@ -295,17 +300,26 @@ int divRoundHalfUp(int a, int b) {
   file sementara + `PRAGMA integrity_check`, backup DB lama otomatis sebelum swap.
 
 ## Temuan (diisi saat bekerja)
-- **⛔ `flutter run -d windows` terblokir** (gerbang tertunda): Visual
-  Studio + workload "Desktop development with C++" belum terpasang. Varian pure
-  Dart (`dart run`) tidak butuh Visual Studio dan sudah lolos.
-- **⛔ Uji 1d Android terblokir** (gerbang tertunda): `adb devices` kosong,
-  tanpa emulator/AVD/`system-images`/NDK. Saat perangkat siap jalankan
-  `flutter run -d android -t spike/android_main.dart`.
-- **Risiko build Android:** `android/app/build.gradle.kts` punya blok `kotlin {}`
-  sementara `plugins {}` hanya menerapkan `com.android.application` +
-  `dev.flutter.flutter-gradle-plugin` (tanpa `org.jetbrains.kotlin.android`),
-  dan `android/gradle.properties` memuat `android.builtInKotlin=false`.
-  Perlu diperiksa lebih dulu kalau build Android gagal.
+- ~~**⛔ `flutter run -d windows` terblokir** (gerbang tertunda)~~ **✅ SELESAI
+  (19 Des 2026):** Visual Studio + workload "Desktop development with C++" sudah
+  terpasang; `flutter run -d windows` sukses dengan build debug 11,4 dtk dan
+  `spike/android_main.dart` jalan di Windows. Varian pure Dart (`dart run`) tetap
+  lolos seperti sebelumnya.
+- ~~**⛔ Uji 1d Android terblokir** (gerbang tertunda)~~ **✅ SELESAI (19 Des
+  2026):** perangkat nyata Infinix X6528B terdeteksi (`adb`), SDK Platform 35 +
+  NDK 28.2.13676358 terpasang; build APK debug 323,7 dtk sukses dan
+  `flutter run -d android -t spike/android_main.dart` jalan sampai layar
+  menampilkan `LULUS: SQLCipher aktif, semua gate lolos.` (`exitCode = 0`).
+- **Log `hmac check failed` (bukan bug):** 4x kemunculan di log Windows maupun
+  Android berasal dari tes negatif kunci salah yang memang diharapkan; hasil
+  akhirnya tetap `LULUS`.
+- **Risiko build Android (tidak terjadi):** `android/app/build.gradle.kts` punya
+  blok `kotlin {}` sementara `plugins {}` hanya menerapkan
+  `com.android.application` + `dev.flutter.flutter-gradle-plugin` (tanpa
+  `org.jetbrains.kotlin.android`), dan `android/gradle.properties` memuat
+  `android.builtInKotlin=false`. Build APK debug 19 Des 2026 tetap sukses
+  (323,7 dtk), jadi risiko ini tidak terwujud; tetap periksa lebih dulu kalau
+  build Android gagal di kemudian hari.
 - `android/local.properties` hanya berisi `flutter.sdk` (tanpa `sdk.dir`).
 - `lib/domain/queries/` sudah diputuskan dan didefinisikan di
   `docs/architecture.md` sebagai lapisan query **read-only** antara
@@ -532,7 +546,19 @@ int divRoundHalfUp(int a, int b) {
   ditandai ▶. Verifikasi penutupan: `test/backup/` **20/20 lulus** (termasuk
   cross-header transplant test), 2 patch rollback (`replaceFile` &
   `moveDbSidecars`) terverifikasi, format `dart format --set-exit-if-changed`
-  pada `lib/domain/backup test/backup` exit 0. **Gerbang tertunda Bagian 1 tetap
-  berlaku:** `1c-app-windows` dan `1d-android` masih ⛔ dan WAJIB ✅ sebelum UI
-  Bagian 7 dimulai. Tidak ada file kode yang diubah dan tidak ada
+  pada `lib/domain/backup test/backup` exit 0. **Gerbang tertunda Bagian 1 saat
+  itu masih berlaku:** `1c-app-windows` dan `1d-android` masih ⛔ dan WAJIB ✅
+  sebelum UI Bagian 7 dimulai. Tidak ada file kode yang diubah dan tidak ada
   `git add`/`git commit`/`git push` pada langkah penutupan ini.
+- 19 Desember 2026: **kedua gerbang tertunda Bagian 1 sudah ✅**, sehingga syarat
+  masuk Bagian 7 (`lib/features/` UI) **terpenuhi** dan tidak ada item ⛔ tersisa
+  di Bagian 1.
+  - `1c-app-windows` ✅: `flutter run -d windows` sukses, build Windows debug
+    11,4 dtk, `spike/android_main.dart` jalan.
+  - `1d-android` ✅: perangkat Infinix X6528B dengan SDK Platform 35 + NDK
+    28.2.13676358; build APK debug 323,7 dtk, `spike/android_main.dart` jalan,
+    layar menampilkan `LULUS: SQLCipher aktif, semua gate lolos.` (`exitCode = 0`).
+  - 4x log `hmac check failed` pada kedua platform adalah tes negatif (kunci
+    salah) yang memang diharapkan, bukan kegagalan.
+  - Hanya `docs/PROGRESS.md` yang diubah pada langkah ini; tidak ada file kode
+    yang disentuh dan tidak ada `git add`/`git commit`/`git push`.
