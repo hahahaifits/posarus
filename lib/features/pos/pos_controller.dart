@@ -11,6 +11,9 @@ import '../../domain/services/pos_service.dart';
 import '../../domain/services/post_sale.dart';
 import '../products/money_format.dart';
 
+/// Batas maksimum qty satu baris keranjang (input langsung maupun tombol +).
+const int kPosMaxLineQty = 999999;
+
 /// Satu baris keranjang.
 final class PosCartLine {
   const PosCartLine({
@@ -132,7 +135,8 @@ class PosController extends ChangeNotifier {
       (line) => line.productId == product.id && line.productUnitId == unit.id,
     );
     if (index >= 0) {
-      _lines[index] = _lines[index].copyWith(qty: _lines[index].qty + qty);
+      final nextQty = _clampQty(_lines[index].qty + qty);
+      _lines[index] = _lines[index].copyWith(qty: nextQty);
     } else {
       _lines.add(
         PosCartLine(
@@ -141,7 +145,7 @@ class PosController extends ChangeNotifier {
           productUnitId: unit.id,
           unitName: unit.name,
           conversionFactor: unit.conversionFactor,
-          qty: qty,
+          qty: _clampQty(qty),
           unitPrice: unit.sellPrice,
         ),
       );
@@ -156,7 +160,7 @@ class PosController extends ChangeNotifier {
       removeAt(index);
       return;
     }
-    _lines[index] = _lines[index].copyWith(qty: qty);
+    _lines[index] = _lines[index].copyWith(qty: _clampQty(qty));
     _invalidateDraft();
     notifyListeners();
   }
@@ -258,3 +262,5 @@ class PosController extends ChangeNotifier {
     _draftId = _ids.nextId();
   }
 }
+
+int _clampQty(int qty) => qty > kPosMaxLineQty ? kPosMaxLineQty : qty;

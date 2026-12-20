@@ -1,6 +1,7 @@
 /// Layar kasir: scan/ketik produk, keranjang, pembayaran, struk, dan void.
 library;
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/queries/product_queries.dart';
@@ -212,6 +213,65 @@ class _PosScreenState extends State<PosScreen> {
       return;
     }
     _controller.setUnitPrice(index, parsed);
+  }
+
+  Future<void> _editQty(int index) async {
+    final line = _controller.lines[index];
+    var text = '${line.qty}';
+    final value = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Jumlah ${line.productName}'),
+        content: TextFormField(
+          key: const Key('line-qty-input'),
+          initialValue: text,
+          autofocus: true,
+          keyboardType: TextInputType.number,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          onChanged: (value) => text = value,
+          decoration: InputDecoration(
+            labelText: 'Jumlah (${line.unitName})',
+            helperText: 'Isi 0 untuk menghapus item.',
+            border: const OutlineInputBorder(),
+          ),
+          onFieldSubmitted: (value) => Navigator.of(context).pop(value),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(text),
+            child: const Text('Simpan'),
+          ),
+        ],
+      ),
+    );
+    if (value == null) return;
+    if (mounted) {
+      FocusScope.of(context).unfocus();
+    }
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) {
+      _controller.removeAt(index);
+      return;
+    }
+    final parsed = int.tryParse(trimmed);
+    if (parsed == null) {
+      _showMessage('Jumlah wajib angka bulat.');
+      return;
+    }
+    if (parsed <= 0) {
+      _controller.removeAt(index);
+      return;
+    }
+    if (parsed > kPosMaxLineQty) {
+      _showMessage('Jumlah maksimal $kPosMaxLineQty per item.');
+      _controller.setQty(index, kPosMaxLineQty);
+      return;
+    }
+    _controller.setQty(index, parsed);
   }
 
   Future<void> _pay() async {
@@ -494,7 +554,16 @@ class _PosScreenState extends State<PosScreen> {
                   : () => _controller.setQty(index, line.qty - 1),
               icon: const Icon(Icons.remove_circle_outline),
             ),
-            Text('${line.qty}'),
+            TextButton(
+              key: Key('qty-value-$index'),
+              onPressed: _controller.isBusy ? null : () => _editQty(index),
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                minimumSize: const Size(44, 44),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: Text('${line.qty}'),
+            ),
             IconButton(
               key: Key('qty-plus-$index'),
               tooltip: 'Tambah',

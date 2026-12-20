@@ -36,8 +36,179 @@ const String kSettingLastBackupAt = 'last_backup_at';
 /// Key `settings` nama berkas cadangan terakhir.
 const String kSettingLastBackupFile = 'last_backup_file';
 
+/// Key `settings` mode cadangan otomatis (`off`/`daily`/`weekly`/`monthly`/
+/// `custom`).
+const String kSettingAutoBackupMode = 'auto_backup_mode';
+
+/// Key `settings` jumlah hari untuk mode cadangan otomatis `custom`.
+const String kSettingAutoBackupCustomDays = 'auto_backup_custom_days';
+
+/// Key `settings` waktu cadangan otomatis terakhir berjalan (UTC ISO-8601).
+const String kSettingAutoBackupLastRunAt = 'auto_backup_last_run_at';
+
+/// Key `settings` mode retensi cadangan (`off`/`count`/`days`).
+const String kSettingBackupRetentionMode = 'backup_retention_mode';
+
+/// Key `settings` nilai retensi cadangan (jumlah berkas atau jumlah hari).
+const String kSettingBackupRetentionValue = 'backup_retention_value';
+
+/// Key `settings` penanda aturan retensi sudah disetujui admin.
+const String kSettingBackupRetentionAuthorized = 'backup_retention_authorized';
+
 /// Batas panjang catatan kaki struk.
 const int kReceiptFooterMaxLength = 200;
+
+/// Batas bawah jumlah hari cadangan otomatis mode `custom`.
+const int kAutoBackupMinCustomDays = 1;
+
+/// Batas atas jumlah hari cadangan otomatis mode `custom`.
+const int kAutoBackupMaxCustomDays = 365;
+
+/// Mode jadwal cadangan otomatis yang disimpan di `settings`.
+enum AutoBackupMode {
+  off('off'),
+  daily('daily'),
+  weekly('weekly'),
+  monthly('monthly'),
+  custom('custom');
+
+  const AutoBackupMode(this.value);
+
+  /// Nilai yang ditulis ke `settings.auto_backup_mode`.
+  final String value;
+
+  /// Nama mode yang ramah untuk UI.
+  String get label => switch (this) {
+    AutoBackupMode.off => 'Mati',
+    AutoBackupMode.daily => 'Harian',
+    AutoBackupMode.weekly => 'Mingguan',
+    AutoBackupMode.monthly => 'Bulanan',
+    AutoBackupMode.custom => 'Custom',
+  };
+
+  /// Jarak hari tetap untuk mode non-custom; `null` untuk `off`/`custom`.
+  int? get fixedIntervalDays => switch (this) {
+    AutoBackupMode.off => null,
+    AutoBackupMode.daily => 1,
+    AutoBackupMode.weekly => 7,
+    AutoBackupMode.monthly => 30,
+    AutoBackupMode.custom => null,
+  };
+
+  /// Membaca nilai `settings`, kembali ke [off] bila tidak dikenal.
+  static AutoBackupMode fromValue(String? value) {
+    for (final mode in AutoBackupMode.values) {
+      if (mode.value == value) {
+        return mode;
+      }
+    }
+    return AutoBackupMode.off;
+  }
+}
+
+/// Konfigurasi cadangan otomatis.
+final class AutoBackupConfig {
+  const AutoBackupConfig({
+    this.mode = AutoBackupMode.off,
+    this.customDays = kAutoBackupMaxCustomDays,
+  });
+
+  /// Mode jadwal.
+  final AutoBackupMode mode;
+
+  /// Jumlah hari untuk mode [AutoBackupMode.custom].
+  final int customDays;
+
+  /// True bila cadangan otomatis aktif.
+  bool get isEnabled => mode != AutoBackupMode.off;
+
+  /// Jarak hari antar cadangan; `null` bila cadangan otomatis mati.
+  int? get intervalDays =>
+      mode == AutoBackupMode.custom ? customDays : mode.fixedIntervalDays;
+
+  /// Salinan dengan nilai yang diganti.
+  AutoBackupConfig copyWith({AutoBackupMode? mode, int? customDays}) =>
+      AutoBackupConfig(
+        mode: mode ?? this.mode,
+        customDays: customDays ?? this.customDays,
+      );
+}
+
+/// Mode retensi (pembersihan) berkas cadangan lama.
+enum BackupRetentionMode {
+  off('off'),
+  count('count'),
+  days('days');
+
+  const BackupRetentionMode(this.value);
+
+  /// Nilai yang ditulis ke `settings.backup_retention_mode`.
+  final String value;
+
+  /// Nama mode yang ramah untuk UI.
+  String get label => switch (this) {
+    BackupRetentionMode.off => 'Mati',
+    BackupRetentionMode.count => 'Simpan N cadangan terbaru',
+    BackupRetentionMode.days => 'Hapus lebih tua dari N hari',
+  };
+
+  /// Membaca nilai `settings`, kembali ke [off] bila tidak dikenal.
+  static BackupRetentionMode fromValue(String? value) {
+    for (final mode in BackupRetentionMode.values) {
+      if (mode.value == value) {
+        return mode;
+      }
+    }
+    return BackupRetentionMode.off;
+  }
+}
+
+/// Konfigurasi retensi berkas cadangan.
+final class BackupRetentionConfig {
+  const BackupRetentionConfig({
+    this.mode = BackupRetentionMode.off,
+    this.value = 1,
+  });
+
+  /// Mode retensi.
+  final BackupRetentionMode mode;
+
+  /// Jumlah berkas (`count`) atau jumlah hari (`days`).
+  final int value;
+
+  /// True bila pembersihan otomatis diaktifkan.
+  bool get isEnabled => mode != BackupRetentionMode.off;
+}
+
+/// Ringkasan konfigurasi cadangan otomatis + retensi.
+final class BackupAutomationSettings {
+  const BackupAutomationSettings({
+    required this.autoBackup,
+    required this.retention,
+    required this.retentionAuthorized,
+    this.lastAutoBackupAt,
+    this.lastBackupAt,
+    this.lastBackupFile,
+  });
+
+  /// Jadwal cadangan otomatis.
+  final AutoBackupConfig autoBackup;
+
+  /// Aturan retensi berkas cadangan.
+  final BackupRetentionConfig retention;
+
+  /// True bila admin sudah menyetujui aturan retensi yang tersimpan.
+  final bool retentionAuthorized;
+
+  /// Waktu cadangan otomatis terakhir berjalan.
+  final DateTime? lastAutoBackupAt;
+
+  /// Waktu cadangan terakhir (manual maupun otomatis).
+  final DateTime? lastBackupAt;
+
+  /// Nama berkas cadangan terakhir yang tercatat.
+  final String? lastBackupFile;
+}
 
 /// Profil toko + info sistem yang dibaca dari `settings`.
 final class StoreProfile {
@@ -106,6 +277,11 @@ class SettingsStateException extends SettingsException {
 /// Data pengaturan tidak dapat dibaca/ditulis.
 class SettingsDataException extends SettingsException {
   const SettingsDataException(super.message);
+}
+
+/// Tindakan pengaturan butuh verifikasi/izin admin.
+class SettingsAuthorizationException extends SettingsException {
+  const SettingsAuthorizationException(super.message);
 }
 
 /// Layanan pengaturan toko, identitas struk, dan keamanan admin.
@@ -387,6 +563,201 @@ class StoreSettingsService {
     });
   }
 
+  /// Membaca konfigurasi cadangan otomatis + retensi dari `settings`.
+  Future<BackupAutomationSettings> readBackupAutomation({
+    required AppSession session,
+  }) async {
+    final rows = selectQuery(
+      session.database,
+      'SELECT "key", value FROM settings WHERE "key" IN '
+      '(?, ?, ?, ?, ?, ?, ?, ?)',
+      const <Object?>[
+        kSettingAutoBackupMode,
+        kSettingAutoBackupCustomDays,
+        kSettingAutoBackupLastRunAt,
+        kSettingBackupRetentionMode,
+        kSettingBackupRetentionValue,
+        kSettingBackupRetentionAuthorized,
+        kSettingLastBackupAt,
+        kSettingLastBackupFile,
+      ],
+    );
+    final values = <String, String>{
+      for (final row in rows) row['key'] as String: row['value'] as String,
+    };
+    final customDays = _parseBoundedInt(
+      values[kSettingAutoBackupCustomDays],
+      fallback: kAutoBackupMaxCustomDays,
+      min: kAutoBackupMinCustomDays,
+      max: kAutoBackupMaxCustomDays,
+    );
+    final retentionValue = _parseBoundedInt(
+      values[kSettingBackupRetentionValue],
+      fallback: 1,
+      min: 1,
+      max: 100000,
+    );
+    final lastFile = (values[kSettingLastBackupFile] ?? '').trim();
+    return BackupAutomationSettings(
+      autoBackup: AutoBackupConfig(
+        mode: AutoBackupMode.fromValue(values[kSettingAutoBackupMode]),
+        customDays: customDays,
+      ),
+      retention: BackupRetentionConfig(
+        mode: BackupRetentionMode.fromValue(
+          values[kSettingBackupRetentionMode],
+        ),
+        value: retentionValue,
+      ),
+      retentionAuthorized: values[kSettingBackupRetentionAuthorized] == '1',
+      lastAutoBackupAt: _parseUtc(values[kSettingAutoBackupLastRunAt]),
+      lastBackupAt: _parseUtc(values[kSettingLastBackupAt]),
+      lastBackupFile: lastFile.isEmpty ? null : lastFile,
+    );
+  }
+
+  /// Menyimpan jadwal cadangan otomatis (tanpa izin admin khusus).
+  Future<void> saveAutoBackupConfig({
+    required AppSession session,
+    required AppDataPaths paths,
+    required AutoBackupConfig config,
+  }) async {
+    final customDays = config.customDays;
+    if (customDays < kAutoBackupMinCustomDays ||
+        customDays > kAutoBackupMaxCustomDays) {
+      throw const SettingsValidationException(
+        'Jumlah hari cadangan otomatis harus 1-365.',
+      );
+    }
+    final stopwatch = Stopwatch()..start();
+    final updatedAt = _nowIso();
+    final ids = _ids();
+    try {
+      session.database.inTransaction(() {
+        upsertSetting(
+          session.database,
+          ids: ids,
+          key: kSettingAutoBackupMode,
+          value: config.mode.value,
+          updatedAt: updatedAt,
+        );
+        upsertSetting(
+          session.database,
+          ids: ids,
+          key: kSettingAutoBackupCustomDays,
+          value: '$customDays',
+          updatedAt: updatedAt,
+        );
+      });
+    } on Object {
+      throw const SettingsDataException(
+        'Jadwal cadangan otomatis gagal disimpan. Coba lagi.',
+      );
+    }
+    await _recordSettingsUpdate(
+      paths: paths,
+      schemaVersion: session.database.userVersion,
+      stopwatch: stopwatch,
+    );
+  }
+
+  /// Menyimpan aturan retensi cadangan. WAJIB sudah disetujui admin.
+  Future<void> saveBackupRetention({
+    required AppSession session,
+    required AppDataPaths paths,
+    required BackupRetentionConfig config,
+    required bool adminApproved,
+  }) async {
+    if (!adminApproved) {
+      throw const SettingsAuthorizationException(
+        'Mengubah aturan retensi cadangan butuh izin admin.',
+      );
+    }
+    if (config.mode != BackupRetentionMode.off &&
+        (config.value < 1 || config.value > 100000)) {
+      throw const SettingsValidationException(
+        'Nilai retensi cadangan minimal 1.',
+      );
+    }
+    final stopwatch = Stopwatch()..start();
+    final updatedAt = _nowIso();
+    final ids = _ids();
+    final effectiveValue = config.value < 1 ? 1 : config.value;
+    try {
+      session.database.inTransaction(() {
+        upsertSetting(
+          session.database,
+          ids: ids,
+          key: kSettingBackupRetentionMode,
+          value: config.mode.value,
+          updatedAt: updatedAt,
+        );
+        upsertSetting(
+          session.database,
+          ids: ids,
+          key: kSettingBackupRetentionValue,
+          value: '$effectiveValue',
+          updatedAt: updatedAt,
+        );
+        upsertSetting(
+          session.database,
+          ids: ids,
+          key: kSettingBackupRetentionAuthorized,
+          value: config.mode == BackupRetentionMode.off ? '0' : '1',
+          updatedAt: updatedAt,
+        );
+      });
+    } on Object {
+      throw const SettingsDataException(
+        'Aturan retensi cadangan gagal disimpan. Coba lagi.',
+      );
+    }
+    await _recordSettingsUpdate(
+      paths: paths,
+      schemaVersion: session.database.userVersion,
+      stopwatch: stopwatch,
+    );
+  }
+
+  /// Mencatat waktu cadangan otomatis terakhir berjalan.
+  Future<void> recordAutoBackupRun({
+    required AppSession session,
+    required DateTime atUtc,
+  }) async {
+    final updatedAt = formatUtcIso8601(atUtc.toUtc());
+    final ids = _ids();
+    session.database.inTransaction(() {
+      upsertSetting(
+        session.database,
+        ids: ids,
+        key: kSettingAutoBackupLastRunAt,
+        value: updatedAt,
+        updatedAt: updatedAt,
+      );
+    });
+  }
+
+  /// Memverifikasi PIN admin aktif lewat [StaffPinService].
+  ///
+  /// Dipakai UI untuk aksi yang butuh izin admin (mis. aturan retensi
+  /// cadangan) tanpa mengimpor `core/db/` langsung.
+  Future<StaffPinCheck> verifyAdminPin({
+    required AppSession session,
+    required String pin,
+  }) {
+    final staffId = session.adminStaffId;
+    if (staffId == null) {
+      throw const SettingsStateException(
+        'Admin aktif tidak ditemukan. Masuk kembali sebagai admin.',
+      );
+    }
+    return staffPinService.verifyPin(
+      db: session.database,
+      staffId: staffId,
+      pin: pin,
+    );
+  }
+
   /// Status PIN admin tanpa menampilkan PIN.
   Future<StaffPinStatus> readAdminPinStatus({
     required AppSession session,
@@ -651,4 +1022,17 @@ DateTime? _parseUtc(String? value) {
   }
   final parsed = DateTime.tryParse(value);
   return parsed?.toUtc();
+}
+
+int _parseBoundedInt(
+  String? value, {
+  required int fallback,
+  required int min,
+  required int max,
+}) {
+  final parsed = int.tryParse(value?.trim() ?? '');
+  if (parsed == null || parsed < min || parsed > max) {
+    return fallback;
+  }
+  return parsed;
 }

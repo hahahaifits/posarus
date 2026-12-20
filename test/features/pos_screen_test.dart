@@ -172,4 +172,93 @@ void main() {
     expect(find.byKey(const Key('pay-button')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('ketuk qty lalu isi 25 memperbarui subtotal', (
+    WidgetTester tester,
+  ) async {
+    await pumpPos(tester);
+    await tester.enterText(find.byKey(const Key('pos-scan')), '8991234567890');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('qty-value-0')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('line-qty-input')), '25');
+    await tester.tap(find.text('Simpan'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('25'), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('pos-total'))).data,
+      'Rp 125.000',
+    );
+  });
+
+  testWidgets('qty 0 menghapus baris keranjang', (WidgetTester tester) async {
+    await pumpPos(tester);
+    await tester.enterText(find.byKey(const Key('pos-scan')), '8991234567890');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('qty-value-0')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('line-qty-input')), '0');
+    await tester.tap(find.text('Simpan'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Kopi Sachet'), findsNothing);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('pos-total'))).data,
+      'Rp 0',
+    );
+  });
+
+  testWidgets('qty di atas batas dijepit ke 999999', (
+    WidgetTester tester,
+  ) async {
+    await pumpPos(tester);
+    await tester.enterText(find.byKey(const Key('pos-scan')), '8991234567890');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('qty-value-0')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('line-qty-input')), '1000000');
+    await tester.tap(find.text('Simpan'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('999999'), findsOneWidget);
+    expect(find.textContaining('maksimal 999999'), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('pos-total'))).data,
+      'Rp 4.999.995.000',
+    );
+  });
+
+  testWidgets('input qty hanya menerima angka', (WidgetTester tester) async {
+    await pumpPos(tester);
+    await tester.enterText(find.byKey(const Key('pos-scan')), '8991234567890');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('qty-value-0')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('line-qty-input')), '1a2');
+    await tester.pump();
+    final editable = tester.widget<EditableText>(
+      find.descendant(
+        of: find.byKey(const Key('line-qty-input')),
+        matching: find.byType(EditableText),
+      ),
+    );
+    expect(editable.controller.text, '12');
+    await tester.tap(find.text('Simpan'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('12'), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('pos-total'))).data,
+      'Rp 60.000',
+    );
+  });
 }
