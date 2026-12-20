@@ -14,6 +14,55 @@ import '../products/money_format.dart';
 /// Batas maksimum qty satu baris keranjang (input langsung maupun tombol +).
 const int kPosMaxLineQty = 999999;
 
+/// Stok satuan dasar yang dibaca sekali saat produk masuk keranjang.
+final class PosProductStock {
+  const PosProductStock({required this.stockQty, required this.baseUnitName});
+
+  /// `products.stock_qty` dalam satuan dasar.
+  final int stockQty;
+
+  /// Nama satuan dasar, untuk label kekurangan stok yang jelas.
+  final String baseUnitName;
+}
+
+/// Ringkasan stok satu baris keranjang (dihitung dari state, tanpa query).
+final class PosLineStock {
+  const PosLineStock({
+    required this.displayStock,
+    required this.requestedBase,
+    required this.stockQty,
+    required this.baseUnitName,
+  });
+
+  /// `stockQty ~/ conversionFactor` dalam satuan baris.
+  final int displayStock;
+
+  /// Total kebutuhan semua baris produk yang sama dalam satuan dasar.
+  final int requestedBase;
+
+  /// Stok satuan dasar saat produk masuk keranjang.
+  final int stockQty;
+
+  /// Nama satuan dasar produk.
+  final String baseUnitName;
+
+  /// True bila kebutuhan gabungan melebihi stok (tetap boleh dibayar).
+  bool get isShort => requestedBase > stockQty;
+
+  /// Kekurangan dalam satuan dasar; `0` bila stok cukup.
+  int get shortageBase => isShort ? requestedBase - stockQty : 0;
+
+  /// Teks kecil di bawah nama/satuan baris keranjang.
+  String get label {
+    if (!isShort) {
+      return 'stok $displayStock';
+    }
+    return baseUnitName.isEmpty
+        ? 'stok kurang $shortageBase'
+        : 'stok kurang $shortageBase $baseUnitName';
+  }
+}
+
 /// Satu baris keranjang.
 final class PosCartLine {
   const PosCartLine({
@@ -97,6 +146,7 @@ class PosController extends ChangeNotifier {
   final Clock _clock;
   late final UuidV7Generator _ids;
   final List<PosCartLine> _lines = [];
+  final Map<String, PosProductStock> _stockByProduct = {};
   late String _draftId;
   bool _busy = false;
   PosReceipt? _receipt;
@@ -108,6 +158,36 @@ class PosController extends ChangeNotifier {
   bool get isBusy => _busy;
 
   PosReceipt? get receipt => _receipt;
+
+  /// Stok satuan dasar yang tersimpan saat produk masuk keranjang.
+  ///
+  /// Dibaca sekali dari `ProductCatalogRow.stockQty`; pemanggilan berulang pada
+  /// setiap rebuild hanya membaca map ini, bukan DB.
+  PosProductStock? stockSnapshot(String productId) =>
+      _stockByProduct[productId];
+
+  /// Total kebutuhan semua baris produk [productId] dalam satuan dasar.
+  int requestedBaseFor(String productId) {
+    var total = 0;
+    for (final line in _lines) {
+      if (line.productId != productId) continue;
+      total = addInt64(total, multiplyInt64(line.qty, line.conversionFactor));
+    }
+    return total;
+  }
+
+  /// Ringkasan stok untuk satu baris keranjang.
+  PosLineStock stockFor(PosCartLine line) {
+    final snapshot = _stockByProduct[line.productId];
+    final stockQty = snapshot?.stockQty ?? 0;
+    final factor = line.conversionFactor;
+    return PosLineStock(
+      displayStock: factor > 0 ? stockQty ~/ factor : 0,
+      requestedBase: requestedBaseFor(line.productId),
+      stockQty: stockQty,
+      baseUnitName: snapshot?.baseUnitName ?? '',
+    );
+  }
 
   int get total {
     var total = 0;
@@ -131,6 +211,15 @@ class PosController extends ChangeNotifier {
     int qty = 1,
   }) {
     if (_busy || qty <= 0) return;
+    // Stok dibaca sekali saat produk masuk keranjang; rebuild berikutnya hanya
+    // membaca map ini sehingga tidak ada query berulang per frame.
+    _stockByProduct.putIfAbsent(
+      product.id,
+      () => PosProductStock(
+        stockQty: product.stockQty,
+        baseUnitName: product.baseUnit?.name ?? unit.name,
+      ),
+    );
     final index = _lines.indexWhere(
       (line) => line.productId == product.id && line.productUnitId == unit.id,
     );
@@ -184,6 +273,7 @@ class PosController extends ChangeNotifier {
   void clearCart() {
     if (_busy) return;
     _lines.clear();
+    _stockByProduct.clear();
     _invalidateDraft();
     notifyListeners();
   }
@@ -245,6 +335,7 @@ class PosController extends ChangeNotifier {
         stockShortage: result.stockShortage,
       );
       _lines.clear();
+      _stockByProduct.clear();
       _draftId = _ids.nextId();
       return result;
     } finally {

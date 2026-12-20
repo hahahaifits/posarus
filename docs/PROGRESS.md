@@ -487,6 +487,18 @@ APK + exe terbangun. **Terpenuhi.**
   Tag `54` integer rupiah, hitung ulang CRC16-CCITT; wajib validasi CRC16 saat
   simpan `qris_static_payload` di `settings`; konfirmasi tetap manual oleh kasir).
 
+### Scan kamera Android (✅ 20 Des 2026)
+- **Scan kamera Android:** `mobile_scanner 7.5.1` dengan ML Kit bundled
+  (offline, tanpa unduhan Play Services) menambahkan tombol kamera di POS dan
+  form produk Android. Barcode yang terbaca masuk ke jalur yang sama dengan
+  scanner USB/Enter; Windows tetap memakai kolom teks/USB tanpa tombol kamera.
+  Format: EAN-13, EAN-8, UPC-A, UPC-E, Code 128, dan QR. Lembar scanner
+  menghentikan dan membuang controller saat ditutup; izin `CAMERA` dan
+  `uses-feature` kamera opsional dicatat di manifest.
+- **Tes:** `test/features/barcode_scan_test.dart` memakai pemindai palsu untuk
+  memastikan hasil scan mengisi keranjang POS dan barcode satuan form produk,
+  serta tombol kamera tidak muncul di Windows.
+
 ### Polish pra-v0.8 (✅ 20 Des 2026)
 - Status 20 Des 2026: **selesai**. `StoreBackupService.createBackup` kini
   memetakan `BackupFormatException` ke `formatInvalid`, sedangkan
@@ -611,6 +623,62 @@ atau `lib/features/common/loading_texts.dart`.
   ke `999999`, non-digit diabaikan).
   `test/features/backup_screen_test.dart` disesuaikan dengan parameter
   `prefix` pada `createBackup`.
+
+### Gelombang 2 `0.8-alpha`: scan beruntun + indikator sisa stok keranjang (✅ 20 Des 2026)
+Lingkup: dua fitur kasir tanpa perubahan skema, tanpa paket baru (`mobile_scanner
+7.5.1` sudah ada dari fitur scan kamera), dan tanpa menyentuh `lib/core/db/`,
+`lib/core/crypto/`, `lib/domain/backup/`, atau `docs/schema_v2.*`.
+- **Indikator sisa stok keranjang:** `PosController` menyimpan snapshot
+  `products.stock_qty` + nama satuan dasar per `productId` **sekali** saat produk
+  masuk keranjang (`addProduct`), lalu membersihkannya saat keranjang dikosongkan
+  atau setelah checkout sukses. `PosLineStock` menghitung
+  `displayStock = stockQty ~/ conversionFactor` (integer, tanpa `double`) dan
+  `requestedBase = Σ(qty × conversionFactor)` untuk SEMUA baris produk yang
+  sama, jadi produk yang muncul sebagai `pcs` dan `dus` dihitung gabungan.
+  Baris keranjang menampilkan `stok <displayStock>`; bila
+  `requestedBase > stockQty` teks menjadi `stok kurang <N> <satuan dasar>`
+  berwarna `colorScheme.error` tanpa memblokir checkout (stok minus tetap
+  diizinkan sesuai keputusan terkunci). Rebuild hanya membaca state, tidak ada
+  query ulang per frame.
+- **Mode scan beruntun Android:** layar baru
+  `lib/features/pos/continuous_scan_screen.dart` dibuka dari tombol
+  `pos-scan-continuous` di samping tombol kamera sekali (keduanya tetap di balik
+  guard `defaultTargetPlatform == TargetPlatform.android`). Kamera memakai
+  `DetectionSpeed.normal`, `returnImage: false`, format terbatas
+  (`kBarcodeScanFormats`: EAN-13/EAN-8/UPC-A/UPC-E/Code 128/QR), tombol senter,
+  serta `stop()`/`dispose()` controller saat layar ditutup. Cooldown per
+  `rawValue` `kContinuousScanCooldown = 1200 ms` lewat `Map<String, DateTime>`:
+  barcode yang sama dalam < 1,2 dtk diabaikan, setelah >= 1,2 dtk menambah
+  `qty +1` pada baris yang sama (bukan baris baru). Barcode masuk lewat
+  `PosController` + `ProductUnitRow` yang sama dengan scanner USB/Enter, jadi
+  `dus` tetap masuk sebagai `dus`.
+- **Umpan balik:** sukses = `HapticFeedback.mediumImpact()` + banner
+  `Nama × qty | stok N` (atau `stok kurang N <satuan>` berlatar kuning); tidak
+  ketemu = `HapticFeedback.heavyImpact()` + banner merah
+  `Barcode tidak ditemukan` tanpa menutup kamera. Layar terbelah: kamera +
+  bingkai bidik + senter + banner di atas, keranjang ringkas (jumlah item, total
+  berjalan, sisa stok per baris) di bawah; angka qty bisa diketuk untuk membuka
+  dialog edit yang sama dengan Kasir (`showPosLineQtyDialog`).
+- **Refactor kecil:** dialog ubah qty/harga dipindah ke
+  `lib/features/pos/pos_cart_dialogs.dart` agar Kasir dan scan beruntun memakai
+  satu jalur (kunci `line-qty-input`/`line-price-input` tidak berubah).
+- **Tes baru `test/features/`:** `pos_cart_stock_test.dart` (4: kebutuhan
+  gabungan pcs+dus -> `stok kurang`, checkout tetap jalan, `floor` per satuan,
+  rebuild tidak memicu query barcode berulang) dan `continuous_scan_test.dart`
+  (8: cooldown < 1,2 dtk, `qty +1` setelah >= 1,2 dtk, barcode `dus` masuk
+  sebagai `dus`, banner merah tanpa menutup layar, `Selesai` menutup + keranjang
+  bertahan, ketuk qty membuka dialog, tombol hanya tampil di Android).
+- **Verifikasi:** `dart format --output=none --set-exit-if-changed` pada 7 file
+  yang dibuat/diubah = **0 changed**; `flutter analyze` = **No issues found!**;
+  `flutter test --timeout 120s` = **411/411 lulus**; `flutter build apk
+  --debug` = **sukses** 18,8 dtk (`app-debug.apk` 243.904.496 byte).
+- **Temuan:** (1) `displayStock` memakai `stockQty ~/ conversionFactor` apa
+  adanya, jadi stok minus menampilkan angka negatif (mis. `stok -2`), bukan
+  `floor` matematis; sesuai rumus yang diminta dan tetap jelas sebagai
+  peringatan. (2) Cooldown berbasis `DateTime` per barcode, bukan
+  `noDuplicates`, sehingga barang yang tertahan di depan kamera tetap terhitung
+  sekali setiap 1,2 dtk — sesuai spesifikasi. (3) Mode scan beruntun baru diuji
+  dengan kamera palsu; uji kamera fisik Android belum dijalankan.
 
 ### PR `schema_v3`: kategori produk bertingkat (belum dikerjakan)
 - Form produk masih memakai kategori datar (satu `TextField`), karena skema v2
@@ -1306,3 +1374,45 @@ int divRoundHalfUp(int a, int b) {
     `docs/rules.md`, `docs/acceptance_tests.md`, `lib/core/db/`,
     `lib/core/crypto/`, `lib/domain/backup/`,
     `lib/features/common/loading_texts.dart`, `pubspec.yaml`) tidak berubah.
+- 20 Desember 2026: **Gelombang 2 `0.8-alpha`** (mode scan beruntun Android +
+  indikator sisa stok ringan di keranjang) selesai tanpa perubahan skema dan
+  tanpa paket baru. Verifikasi berurutan:
+  - `dart format --output=none --set-exit-if-changed` pada 7 file `.dart`
+    yang dibuat/diubah = **Formatted 7 files (0 changed)**.
+  - `flutter analyze` = **No issues found!**
+  - `flutter test test/features/pos_cart_stock_test.dart
+    test/features/continuous_scan_test.dart --timeout 120s` = **12/12 lulus**.
+  - `flutter test --timeout 120s` = **411/411 lulus**
+    (`+411: All tests passed!`; log `hmac check failed` tetap berasal dari tes
+    negatif kunci salah, PBKDF2 600k = 6.975 ms pada run ini).
+  - `flutter build apk --debug` = **sukses** 18,8 dtk;
+    `build\app\outputs\flutter-apk\app-debug.apk` **243.904.496 byte**
+    (naik dari 176,5 MB karena ML Kit bundled `mobile_scanner`, debug signing
+    bawaan; konfigurasi rilis tidak diubah).
+  - Cek statis 7 file yang disentuh: 0 `assert(`, `print(`, `debugPrint(`,
+    `UnimplementedError`, `double`/`REAL`, dan 0 impor `core/db/` di
+    `lib/features/`.
+  - Berkas terlarang (`docs/schema_v2.*`, `docs/architecture.md`,
+    `docs/rules.md`, `docs/acceptance_tests.md`, `lib/core/db/`,
+    `lib/core/crypto/`, `lib/domain/backup/`, `pubspec.yaml`) tidak berubah;
+    tidak ada `git add`/`git commit`/`git push`.
+- 20 Desember 2026: **naik versi `0.8.2-alpha`** sebelum commit.
+  `pubspec.yaml` menjadi `version: 0.8.2-alpha+2` (dependensi tidak diubah);
+  `kAppVersion` di `app_bootstrap.dart` menjadi `'0.8.2-alpha'` sehingga
+  Pengaturan, kontroler backup, manifest `StoreBackupService`, dan ekspor
+  diagnostik memakai versi yang sama. Grep `lib/`, `android/`, dan `test/`
+  tidak menyisakan literal `'0.8.2'`: `android/app/build.gradle.kts` hanya
+  memakai `flutter.versionName`/`flutter.versionCode`, dan
+  `settings_screen_test.dart` tidak lagi mengunci `'0.8.2'` (nama tes +
+  ekspektasi menjadi `0.8.2-alpha`). Verifikasi terarah:
+  `dart format --output=none --set-exit-if-changed` pada 2 file `.dart` yang
+  disentuh = **0 changed**; `flutter analyze` = **No issues found!**;
+  `flutter test test/features/settings_screen_test.dart
+  test/features/diagnostic_log_service_test.dart --timeout 120s` = **15/15
+  lulus**; `diagnostic_log_service_test.dart` sendiri = **8/8 lulus**.
+  `flutter build apk --debug` = **sukses** 36,9 dtk;
+  `build\app\outputs\flutter-apk\app-debug.apk` **195.322.696 byte
+  (186,3 MiB)**, dimodifikasi 20 Des 2026 22.37. `aapt dump badging` pada APK
+  hasil build menegaskan `versionCode='2'` dan `versionName='0.8.2-alpha'`
+  (`local.properties` juga mencatat nilai yang sama), label aplikasi
+  `posarus`. Tidak ada `git add`/`git commit`/`git push`.

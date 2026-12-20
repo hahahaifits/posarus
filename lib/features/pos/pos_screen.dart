@@ -1,23 +1,36 @@
 /// Layar kasir: scan/ketik produk, keranjang, pembayaran, struk, dan void.
 library;
 
-import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/queries/product_queries.dart';
 import '../../domain/services/app_bootstrap.dart';
 import '../../domain/services/domain_errors.dart';
 import '../../domain/services/pos_service.dart';
+import '../common/barcode_scan_sheet.dart';
 import '../common/keyboard_dismiss.dart';
 import '../products/money_format.dart';
+import 'continuous_scan_screen.dart';
+import 'pos_cart_dialogs.dart';
 import 'pos_controller.dart';
 import 'pos_history_screen.dart';
 
 class PosScreen extends StatefulWidget {
-  const PosScreen({super.key, required this.session, this.service});
+  const PosScreen({
+    super.key,
+    required this.session,
+    this.service,
+    this.scanBarcode,
+    this.continuousScanCamera,
+  });
 
   final AppSession session;
   final PosService? service;
+  final BarcodeScanLauncher? scanBarcode;
+
+  /// Kamera mode scan beruntun; diinjeksi pada tes, `null` = kamera asli.
+  final ContinuousScanCamera? continuousScanCamera;
 
   @override
   State<PosScreen> createState() => _PosScreenState();
@@ -88,6 +101,30 @@ class _PosScreenState extends State<PosScreen> {
       _suggestions = matches;
       _scanError = null;
     });
+  }
+
+  Future<void> _openCameraScanner() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final code = await (widget.scanBarcode ?? showBarcodeScanSheet)(context);
+    if (!mounted || code == null) return;
+    final value = code.trim();
+    if (value.isEmpty) return;
+    _scan.text = value;
+    _onScanSubmitted(value);
+  }
+
+  /// Membuka mode scan beruntun; keranjang tetap milik `_controller` yang sama.
+  Future<void> _openContinuousScan() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ContinuousScanScreen(
+          controller: _controller,
+          service: _service,
+          camera: widget.continuousScanCamera,
+        ),
+      ),
+    );
   }
 
   void _onScanSubmitted(String raw) {
@@ -170,109 +207,11 @@ class _PosScreenState extends State<PosScreen> {
     return product.baseUnit;
   }
 
-  Future<void> _editPrice(int index) async {
-    final line = _controller.lines[index];
-    var text = formatRupiahInput(line.unitPrice);
-    final value = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Harga ${line.productName}'),
-        content: TextFormField(
-          key: const Key('line-price-input'),
-          initialValue: text,
-          autofocus: true,
-          keyboardType: TextInputType.number,
-          inputFormatters: const [RupiahInputFormatter()],
-          onChanged: (value) => text = value,
-          decoration: const InputDecoration(
-            labelText: 'Harga per satuan',
-            prefixText: 'Rp ',
-            border: OutlineInputBorder(),
-          ),
-          onFieldSubmitted: (value) => Navigator.of(context).pop(value),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Batal'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(text),
-            child: const Text('Simpan'),
-          ),
-        ],
-      ),
-    );
-    if (value == null) return;
-    if (mounted) {
-      FocusScope.of(context).unfocus();
-    }
-    final parsed = parseRupiah(value);
-    if (parsed == null) {
-      _showMessage('Harga wajib angka rupiah.');
-      return;
-    }
-    _controller.setUnitPrice(index, parsed);
-  }
+  Future<void> _editPrice(int index) =>
+      showPosLinePriceDialog(context, _controller, index);
 
-  Future<void> _editQty(int index) async {
-    final line = _controller.lines[index];
-    var text = '${line.qty}';
-    final value = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Jumlah ${line.productName}'),
-        content: TextFormField(
-          key: const Key('line-qty-input'),
-          initialValue: text,
-          autofocus: true,
-          keyboardType: TextInputType.number,
-          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-          onChanged: (value) => text = value,
-          decoration: InputDecoration(
-            labelText: 'Jumlah (${line.unitName})',
-            helperText: 'Isi 0 untuk menghapus item.',
-            border: const OutlineInputBorder(),
-          ),
-          onFieldSubmitted: (value) => Navigator.of(context).pop(value),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Batal'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(text),
-            child: const Text('Simpan'),
-          ),
-        ],
-      ),
-    );
-    if (value == null) return;
-    if (mounted) {
-      FocusScope.of(context).unfocus();
-    }
-    final trimmed = value.trim();
-    if (trimmed.isEmpty) {
-      _controller.removeAt(index);
-      return;
-    }
-    final parsed = int.tryParse(trimmed);
-    if (parsed == null) {
-      _showMessage('Jumlah wajib angka bulat.');
-      return;
-    }
-    if (parsed <= 0) {
-      _controller.removeAt(index);
-      return;
-    }
-    if (parsed > kPosMaxLineQty) {
-      _showMessage('Jumlah maksimal $kPosMaxLineQty per item.');
-      _controller.setQty(index, kPosMaxLineQty);
-      return;
-    }
-    _controller.setQty(index, parsed);
-  }
+  Future<void> _editQty(int index) =>
+      showPosLineQtyDialog(context, _controller, index);
 
   Future<void> _pay() async {
     FocusScope.of(context).unfocus();
@@ -392,12 +331,6 @@ class _PosScreenState extends State<PosScreen> {
     }
   }
 
-  void _showMessage(String message) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
-  }
-
   @override
   Widget build(BuildContext context) {
     return DismissKeyboard(
@@ -455,6 +388,28 @@ class _PosScreenState extends State<PosScreen> {
                       decoration: InputDecoration(
                         labelText: 'Scan barcode / ketik nama produk',
                         prefixIcon: const Icon(Icons.qr_code_scanner),
+                        suffixIcon:
+                            defaultTargetPlatform == TargetPlatform.android
+                            ? Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  IconButton(
+                                    key: const Key('pos-scan-continuous'),
+                                    tooltip: 'Scan beruntun',
+                                    onPressed: _openContinuousScan,
+                                    icon: const Icon(Icons.qr_code_2_outlined),
+                                  ),
+                                  IconButton(
+                                    key: const Key('pos-scan-camera'),
+                                    tooltip: 'Scan dengan kamera',
+                                    onPressed: _openCameraScanner,
+                                    icon: const Icon(
+                                      Icons.photo_camera_outlined,
+                                    ),
+                                  ),
+                                ],
+                              )
+                            : null,
                         border: const OutlineInputBorder(),
                         isDense: true,
                         errorText: _scanError,
@@ -513,6 +468,7 @@ class _PosScreenState extends State<PosScreen> {
   Widget _buildCartLine(BuildContext context, int index) {
     final theme = Theme.of(context);
     final line = _controller.lines[index];
+    final stock = _controller.stockFor(line);
     return Card(
       margin: EdgeInsets.zero,
       child: Padding(
@@ -542,6 +498,13 @@ class _PosScreenState extends State<PosScreen> {
                         child: Text(formatRupiah(line.unitPrice)),
                       ),
                     ],
+                  ),
+                  Text(
+                    stock.label,
+                    key: Key('line-stock-$index'),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: stock.isShort ? theme.colorScheme.error : null,
+                    ),
                   ),
                 ],
               ),

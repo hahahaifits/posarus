@@ -1,11 +1,13 @@
 /// Form tambah/ubah produk beserta satuan, barcode, harga, dan stok awal.
 library;
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/queries/product_queries.dart';
 import '../../domain/services/domain_errors.dart';
 import '../../domain/services/product_service.dart';
+import '../common/barcode_scan_sheet.dart';
 import '../common/keyboard_dismiss.dart';
 import 'money_format.dart';
 
@@ -58,10 +60,16 @@ List<String> extraUnitChoices(String baseUnitName) {
 }
 
 class ProductFormScreen extends StatefulWidget {
-  const ProductFormScreen({super.key, required this.service, this.product});
+  const ProductFormScreen({
+    super.key,
+    required this.service,
+    this.product,
+    this.scanBarcode,
+  });
 
   final ProductService service;
   final ProductCatalogRow? product;
+  final BarcodeScanLauncher? scanBarcode;
 
   @override
   State<ProductFormScreen> createState() => _ProductFormScreenState();
@@ -132,6 +140,16 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
   }
 
   void _attachDraft(_UnitDraft draft) => draft.attach(_onUnitFieldChanged);
+
+  Future<void> _scanBarcodeForUnit(_UnitDraft draft) async {
+    FocusScope.of(context).unfocus();
+    final code = await (widget.scanBarcode ?? showBarcodeScanSheet)(context);
+    if (!mounted || code == null) return;
+    final value = code.trim();
+    if (value.isEmpty) return;
+    draft.barcode.text = value;
+    draft.barcode.selection = TextSelection.collapsed(offset: value.length);
+  }
 
   Future<void> _save() async {
     FocusScope.of(context).unfocus();
@@ -374,6 +392,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                       baseUnitName: baseName,
                       canRemove: !_units[index].isBaseUnit,
                       onRemove: () => _removeUnit(index),
+                      onScanBarcode: () => _scanBarcodeForUnit(_units[index]),
                     ),
                   ),
                 if (!_isEditing) ...[
@@ -486,6 +505,7 @@ class _UnitEditor extends StatelessWidget {
     required this.baseUnitName,
     required this.canRemove,
     required this.onRemove,
+    required this.onScanBarcode,
   });
 
   final _UnitDraft draft;
@@ -493,6 +513,7 @@ class _UnitEditor extends StatelessWidget {
   final String baseUnitName;
   final bool canRemove;
   final VoidCallback onRemove;
+  final VoidCallback onScanBarcode;
 
   String get _baseLabel =>
       baseUnitName.trim().isEmpty ? 'satuan dasar' : baseUnitName.trim();
@@ -605,10 +626,18 @@ class _UnitEditor extends StatelessWidget {
             TextField(
               key: Key('unit-barcode-$index'),
               controller: draft.barcode,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 labelText: 'Barcode (opsional)',
-                border: OutlineInputBorder(),
+                border: const OutlineInputBorder(),
                 isDense: true,
+                suffixIcon: defaultTargetPlatform == TargetPlatform.android
+                    ? IconButton(
+                        key: Key('unit-barcode-scan-$index'),
+                        tooltip: 'Scan dengan kamera',
+                        onPressed: onScanBarcode,
+                        icon: const Icon(Icons.photo_camera_outlined),
+                      )
+                    : null,
               ),
             ),
             const SizedBox(height: 8),
