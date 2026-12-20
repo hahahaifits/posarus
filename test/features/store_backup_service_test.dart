@@ -1,0 +1,368 @@
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kasir_app/core/crypto/aead.dart';
+import 'package:kasir_app/core/crypto/auth_meta.dart';
+import 'package:kasir_app/core/db/migrations/migrator.dart';
+import 'package:kasir_app/core/utils/clock.dart';
+import 'package:kasir_app/domain/backup/backup_errors.dart';
+import 'package:kasir_app/domain/backup/backup_io.dart';
+import 'package:kasir_app/domain/backup/backup_manifest.dart';
+import 'package:kasir_app/domain/backup/backup_package.dart';
+import 'package:kasir_app/domain/backup/backup_service.dart';
+import 'package:kasir_app/domain/services/app_bootstrap.dart';
+import 'package:kasir_app/domain/services/diagnostic_log_service.dart';
+import 'package:kasir_app/domain/services/store_backup_service.dart';
+import 'package:kasir_app/domain/services/store_settings_service.dart';
+import 'package:sqlite3/sqlite3.dart';
+
+import '_support.dart';
+
+/// Selalu gagal agar jalur cadangan pengaman bisa diuji tanpa merusak disk.
+class _FailingBackupService extends BackupService {
+  const _FailingBackupService();
+
+  @override
+  Future<BackupResult> createBackup({
+    required Database db,
+    required String dekHex,
+    required String authMetaPath,
+    required String outputPath,
+    required String appVersion,
+    Directory? tempRoot,
+  }) async {
+    throw const BackupException('kegagalan uji cadangan');
+  }
+}
+
+Future<String> _writeNewerPackage(
+  Directory directory, {
+  required String password,
+}) async {
+  final dek = const Aead().generateKey();
+  final authMeta = await const AuthMetaService().create(
+    adminPassword: password,
+    recoveryKey: 'recovery-uji-123',
+    dek: dek,
+    iterations: 20,
+  );
+  final snapshot = Uint8List.fromList(<int>[1, 2, 3, 4, 5]);
+  final manifest = BackupManifest(
+    userVersion: currentSchemaVersion + 1,
+    appVersion: '9.0.0',
+    snapshotSha256: await sha256Hex(snapshot),
+    snapshotBytes: snapshot.length,
+    transactionCount: 0,
+    cipherVersion: 'uji-cipher',
+    createdAt: formatUtcIso8601(DateTime.utc(2026, 12, 20, 10)),
+  );
+  final bytes = await const BackupPackageCodec().encode(
+    dek: dek,
+    authMeta: authMeta,
+    manifest: manifest,
+    snapshotBytes: snapshot,
+  );
+  final file = File('${directory.path}${Platform.pathSeparator}newer.enc');
+  await file.writeAsBytes(bytes, flush: true);
+  return file.path;
+}
+
+void main() {
+  final clock = Clock.fixed(DateTime.utc(2026, 12, 20, 10));
+  late Directory directory;
+  late AppDataPaths paths;
+  late SetupResult setup;
+  late StoreSettingsService settings;
+  late StoreBackupService service;
+
+  setUp(() async {
+    directory = createTestDirectory('posarus_store_backup');
+    paths = testPaths(directory);
+    setup = await fastSetup(paths);
+    settings = StoreSettingsService(clock: clock);
+    service = StoreBackupService(
+      settings: settings,
+      clock: clock,
+      appVersion: '1.2.3',
+    );
+  });
+
+  tearDown(() {
+    if (setup.session.isOpen) {
+      setup.session.lock();
+    }
+    deleteTestDirectory(directory);
+  });
+
+  test('membuat paket .enc dan mencatat status cadangan terakhir', () async {
+    final outcome = await service.createBackup(
+      session: setup.session,
+      paths: paths,
+    );
+
+    expect(outcome.file.name, startsWith('posarus_'));
+    expect(outcome.file.name, endsWith('.enc'));
+    expect(File(outcome.file.path).existsSync(), isTrue);
+    expect(outcome.result.manifest.appVersion, '1.2.3');
+    expect(outcome.result.manifest.userVersion, currentSchemaVersion);
+    expect(outcome.result.manifest.transactionCount, 0);
+    expect(outcome.updatedLastBackup, isTrue);
+
+    final profile = await settings.readProfile(
+      session: setup.session,
+      paths: paths,
+    );
+    expect(profile.lastBackupFile, outcome.file.name);
+    expect(
+      profile.lastBackupAt,
+      DateTime.parse(outcome.result.manifest.createdAt).toUtc(),
+    );
+
+    final files = await service.listBackupFiles(paths);
+    expect(files.map((file) => file.name), contains(outcome.file.name));
+    expect(files.every((file) => file.name.endsWith('.enc')), isTrue);
+  });
+
+  test(
+    'cadangan pengaman pra-restore tidak mengubah status terakhir',
+    () async {
+      final regular = await service.createBackup(
+        session: setup.session,
+        paths: paths,
+      );
+      final profileBefore = await settings.readProfile(
+        session: setup.session,
+        paths: paths,
+      );
+
+      final safety = await service.createBackup(
+        session: setup.session,
+        paths: paths,
+        preRestore: true,
+      );
+
+      expect(safety.file.name, startsWith(kPreRestorePrefix));
+      expect(safety.file.isPreRestore, isTrue);
+      expect(safety.updatedLastBackup, isFalse);
+
+      final profileAfter = await settings.readProfile(
+        session: setup.session,
+        paths: paths,
+      );
+      expect(profileAfter.lastBackupFile, profileBefore.lastBackupFile);
+      expect(profileAfter.lastBackupAt, profileBefore.lastBackupAt);
+      expect(regular.file.name, isNot(safety.file.name));
+    },
+  );
+
+  test(
+    'pratinjau memverifikasi password dan melepas DEK saat dibuang',
+    () async {
+      final backup = await service.createBackup(
+        session: setup.session,
+        paths: paths,
+      );
+
+      await expectLater(
+        service.prepareRestore(
+          packagePath: backup.file.path,
+          adminPassword: 'salah-sekali',
+        ),
+        throwsA(
+          isA<StoreBackupException>()
+              .having(
+                (error) => error.code,
+                'code',
+                DiagnosticErrorCode.authFailed,
+              )
+              .having(
+                (error) => error.message,
+                'message',
+                isNot(contains('salah-sekali')),
+              ),
+        ),
+      );
+
+      await expectLater(
+        service.prepareRestore(packagePath: backup.file.path),
+        throwsA(isA<StoreBackupException>()),
+      );
+
+      await expectLater(
+        service.prepareRestore(
+          packagePath:
+              '${directory.path}${Platform.pathSeparator}tidak-ada.enc',
+          adminPassword: 'password-uji-123',
+        ),
+        throwsA(isA<StoreBackupException>()),
+      );
+
+      final preparation = await service.prepareRestore(
+        packagePath: backup.file.path,
+        adminPassword: 'password-uji-123',
+      );
+      expect(preparation.manifest.userVersion, currentSchemaVersion);
+      expect(preparation.fileName, backup.file.name);
+      expect(preparation.isDisposed, isFalse);
+      preparation.dispose();
+      expect(preparation.isDisposed, isTrue);
+
+      await expectLater(
+        service.executeRestore(
+          session: setup.session,
+          paths: paths,
+          preparation: preparation,
+        ),
+        throwsA(isA<StoreBackupException>()),
+      );
+      expect(setup.session.isOpen, isTrue);
+    },
+  );
+
+  test('pratinjau bisa memakai recovery key', () async {
+    final backup = await service.createBackup(
+      session: setup.session,
+      paths: paths,
+    );
+
+    final preparation = await service.prepareRestore(
+      packagePath: backup.file.path,
+      recoveryKey: setup.recoveryKey,
+    );
+    expect(preparation.fileName, backup.file.name);
+    preparation.dispose();
+
+    await expectLater(
+      service.prepareRestore(
+        packagePath: backup.file.path,
+        recoveryKey: 'AAAAA-BBBBB-CCCCC-DDDDD-EEEEE',
+      ),
+      throwsA(
+        isA<StoreBackupException>().having(
+          (error) => error.code,
+          'code',
+          DiagnosticErrorCode.authFailed,
+        ),
+      ),
+    );
+  });
+
+  test('paket dengan skema lebih baru ditolak dengan pesan jelas', () async {
+    final path = await _writeNewerPackage(
+      directory,
+      password: 'password-uji-123',
+    );
+
+    await expectLater(
+      service.prepareRestore(
+        packagePath: path,
+        adminPassword: 'password-uji-123',
+      ),
+      throwsA(
+        isA<StoreBackupException>()
+            .having(
+              (error) => error.code,
+              'code',
+              DiagnosticErrorCode.versionNewer,
+            )
+            .having(
+              (error) => error.message,
+              'message',
+              contains('Perbarui aplikasi'),
+            ),
+      ),
+    );
+  });
+
+  test(
+    'restore menutup sesi, membuat cadangan pengaman, lalu data kembali',
+    () async {
+      final backup = await service.createBackup(
+        session: setup.session,
+        paths: paths,
+      );
+      await settings.updateStoreProfile(
+        session: setup.session,
+        paths: paths,
+        storeName: 'Toko Setelah Backup',
+        storeTimezone: '+08:00',
+      );
+
+      final preparation = await service.prepareRestore(
+        packagePath: backup.file.path,
+        adminPassword: 'password-uji-123',
+      );
+      final outcome = await service.executeRestore(
+        session: setup.session,
+        paths: paths,
+        preparation: preparation,
+      );
+
+      expect(setup.session.isOpen, isFalse);
+      expect(outcome.result.userVersion, currentSchemaVersion);
+      expect(outcome.result.transactionCount, 0);
+      expect(outcome.safetyBackupPath, isNotNull);
+      expect(
+        File(outcome.safetyBackupPath!).uri.pathSegments.last,
+        startsWith(kPreRestorePrefix),
+      );
+      expect(File(outcome.safetyBackupPath!).existsSync(), isTrue);
+      expect(preparation.isDisposed, isTrue);
+
+      final reopened = await const AppBootstrap().unlockWithPassword(
+        paths: paths,
+        password: 'password-uji-123',
+      );
+      expect(reopened.storeName, 'Warung Tes');
+      expect(reopened.storeTimezone, '+07:00');
+      reopened.lock();
+    },
+  );
+
+  test(
+    'cadangan pengaman gagal: sesi tetap terbuka sampai dikonfirmasi',
+    () async {
+      final backup = await service.createBackup(
+        session: setup.session,
+        paths: paths,
+      );
+      final preparation = await service.prepareRestore(
+        packagePath: backup.file.path,
+        adminPassword: 'password-uji-123',
+      );
+      final failing = StoreBackupService(
+        backupService: const _FailingBackupService(),
+        settings: settings,
+        clock: clock,
+      );
+
+      await expectLater(
+        failing.executeRestore(
+          session: setup.session,
+          paths: paths,
+          preparation: preparation,
+        ),
+        throwsA(
+          isA<SafetyBackupFailedException>().having(
+            (error) => error.message,
+            'message',
+            contains('Cadangan pengaman gagal dibuat'),
+          ),
+        ),
+      );
+      expect(setup.session.isOpen, isTrue);
+      expect(preparation.isDisposed, isFalse);
+
+      final outcome = await failing.executeRestore(
+        session: setup.session,
+        paths: paths,
+        preparation: preparation,
+        skipSafetyBackup: true,
+      );
+      expect(setup.session.isOpen, isFalse);
+      expect(outcome.safetyBackupPath, isNull);
+      expect(outcome.result.userVersion, currentSchemaVersion);
+    },
+  );
+}

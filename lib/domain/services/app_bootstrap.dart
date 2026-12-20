@@ -80,6 +80,13 @@ final class AppDataPaths {
   /// Path sidecar SHM.
   String get databaseShmPath => '$databasePath-shm';
 
+  /// Folder cadangan `.enc` bawaan aplikasi.
+  Directory get backupDirectory =>
+      Directory('${directory.path}${Platform.pathSeparator}backups');
+
+  /// Path folder cadangan `.enc` bawaan aplikasi.
+  String get backupDirectoryPath => backupDirectory.path;
+
   /// Menyiapkan folder data bila belum ada.
   Future<void> ensureDirectory() async {
     if (!await directory.exists()) {
@@ -150,10 +157,10 @@ final class AppSession {
   final Uint8List _dek;
 
   /// Nama toko dari `settings`.
-  final String storeName;
+  String storeName;
 
   /// Zona waktu toko dari `settings`.
-  final String storeTimezone;
+  String storeTimezone;
 
   /// ID staf admin aktif, bila ada.
   final String? adminStaffId;
@@ -162,6 +169,32 @@ final class AppSession {
 
   /// True bila sesi masih terbuka.
   bool get isOpen => _open;
+
+  /// Memperbarui profil toko di sesi setelah `settings` disimpan.
+  ///
+  /// Hanya dipanggil oleh facade domain (bukan UI) agar tampilan langsung ikut
+  /// berubah tanpa membuka ulang database.
+  void updateStoreProfile({
+    required String storeName,
+    required String storeTimezone,
+  }) {
+    this.storeName = storeName;
+    this.storeTimezone = storeTimezone;
+  }
+
+  /// Menjalankan [action] dengan DEK hex selama sesi terbuka.
+  ///
+  /// DEK tidak keluar dari lapisan domain: UI tidak boleh menerima atau
+  /// menyimpan nilai ini. String hex bersifat immutable sehingga tidak dapat
+  /// di-zeroize; buffer asli tetap dibersihkan oleh [lock].
+  T withDekHex<T>(T Function(String dekHex) action) {
+    if (!_open) {
+      throw const BootstrapStateException(
+        'Sesi sudah dikunci. Masuk kembali untuk melanjutkan.',
+      );
+    }
+    return action(_toHex(_dek));
+  }
 
   /// Koneksi database aktif.
   Database get database {

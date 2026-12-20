@@ -1,0 +1,360 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kasir_app/core/db/migrations/migrator.dart';
+import 'package:kasir_app/core/utils/clock.dart';
+import 'package:kasir_app/domain/backup/backup_manifest.dart';
+import 'package:kasir_app/domain/backup/backup_service.dart';
+import 'package:kasir_app/domain/backup/restore_service.dart';
+import 'package:kasir_app/domain/services/app_bootstrap.dart';
+import 'package:kasir_app/domain/services/diagnostic_log_service.dart';
+import 'package:kasir_app/domain/services/store_backup_service.dart';
+import 'package:kasir_app/domain/services/store_settings_service.dart';
+import 'package:kasir_app/features/backup/backup_screen.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '_support.dart';
+
+/// Layanan palsu: semua I/O sudah disiapkan di luar zona fake-async tes.
+class _FakeStoreBackupService extends StoreBackupService {
+  _FakeStoreBackupService({
+    required this.files,
+    required this.created,
+    required this.prepared,
+    this.failSafetyBackup = false,
+    this.prepareError,
+    StoreSettingsService? settings,
+  }) : super(settings: settings ?? const StoreSettingsService());
+
+  final List<BackupFileInfo> files;
+  final StoreBackupOutcome created;
+  final RestorePreparation prepared;
+  final bool failSafetyBackup;
+  final StoreBackupException? prepareError;
+
+  @override
+  Future<List<BackupFileInfo>> listBackupFiles(AppDataPaths paths) async =>
+      List<BackupFileInfo>.of(files);
+
+  @override
+  Future<StoreBackupOutcome> createBackup({
+    required AppSession session,
+    required AppDataPaths paths,
+    bool preRestore = false,
+  }) async {
+    if (!files.any((file) => file.name == created.file.name)) {
+      files.insert(0, created.file);
+    }
+    await settings.recordBackup(
+      session: session,
+      createdAtUtc: DateTime.parse(created.result.manifest.createdAt),
+      fileName: created.file.name,
+    );
+    return created;
+  }
+
+  @override
+  Future<RestorePreparation> prepareRestore({
+    required String packagePath,
+    String? adminPassword,
+    String? recoveryKey,
+  }) async {
+    final error = prepareError;
+    if (error != null) {
+      throw error;
+    }
+    return prepared;
+  }
+
+  @override
+  Future<StoreRestoreOutcome> executeRestore({
+    required AppSession session,
+    required AppDataPaths paths,
+    required RestorePreparation preparation,
+    bool skipSafetyBackup = false,
+  }) async {
+    if (failSafetyBackup && !skipSafetyBackup) {
+      throw const SafetyBackupFailedException(
+        'Cadangan pengaman gagal dibuat: ruang penyimpanan penuh.',
+        DiagnosticErrorCode.ioFailed,
+      );
+    }
+    preparation.dispose();
+    session.lock();
+    return StoreRestoreOutcome(
+      result: RestoreResult(
+        databasePath: paths.databasePath,
+        authMetaPath: paths.authMetaPath,
+        userVersion: currentSchemaVersion,
+        transactionCount: 0,
+        cipherVersion: 'uji-cipher',
+        autoBackupPath: null,
+      ),
+      safetyBackupPath: skipSafetyBackup
+          ? null
+          : '${paths.backupDirectoryPath}${Platform.pathSeparator}'
+                'pre_restore_uji.enc',
+      durationMs: 42,
+    );
+  }
+}
+
+StoreBackupOutcome _outcome(String name) {
+  final manifest = BackupManifest(
+    userVersion: currentSchemaVersion,
+    appVersion: '1.0.0',
+    snapshotSha256: 'a' * 64,
+    snapshotBytes: 128,
+    transactionCount: 0,
+    cipherVersion: 'uji-cipher',
+    createdAt: formatUtcIso8601(DateTime.utc(2026, 12, 20, 10)),
+  );
+  final file = BackupFileInfo(
+    name: name,
+    path: '${Directory.systemTemp.path}${Platform.pathSeparator}$name',
+    sizeBytes: 4096,
+    modifiedAt: DateTime.utc(2026, 12, 20, 10),
+  );
+  return StoreBackupOutcome(
+    result: BackupResult(
+      packagePath: file.path,
+      manifest: manifest,
+      packageBytes: file.sizeBytes,
+    ),
+    file: file,
+    updatedLastBackup: true,
+  );
+}
+
+void main() {
+  final clock = Clock.fixed(DateTime.utc(2026, 12, 20, 10));
+  late Directory directory;
+  late AppDataPaths paths;
+  late SetupResult setup;
+  late RestorePreparation prepared;
+  late _FakeStoreBackupService service;
+
+  setUp(() async {
+    directory = createTestDirectory('posarus_backup_screen');
+    paths = testPaths(directory);
+    setup = await fastSetup(paths);
+
+    // Paket asli + pratinjau asli disiapkan di luar fake-async.
+    final real = StoreBackupService(
+      clock: clock,
+      settings: const StoreSettingsService(),
+    );
+    final backup = await setup.session.withDekHex(
+      (dekHex) => BackupService(clock: clock).createBackup(
+        db: setup.session.database,
+        dekHex: dekHex,
+        authMetaPath: paths.authMetaPath,
+        outputPath:
+            '${paths.backupDirectoryPath}${Platform.pathSeparator}source.enc',
+        appVersion: '1.0.0',
+      ),
+    );
+    prepared = await real.prepareRestore(
+      packagePath: backup.packagePath,
+      adminPassword: 'password-uji-123',
+    );
+    service = _FakeStoreBackupService(
+      files: <BackupFileInfo>[
+        BackupFileInfo(
+          name: 'source.enc',
+          path: backup.packagePath,
+          sizeBytes: 4096,
+          modifiedAt: DateTime.utc(2026, 12, 20, 10),
+        ),
+      ],
+      created: _outcome('posarus_20261220100000_abcd.enc'),
+      prepared: prepared,
+      settings: const StoreSettingsService(),
+      failSafetyBackup: false,
+    );
+  });
+
+  tearDown(() {
+    if (!prepared.isDisposed) {
+      prepared.dispose();
+    }
+    if (setup.session.isOpen) {
+      setup.session.lock();
+    }
+    deleteTestDirectory(directory);
+  });
+
+  Widget screen({VoidCallback? onRestoreComplete}) => MaterialApp(
+    home: BackupScreen(
+      session: setup.session,
+      paths: paths,
+      service: service,
+      clock: clock,
+      onRestoreComplete: onRestoreComplete ?? () {},
+    ),
+  );
+
+  final restoreButtons = find.byKey(const Key('backup-restore-source.enc'));
+
+  testWidgets('layar kosong memperingatkan dan membuat cadangan pertama', (
+    WidgetTester tester,
+  ) async {
+    useTallViewport(tester);
+    service.files.clear();
+    await tester.pumpWidget(screen());
+    await tester.pumpAndSettle();
+
+    expect(find.text('Belum pernah membuat cadangan.'), findsOneWidget);
+    expect(
+      find.textContaining('Buat cadangan pertama supaya data warung aman'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const Key('backup-create')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Cadangan Berhasil'), findsOneWidget);
+    expect(find.textContaining('Folder:'), findsOneWidget);
+    await tester.tap(find.text('Mengerti'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Waktu:'), findsOneWidget);
+    expect(find.text('Belum pernah membuat cadangan.'), findsNothing);
+    expect(find.text('posarus_20261220100000_abcd.enc'), findsOneWidget);
+  });
+
+  testWidgets('password salah ditolak tanpa membuka pratinjau data', (
+    WidgetTester tester,
+  ) async {
+    useTallViewport(tester);
+    service = _FakeStoreBackupService(
+      files: service.files,
+      created: service.created,
+      prepared: prepared,
+      prepareError: const StoreBackupException(
+        'Kata sandi atau kunci pemulihan salah. Periksa lalu coba lagi.',
+        DiagnosticErrorCode.authFailed,
+      ),
+      settings: const StoreSettingsService(),
+    );
+    await tester.pumpWidget(screen());
+    await tester.pumpAndSettle();
+
+    await tester.tap(restoreButtons);
+    await tester.pumpAndSettle();
+    expect(find.text('Buka Kunci Cadangan'), findsOneWidget);
+
+    await tester.enterText(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(TextField),
+      ),
+      'password-salah',
+    );
+    await tester.tap(find.byKey(const Key('restore-secret-submit')));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining('Kata sandi atau kunci pemulihan salah'),
+      findsOneWidget,
+    );
+    expect(find.text('Ganti Data Toko?'), findsNothing);
+    expect(find.textContaining('password-salah'), findsNothing);
+  });
+
+  testWidgets('pratinjau manifest dan konfirmasi tegas wajib dicentang', (
+    WidgetTester tester,
+  ) async {
+    useTallViewport(tester);
+    await tester.pumpWidget(screen());
+    await tester.pumpAndSettle();
+
+    await tester.tap(restoreButtons);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(TextField),
+      ),
+      'password-uji-123',
+    );
+    await tester.tap(find.byKey(const Key('restore-secret-submit')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Ganti Data Toko?'), findsOneWidget);
+    expect(find.textContaining('Jumlah transaksi:'), findsOneWidget);
+    expect(find.textContaining('Versi data:'), findsOneWidget);
+
+    var submit = tester.widget<FilledButton>(
+      find.byKey(const Key('restore-confirm-submit')),
+    );
+    expect(submit.onPressed, isNull);
+
+    await tester.tap(find.byKey(const Key('restore-confirm-checkbox')));
+    await tester.pump();
+    submit = tester.widget<FilledButton>(
+      find.byKey(const Key('restore-confirm-submit')),
+    );
+    expect(submit.onPressed, isNotNull);
+
+    await tester.tap(find.text('Batal'));
+    await tester.pumpAndSettle();
+    expect(find.text('Ganti Data Toko?'), findsNothing);
+    expect(setup.session.isOpen, isTrue);
+  });
+
+  testWidgets('cadangan pengaman gagal wajib centang sadar sebelum lanjut', (
+    WidgetTester tester,
+  ) async {
+    useTallViewport(tester);
+    service = _FakeStoreBackupService(
+      files: service.files,
+      created: service.created,
+      prepared: prepared,
+      failSafetyBackup: true,
+      settings: const StoreSettingsService(),
+    );
+    var restored = false;
+    await tester.pumpWidget(screen(onRestoreComplete: () => restored = true));
+    await tester.pumpAndSettle();
+
+    await tester.tap(restoreButtons);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(TextField),
+      ),
+      'password-uji-123',
+    );
+    await tester.tap(find.byKey(const Key('restore-secret-submit')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('restore-confirm-checkbox')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('restore-confirm-submit')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Cadangan Pengaman Gagal'), findsOneWidget);
+    var proceed = tester.widget<FilledButton>(
+      find.byKey(const Key('safety-proceed')),
+    );
+    expect(proceed.onPressed, isNull);
+
+    await tester.tap(find.byKey(const Key('safety-acknowledge')));
+    await tester.pump();
+    proceed = tester.widget<FilledButton>(
+      find.byKey(const Key('safety-proceed')),
+    );
+    expect(proceed.onPressed, isNotNull);
+
+    await tester.tap(find.byKey(const Key('safety-proceed')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Data Berhasil Dipulihkan'), findsOneWidget);
+    await tester.tap(find.text('Masuk Kembali'));
+    await tester.pumpAndSettle();
+
+    expect(restored, isTrue);
+    expect(setup.session.isOpen, isFalse);
+  });
+}
