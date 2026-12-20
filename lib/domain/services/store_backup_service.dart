@@ -301,7 +301,7 @@ class StoreBackupService {
         errorCode: DiagnosticErrorCode.ioFailed,
       );
       throw StoreBackupException(error.message, DiagnosticErrorCode.ioFailed);
-    } on BackupException catch (error) {
+    } on BackupFormatException {
       await _record(
         paths: paths,
         eventCode: 'backup_fail',
@@ -309,9 +309,26 @@ class StoreBackupService {
         durationMs: stopwatch.elapsedMilliseconds,
         errorCode: DiagnosticErrorCode.formatInvalid,
       );
-      throw StoreBackupException(
-        error.message,
+      throw const StoreBackupException(
+        'Cadangan gagal dibuat karena format paket tidak valid. '
+        'Data toko tidak diubah.',
         DiagnosticErrorCode.formatInvalid,
+      );
+    } on BackupException {
+      // Jalur createBackup tidak memvalidasi berkas masukan; kegagalan
+      // `BackupException` generik di sini berasal dari snapshot, paket,
+      // `auth_meta`, atau penulisan berkas. Karena itu dipetakan ke I/O dan
+      // pesan mentahnya tidak pernah diteruskan ke UI/log.
+      await _record(
+        paths: paths,
+        eventCode: 'backup_fail',
+        schemaVersion: schemaVersion,
+        durationMs: stopwatch.elapsedMilliseconds,
+        errorCode: DiagnosticErrorCode.ioFailed,
+      );
+      throw const StoreBackupException(
+        'Cadangan gagal ditulis. Periksa ruang penyimpanan lalu coba lagi.',
+        DiagnosticErrorCode.ioFailed,
       );
     } on FileSystemException {
       await _record(

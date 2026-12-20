@@ -37,6 +37,25 @@ class _FailingBackupService extends BackupService {
   }
 }
 
+/// Melempar error yang diinjeksi agar pemetaan kode log dapat diuji.
+class _ThrowingBackupService extends BackupService {
+  const _ThrowingBackupService(this.error);
+
+  final Object error;
+
+  @override
+  Future<BackupResult> createBackup({
+    required Database db,
+    required String dekHex,
+    required String authMetaPath,
+    required String outputPath,
+    required String appVersion,
+    Directory? tempRoot,
+  }) async {
+    throw error;
+  }
+}
+
 Future<String> _writeNewerPackage(
   Directory directory, {
   required String password,
@@ -422,4 +441,93 @@ void main() {
       expect(outcome.result.userVersion, currentSchemaVersion);
     },
   );
+
+  test(
+    'error I/O BackupException dipetakan ke ioFailed dan log tersanitasi',
+    () async {
+      final failing = StoreBackupService(
+        backupService: const _ThrowingBackupService(
+          BackupException(
+            'Gagal snapshot ke D:/rahasia/toko/posarus.db '
+            '(password-uji-123)',
+          ),
+        ),
+        settings: settings,
+        clock: clock,
+      );
+
+      await expectLater(
+        failing.createBackup(session: setup.session, paths: paths),
+        throwsA(
+          isA<StoreBackupException>()
+              .having(
+                (error) => error.code,
+                'code',
+                DiagnosticErrorCode.ioFailed,
+              )
+              .having(
+                (error) => error.message,
+                'message',
+                isNot(contains('rahasia')),
+              )
+              .having(
+                (error) => error.message,
+                'message',
+                isNot(contains('password-uji-123')),
+              ),
+        ),
+      );
+
+      // Tidak ada paket setengah jadi yang tertinggal di folder cadangan.
+      final entries = paths.backupDirectory.existsSync()
+          ? paths.backupDirectory.listSync()
+          : const <FileSystemEntity>[];
+      expect(entries.whereType<File>(), isEmpty);
+
+      final log = await DiagnosticLogService(directory: directory).read();
+      final failures = log.entries
+          .where((entry) => entry.eventCode == 'backup_fail')
+          .toList();
+      expect(failures, hasLength(1));
+      expect(failures.single.errorCode, DiagnosticErrorCode.ioFailed.code);
+      final encoded = jsonEncode(failures.single.toJson());
+      expect(encoded, isNot(contains('rahasia')));
+      expect(encoded, isNot(contains('password-uji-123')));
+      expect(encoded, isNot(contains('Gagal snapshot')));
+    },
+  );
+
+  test('BackupFormatException tetap dipetakan ke formatInvalid', () async {
+    final failing = StoreBackupService(
+      backupService: const _ThrowingBackupService(
+        BackupFormatException('DEK paket harus 32 byte.'),
+      ),
+      settings: settings,
+      clock: clock,
+    );
+
+    await expectLater(
+      failing.createBackup(session: setup.session, paths: paths),
+      throwsA(
+        isA<StoreBackupException>()
+            .having(
+              (error) => error.code,
+              'code',
+              DiagnosticErrorCode.formatInvalid,
+            )
+            .having(
+              (error) => error.message,
+              'message',
+              isNot(contains('DEK')),
+            ),
+      ),
+    );
+
+    final log = await DiagnosticLogService(directory: directory).read();
+    final failures = log.entries
+        .where((entry) => entry.eventCode == 'backup_fail')
+        .toList();
+    expect(failures, hasLength(1));
+    expect(failures.single.errorCode, DiagnosticErrorCode.formatInvalid.code);
+  });
 }
