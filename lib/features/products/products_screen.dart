@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../domain/queries/product_queries.dart';
 import '../../domain/services/app_bootstrap.dart';
 import '../../domain/services/product_service.dart';
+import '../common/keyboard_dismiss.dart';
 import 'money_format.dart';
 import 'product_form_screen.dart';
 
@@ -68,78 +69,80 @@ class _ProductsScreenState extends State<ProductsScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Produk'),
-        actions: [
-          IconButton(
-            tooltip: 'Muat ulang',
-            onPressed: _reload,
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _openForm(),
-        icon: const Icon(Icons.add),
-        label: const Text('Tambah Produk'),
-      ),
-      body: SafeArea(
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-              child: TextField(
-                key: const Key('product-search'),
-                controller: _search,
-                onChanged: (_) => _reload(),
-                decoration: const InputDecoration(
-                  labelText: 'Cari produk / barcode',
-                  prefixIcon: Icon(Icons.search),
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-              ),
+    return DismissKeyboard(
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('Produk'),
+          actions: [
+            IconButton(
+              tooltip: 'Muat ulang',
+              onPressed: _reload,
+              icon: const Icon(Icons.refresh),
             ),
-            if (_error != null)
+          ],
+        ),
+        floatingActionButton: FloatingActionButton.extended(
+          onPressed: () => _openForm(),
+          icon: const Icon(Icons.add),
+          label: const Text('Tambah Produk'),
+        ),
+        body: SafeArea(
+          child: Column(
+            children: [
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Text(
-                  _error!,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: theme.colorScheme.error,
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                child: TextField(
+                  key: const Key('product-search'),
+                  controller: _search,
+                  onChanged: (_) => _reload(),
+                  decoration: const InputDecoration(
+                    labelText: 'Cari produk / barcode',
+                    prefixIcon: Icon(Icons.search),
+                    border: OutlineInputBorder(),
+                    isDense: true,
                   ),
                 ),
               ),
-            Expanded(
-              child: _products.isEmpty
-                  ? Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: Text(
-                          _search.text.trim().isEmpty
-                              ? 'Belum ada produk. Tekan "Tambah Produk" '
-                                    'untuk mulai berjualan.'
-                              : 'Produk tidak ditemukan. Coba kata kunci lain.',
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.bodyLarge,
-                        ),
-                      ),
-                    )
-                  : ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
-                      itemCount: _products.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 8),
-                      itemBuilder: (context, index) {
-                        final product = _products[index];
-                        return _ProductCard(
-                          product: product,
-                          onTap: () => _openForm(product),
-                        );
-                      },
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Text(
+                    _error!,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.colorScheme.error,
                     ),
-            ),
-          ],
+                  ),
+                ),
+              Expanded(
+                child: _products.isEmpty
+                    ? Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Text(
+                            _search.text.trim().isEmpty
+                                ? 'Belum ada produk. Tekan "Tambah Produk" '
+                                      'untuk mulai berjualan.'
+                                : 'Produk tidak ditemukan. Coba kata kunci lain.',
+                            textAlign: TextAlign.center,
+                            style: theme.textTheme.bodyLarge,
+                          ),
+                        ),
+                      )
+                    : ListView.separated(
+                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
+                        itemCount: _products.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 8),
+                        itemBuilder: (context, index) {
+                          final product = _products[index];
+                          return _ProductCard(
+                            product: product,
+                            onTap: () => _openForm(product),
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
         ),
       ),
     );

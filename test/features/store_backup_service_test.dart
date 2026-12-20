@@ -12,6 +12,7 @@ import 'package:kasir_app/domain/backup/backup_io.dart';
 import 'package:kasir_app/domain/backup/backup_manifest.dart';
 import 'package:kasir_app/domain/backup/backup_package.dart';
 import 'package:kasir_app/domain/backup/backup_service.dart';
+import 'package:kasir_app/domain/backup/restore_service.dart';
 import 'package:kasir_app/domain/services/app_bootstrap.dart';
 import 'package:kasir_app/domain/services/diagnostic_log_service.dart';
 import 'package:kasir_app/domain/services/store_backup_service.dart';
@@ -50,6 +51,27 @@ class _ThrowingBackupService extends BackupService {
     required String authMetaPath,
     required String outputPath,
     required String appVersion,
+    Directory? tempRoot,
+  }) async {
+    throw error;
+  }
+}
+
+/// Melempar error restore yang diinjeksi agar pemetaan kode log dapat diuji.
+class _ThrowingRestoreService extends RestoreService {
+  const _ThrowingRestoreService(this.error);
+
+  final Object error;
+
+  @override
+  Future<RestoreResult> restore({
+    required String packagePath,
+    required String databasePath,
+    required String authMetaPath,
+    String? packagePassword,
+    String? packageDekHex,
+    String? activeDbDekHex,
+    String? autoBackupPath,
     Directory? tempRoot,
   }) async {
     throw error;
@@ -530,4 +552,200 @@ void main() {
     expect(failures, hasLength(1));
     expect(failures.single.errorCode, DiagnosticErrorCode.formatInvalid.code);
   });
+
+  test(
+    'BackupWriteException saat restore dipetakan ke ioFailed dan tersanitasi',
+    () async {
+      final backup = await service.createBackup(
+        session: setup.session,
+        paths: paths,
+      );
+      final preparation = await service.prepareRestore(
+        packagePath: backup.file.path,
+        adminPassword: 'password-uji-123',
+      );
+      final failing = StoreBackupService(
+        restoreService: const _ThrowingRestoreService(
+          BackupWriteException(
+            'Gagal menulis D:/rahasia/toko/posarus.db (password-uji-123)',
+          ),
+        ),
+        settings: settings,
+        clock: clock,
+      );
+
+      await expectLater(
+        failing.executeRestore(
+          session: setup.session,
+          paths: paths,
+          preparation: preparation,
+          skipSafetyBackup: true,
+        ),
+        throwsA(
+          isA<StoreBackupException>()
+              .having(
+                (error) => error.code,
+                'code',
+                DiagnosticErrorCode.ioFailed,
+              )
+              .having(
+                (error) => error.message,
+                'message',
+                isNot(contains('rahasia')),
+              )
+              .having(
+                (error) => error.message,
+                'message',
+                isNot(contains('password-uji-123')),
+              ),
+        ),
+      );
+      expect(preparation.isDisposed, isTrue);
+
+      final log = await DiagnosticLogService(directory: directory).read();
+      final failures = log.entries
+          .where((entry) => entry.eventCode == 'restore_fail')
+          .toList();
+      expect(failures, hasLength(1));
+      expect(failures.single.errorCode, DiagnosticErrorCode.ioFailed.code);
+      final encoded = jsonEncode(failures.single.toJson());
+      expect(encoded, isNot(contains('rahasia')));
+      expect(encoded, isNot(contains('password-uji-123')));
+    },
+  );
+
+  test('BackupException generik saat restore dipetakan ke ioFailed', () async {
+    final backup = await service.createBackup(
+      session: setup.session,
+      paths: paths,
+    );
+    final preparation = await service.prepareRestore(
+      packagePath: backup.file.path,
+      adminPassword: 'password-uji-123',
+    );
+    final failing = StoreBackupService(
+      restoreService: const _ThrowingRestoreService(
+        BackupException('kegagalan I/O restore'),
+      ),
+      settings: settings,
+      clock: clock,
+    );
+
+    await expectLater(
+      failing.executeRestore(
+        session: setup.session,
+        paths: paths,
+        preparation: preparation,
+        skipSafetyBackup: true,
+      ),
+      throwsA(
+        isA<StoreBackupException>().having(
+          (error) => error.code,
+          'code',
+          DiagnosticErrorCode.ioFailed,
+        ),
+      ),
+    );
+
+    final log = await DiagnosticLogService(directory: directory).read();
+    final failures = log.entries
+        .where((entry) => entry.eventCode == 'restore_fail')
+        .toList();
+    expect(failures, hasLength(1));
+    expect(failures.single.errorCode, DiagnosticErrorCode.ioFailed.code);
+    expect(
+      jsonEncode(failures.single.toJson()),
+      isNot(contains('kegagalan I/O restore')),
+    );
+  });
+
+  test(
+    'versi skema lebih baru diklasifikasi dari tipe exception, bukan teks',
+    () async {
+      final backup = await service.createBackup(
+        session: setup.session,
+        paths: paths,
+      );
+      final preparation = await service.prepareRestore(
+        packagePath: backup.file.path,
+        adminPassword: 'password-uji-123',
+      );
+      final failing = StoreBackupService(
+        restoreService: _ThrowingRestoreService(
+          RestoreVersionNewerException(
+            packageUserVersion: currentSchemaVersion + 1,
+            appUserVersion: currentSchemaVersion,
+          ),
+        ),
+        settings: settings,
+        clock: clock,
+      );
+
+      await expectLater(
+        failing.executeRestore(
+          session: setup.session,
+          paths: paths,
+          preparation: preparation,
+          skipSafetyBackup: true,
+        ),
+        throwsA(
+          isA<StoreBackupException>()
+              .having(
+                (error) => error.code,
+                'code',
+                DiagnosticErrorCode.versionNewer,
+              )
+              .having(
+                (error) => error.message,
+                'message',
+                contains('Perbarui aplikasi'),
+              ),
+        ),
+      );
+
+      final log = await DiagnosticLogService(directory: directory).read();
+      final failures = log.entries
+          .where((entry) => entry.eventCode == 'restore_fail')
+          .toList();
+      expect(failures, hasLength(1));
+      expect(failures.single.errorCode, DiagnosticErrorCode.versionNewer.code);
+    },
+  );
+
+  test(
+    'RestoreException umum bertulisan "lebih baru" tidak otomatis versionNewer',
+    () async {
+      final backup = await service.createBackup(
+        session: setup.session,
+        paths: paths,
+      );
+      final preparation = await service.prepareRestore(
+        packagePath: backup.file.path,
+        adminPassword: 'password-uji-123',
+      );
+      final failing = StoreBackupService(
+        restoreService: const _ThrowingRestoreService(
+          RestoreException('Cadangan dari aplikasi lebih baru (skema 99).'),
+        ),
+        settings: settings,
+        clock: clock,
+      );
+
+      await expectLater(
+        failing.executeRestore(
+          session: setup.session,
+          paths: paths,
+          preparation: preparation,
+          skipSafetyBackup: true,
+        ),
+        throwsA(
+          isA<StoreBackupException>().having(
+            (error) => error.code,
+            'code',
+            DiagnosticErrorCode.formatInvalid,
+          ),
+        ),
+      );
+    },
+  );
 }

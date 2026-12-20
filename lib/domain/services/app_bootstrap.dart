@@ -28,6 +28,11 @@ import '../../core/db/migrations/migrator.dart';
 import '../../core/utils/clock.dart';
 import '../../core/utils/id_gen.dart';
 import '../../core/utils/invoice_gen.dart';
+import 'diagnostic_log_service.dart';
+
+/// Versi aplikasi yang ditampilkan di Pengaturan dan ditulis ke manifest
+/// cadangan/diagnostik. Ubah bersama `version:` di `pubspec.yaml`.
+const String kAppVersion = '0.8.2';
 
 /// Nama file metadata kunci.
 const String kAuthMetaFileName = 'auth_meta.json';
@@ -235,7 +240,10 @@ final class AppSession {
 
 /// Layanan bootstrap toko dan sesi.
 class AppBootstrap {
-  const AppBootstrap();
+  const AppBootstrap({this.diagnostics});
+
+  /// Log diagnostik untuk timing KDF login; bila null dibuat dari folder data.
+  final DiagnosticLogService? diagnostics;
 
   /// True bila `auth_meta.json` sudah ada (toko sudah diinisialisasi).
   Future<bool> hasAuthMeta(AppDataPaths paths) =>
@@ -349,10 +357,53 @@ class AppBootstrap {
   }
 
   /// Membuka sesi dengan kata sandi admin.
+  ///
+  /// Durasi PBKDF2 pada login selalu dicatat sebagai `kdf_pwd_timing` di log
+  /// diagnostik allowlist, baik berhasil maupun gagal, agar performa KDF di
+  /// perangkat nyata dapat dipantau tanpa membuka data rahasia.
   Future<AppSession> unlockWithPassword({
     required AppDataPaths paths,
     required String password,
-  }) => _unlock(paths: paths, slot: kSlotAdmin, secret: password);
+  }) async {
+    final stopwatch = Stopwatch()..start();
+    try {
+      final session = await _unlock(
+        paths: paths,
+        slot: kSlotAdmin,
+        secret: password,
+      );
+      await _recordPasswordTiming(
+        paths: paths,
+        schemaVersion: session.database.userVersion,
+        durationMs: stopwatch.elapsedMilliseconds,
+      );
+      return session;
+    } on BootstrapAuthException {
+      await _recordPasswordTiming(
+        paths: paths,
+        schemaVersion: currentSchemaVersion,
+        durationMs: stopwatch.elapsedMilliseconds,
+        errorCode: DiagnosticErrorCode.authFailed,
+      );
+      rethrow;
+    } on BootstrapDataException {
+      await _recordPasswordTiming(
+        paths: paths,
+        schemaVersion: currentSchemaVersion,
+        durationMs: stopwatch.elapsedMilliseconds,
+        errorCode: DiagnosticErrorCode.ioFailed,
+      );
+      rethrow;
+    } on Object {
+      await _recordPasswordTiming(
+        paths: paths,
+        schemaVersion: currentSchemaVersion,
+        durationMs: stopwatch.elapsedMilliseconds,
+        errorCode: DiagnosticErrorCode.unknown,
+      );
+      rethrow;
+    }
+  }
 
   /// Membuka sesi dengan recovery key.
   Future<AppSession> unlockWithRecoveryKey({
@@ -499,6 +550,25 @@ class AppBootstrap {
       throw const BootstrapDataException(
         'Database toko tidak dapat dibuka. Coba lagi atau pulihkan dari backup.',
       );
+    }
+  }
+
+  Future<void> _recordPasswordTiming({
+    required AppDataPaths paths,
+    required int schemaVersion,
+    required int durationMs,
+    DiagnosticErrorCode? errorCode,
+  }) async {
+    try {
+      await (diagnostics ?? DiagnosticLogService(directory: paths.directory))
+          .record(
+            eventCode: 'kdf_pwd_timing',
+            schemaVersion: schemaVersion,
+            durationMs: durationMs,
+            errorCode: errorCode,
+          );
+    } on Object {
+      // Kegagalan log tidak boleh menggagalkan login.
     }
   }
 

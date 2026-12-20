@@ -92,7 +92,7 @@ void main() {
     await tester.tap(find.text('Selesai'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Riwayat'));
+    await tester.tap(find.byKey(const Key('pos-history')));
     await tester.pumpAndSettle();
     expect(find.text('Void'), findsOneWidget);
   });
@@ -130,7 +130,7 @@ void main() {
     await tester.tap(find.text('Selesai'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Riwayat'));
+    await tester.tap(find.byKey(const Key('pos-history')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Void'));
     await tester.pumpAndSettle();
@@ -147,5 +147,29 @@ void main() {
       ProductService(session: setup.session).findProduct(product.id)?.stockQty,
       10,
     );
+  });
+
+  testWidgets('layout kasir tidak overflow saat keyboard aktif dan ada saran', (
+    WidgetTester tester,
+  ) async {
+    // Layar sempit + keyboard terbuka: dulu panel pembayaran menabrak batas
+    // bawah (BOTTOM OVERFLOWED). Sekarang daftar produk yang menggulir.
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(400, 720);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 280);
+    addTearDown(tester.view.reset);
+
+    await pumpPos(tester);
+
+    await tester.enterText(find.byKey(const Key('pos-scan')), 'Kopi');
+    await tester.pumpAndSettle();
+    expect(find.text('Kopi Sachet'), findsOneWidget);
+
+    await tester.tap(find.text('Kopi Sachet'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('pos-scan')), findsOneWidget);
+    expect(find.byKey(const Key('pay-button')), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

@@ -3,14 +3,14 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
-import '../../domain/queries/pos_queries.dart';
 import '../../domain/queries/product_queries.dart';
 import '../../domain/services/app_bootstrap.dart';
 import '../../domain/services/domain_errors.dart';
 import '../../domain/services/pos_service.dart';
-import '../auth/staff_pin_dialog.dart';
+import '../common/keyboard_dismiss.dart';
 import '../products/money_format.dart';
 import 'pos_controller.dart';
+import 'pos_history_screen.dart';
 
 class PosScreen extends StatefulWidget {
   const PosScreen({super.key, required this.session, this.service});
@@ -27,13 +27,12 @@ class _PosScreenState extends State<PosScreen> {
   late final PosController _controller;
   final _scan = TextEditingController();
   final _paid = TextEditingController();
+  final _scanFocus = FocusNode();
+  final _paidFocus = FocusNode();
   List<ProductCatalogRow> _suggestions = const [];
-  List<PosTransactionRow> _history = const [];
   String? _scanError;
   String? _payError;
-  String? _historyError;
   bool _rejectInsufficientStock = false;
-  bool _voidBusy = false;
 
   @override
   void initState() {
@@ -41,7 +40,6 @@ class _PosScreenState extends State<PosScreen> {
     _service = widget.service ?? PosService(session: widget.session);
     _controller = PosController(service: _service);
     _controller.addListener(_onControllerChanged);
-    _loadHistory();
   }
 
   @override
@@ -50,6 +48,8 @@ class _PosScreenState extends State<PosScreen> {
     _controller.dispose();
     _scan.dispose();
     _paid.dispose();
+    _scanFocus.dispose();
+    _paidFocus.dispose();
     super.dispose();
   }
 
@@ -57,20 +57,20 @@ class _PosScreenState extends State<PosScreen> {
     if (mounted) setState(() {});
   }
 
-  void _loadHistory() {
-    try {
-      final history = _service.recentTransactions();
-      setState(() {
-        _history = history;
-        _historyError = null;
-      });
-    } catch (error) {
-      setState(() {
-        _historyError = error is PosServiceException
-            ? error.message
-            : 'Riwayat transaksi tidak dapat dibaca.';
-      });
-    }
+  /// Membuka halaman Riwayat sebagai rute baru, bukan tab.
+  ///
+  /// Fokus keyboard dilepas lebih dulu supaya keyboard tidak muncul lalu turun
+  /// sendiri saat pengguna kembali ke Kasir.
+  Future<void> _openHistory() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    _scanFocus.unfocus();
+    _paidFocus.unfocus();
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            PosHistoryScreen(session: widget.session, service: _service),
+      ),
+    );
   }
 
   void _onScanChanged(String text) {
@@ -157,6 +157,7 @@ class _PosScreenState extends State<PosScreen> {
       ),
     );
     if (selected != null && mounted) {
+      FocusScope.of(context).unfocus();
       _addProduct(product, selected);
     }
   }
@@ -170,7 +171,7 @@ class _PosScreenState extends State<PosScreen> {
 
   Future<void> _editPrice(int index) async {
     final line = _controller.lines[index];
-    var text = line.unitPrice.toString();
+    var text = formatRupiahInput(line.unitPrice);
     final value = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
@@ -180,6 +181,7 @@ class _PosScreenState extends State<PosScreen> {
           initialValue: text,
           autofocus: true,
           keyboardType: TextInputType.number,
+          inputFormatters: const [RupiahInputFormatter()],
           onChanged: (value) => text = value,
           decoration: const InputDecoration(
             labelText: 'Harga per satuan',
@@ -201,6 +203,9 @@ class _PosScreenState extends State<PosScreen> {
       ),
     );
     if (value == null) return;
+    if (mounted) {
+      FocusScope.of(context).unfocus();
+    }
     final parsed = parseRupiah(value);
     if (parsed == null) {
       _showMessage('Harga wajib angka rupiah.');
@@ -210,6 +215,7 @@ class _PosScreenState extends State<PosScreen> {
   }
 
   Future<void> _pay() async {
+    FocusScope.of(context).unfocus();
     if (_controller.isBusy) return;
     final paid = parseRupiah(_paid.text);
     if (paid == null) {
@@ -224,7 +230,6 @@ class _PosScreenState extends State<PosScreen> {
       if (!mounted) return;
       _paid.clear();
       setState(() => _payError = null);
-      _loadHistory();
       await _showReceipt();
     } on DomainException catch (error) {
       if (!mounted) return;
@@ -322,79 +327,9 @@ class _PosScreenState extends State<PosScreen> {
       ),
     );
     _controller.dismissReceipt();
-  }
-
-  Future<void> _voidTransaction(PosTransactionRow row) async {
-    if (_voidBusy) return;
-    final reason = await _askVoidReason(row);
-    if (reason == null || !mounted) return;
-    final adminName = _service.adminName;
-    if (adminName == null) {
-      _showMessage('Admin aktif tidak ditemukan. Masuk ulang sebagai admin.');
-      return;
+    if (mounted) {
+      FocusScope.of(context).unfocus();
     }
-    final verified = await showStaffPinDialog(
-      context,
-      staffName: adminName,
-      onVerify: _service.verifyAdminPin,
-    );
-    if (!verified || !mounted) return;
-    setState(() => _voidBusy = true);
-    try {
-      _service.voidTransaction(
-        transactionId: row.transactionId,
-        reason: reason,
-      );
-      if (!mounted) return;
-      _showMessage('Transaksi ${row.invoiceNumber} berhasil di-void.');
-      _loadHistory();
-    } on DomainException catch (error) {
-      if (!mounted) return;
-      _showMessage(error.message);
-    } catch (_) {
-      if (!mounted) return;
-      _showMessage('Void gagal disimpan. Coba lagi.');
-    } finally {
-      if (mounted) setState(() => _voidBusy = false);
-    }
-  }
-
-  Future<String?> _askVoidReason(PosTransactionRow row) async {
-    var text = 'Salah input';
-    final reason = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Void ${row.invoiceNumber}?'),
-        content: TextFormField(
-          key: const Key('void-reason-input'),
-          initialValue: text,
-          autofocus: true,
-          maxLength: 120,
-          onChanged: (value) => text = value,
-          decoration: const InputDecoration(
-            labelText: 'Alasan void',
-            border: OutlineInputBorder(),
-          ),
-          onFieldSubmitted: (value) => Navigator.of(context).pop(value),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Batal'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(text),
-            child: const Text('Lanjut'),
-          ),
-        ],
-      ),
-    );
-    final trimmed = reason?.trim() ?? '';
-    if (trimmed.isEmpty) {
-      _showMessage('Alasan void wajib diisi.');
-      return null;
-    }
-    return trimmed;
   }
 
   void _showMessage(String message) {
@@ -405,9 +340,9 @@ class _PosScreenState extends State<PosScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return DefaultTabController(
-      length: 2,
+    return DismissKeyboard(
       child: Scaffold(
+        resizeToAvoidBottomInset: true,
         appBar: AppBar(
           title: const Text('Kasir'),
           actions: [
@@ -418,19 +353,15 @@ class _PosScreenState extends State<PosScreen> {
                   : _controller.clearCart,
               icon: const Icon(Icons.remove_shopping_cart_outlined),
             ),
+            IconButton(
+              key: const Key('pos-history'),
+              tooltip: 'Riwayat',
+              onPressed: _openHistory,
+              icon: const Icon(Icons.history_rounded),
+            ),
           ],
-          bottom: const TabBar(
-            tabs: [
-              Tab(icon: Icon(Icons.point_of_sale), text: 'Kasir'),
-              Tab(icon: Icon(Icons.receipt_long), text: 'Riwayat'),
-            ],
-          ),
         ),
-        body: SafeArea(
-          child: TabBarView(
-            children: [_buildCartTab(context), _buildHistoryTab(context)],
-          ),
-        ),
+        body: SafeArea(child: _buildCartTab(context)),
       ),
     );
   }
@@ -438,145 +369,151 @@ class _PosScreenState extends State<PosScreen> {
   Widget _buildCartTab(BuildContext context) {
     final theme = Theme.of(context);
     final lines = _controller.lines;
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              TextField(
-                key: const Key('pos-scan'),
-                controller: _scan,
-                autofocus: true,
-                textInputAction: TextInputAction.search,
-                onChanged: _onScanChanged,
-                onSubmitted: _onScanSubmitted,
-                decoration: InputDecoration(
-                  labelText: 'Scan barcode / ketik nama produk',
-                  prefixIcon: const Icon(Icons.qr_code_scanner),
-                  border: const OutlineInputBorder(),
-                  isDense: true,
-                  errorText: _scanError,
-                ),
-              ),
-              if (_suggestions.isNotEmpty)
-                Card(
-                  margin: const EdgeInsets.only(top: 6),
-                  child: Column(
-                    children: [
-                      for (final product in _suggestions)
-                        ListTile(
-                          dense: true,
-                          leading: const Icon(Icons.inventory_2_outlined),
-                          title: Text(product.name),
-                          subtitle: Text(
-                            '${product.baseUnit?.name ?? '-'} • '
-                            '${formatRupiah(product.basePrice)}',
-                          ),
-                          onTap: () => _chooseUnitAndAdd(product),
-                        ),
-                    ],
-                  ),
-                ),
-            ],
-          ),
-        ),
-        Expanded(
-          child: lines.isEmpty
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Text(
-                      'Keranjang masih kosong. Scan barcode atau ketik nama '
-                      'produk di atas.',
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.bodyLarge,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Panel pembayaran dibatasi 62% tinggi layar dan bisa digulir, jadi
+        // keyboard yang terbuka tidak lagi menabrak batas bawah.
+        final maxPanelHeight = constraints.maxHeight.isFinite
+            ? constraints.maxHeight * 0.62
+            : 320.0;
+        return Column(
+          children: [
+            Expanded(
+              // Daftar produk/keranjang digambar di lapisan sendiri supaya
+              // perubahan panel pembayaran tidak memicu repaint seluruh daftar.
+              child: RepaintBoundary(
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                  children: [
+                    TextField(
+                      key: const Key('pos-scan'),
+                      controller: _scan,
+                      focusNode: _scanFocus,
+                      textInputAction: TextInputAction.search,
+                      onChanged: _onScanChanged,
+                      onSubmitted: _onScanSubmitted,
+                      decoration: InputDecoration(
+                        labelText: 'Scan barcode / ketik nama produk',
+                        prefixIcon: const Icon(Icons.qr_code_scanner),
+                        border: const OutlineInputBorder(),
+                        isDense: true,
+                        errorText: _scanError,
+                      ),
                     ),
-                  ),
-                )
-              : ListView.builder(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  itemCount: lines.length,
-                  itemBuilder: (context, index) {
-                    final line = lines[index];
-                    return Card(
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
-                        child: Row(
+                    if (_suggestions.isNotEmpty)
+                      Card(
+                        margin: const EdgeInsets.only(top: 6),
+                        child: Column(
                           children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    line.productName,
-                                    style: theme.textTheme.titleSmall,
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Row(
-                                    children: [
-                                      Text(
-                                        line.unitName,
-                                        style: theme.textTheme.bodySmall,
-                                      ),
-                                      const SizedBox(width: 8),
-                                      TextButton(
-                                        key: Key('price-$index'),
-                                        onPressed: _controller.isBusy
-                                            ? null
-                                            : () => _editPrice(index),
-                                        style: TextButton.styleFrom(
-                                          padding: EdgeInsets.zero,
-                                          minimumSize: Size.zero,
-                                          tapTargetSize:
-                                              MaterialTapTargetSize.shrinkWrap,
-                                        ),
-                                        child: Text(
-                                          formatRupiah(line.unitPrice),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ],
+                            for (final product in _suggestions)
+                              ListTile(
+                                dense: true,
+                                leading: const Icon(Icons.inventory_2_outlined),
+                                title: Text(product.name),
+                                subtitle: Text(
+                                  '${product.baseUnit?.name ?? '-'} • '
+                                  '${formatRupiah(product.basePrice)}',
+                                ),
+                                onTap: () => _chooseUnitAndAdd(product),
                               ),
-                            ),
-                            IconButton(
-                              key: Key('qty-minus-$index'),
-                              tooltip: 'Kurangi',
-                              onPressed: _controller.isBusy
-                                  ? null
-                                  : () =>
-                                        _controller.setQty(index, line.qty - 1),
-                              icon: const Icon(Icons.remove_circle_outline),
-                            ),
-                            Text('${line.qty}'),
-                            IconButton(
-                              key: Key('qty-plus-$index'),
-                              tooltip: 'Tambah',
-                              onPressed: _controller.isBusy
-                                  ? null
-                                  : () =>
-                                        _controller.setQty(index, line.qty + 1),
-                              icon: const Icon(Icons.add_circle_outline),
-                            ),
-                            IconButton(
-                              key: Key('remove-line-$index'),
-                              tooltip: 'Hapus item',
-                              onPressed: _controller.isBusy
-                                  ? null
-                                  : () => _controller.removeAt(index),
-                              icon: const Icon(Icons.delete_outline),
-                            ),
                           ],
                         ),
                       ),
-                    );
-                  },
+                    const SizedBox(height: 8),
+                    if (lines.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 32),
+                        child: Text(
+                          'Keranjang masih kosong. Scan barcode atau ketik nama '
+                          'produk di atas.',
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.bodyLarge,
+                        ),
+                      )
+                    else
+                      for (var index = 0; index < lines.length; index++)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: _buildCartLine(context, index),
+                        ),
+                  ],
                 ),
+              ),
+            ),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: maxPanelHeight),
+              child: RepaintBoundary(child: _buildPaymentPanel(context)),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildCartLine(BuildContext context, int index) {
+    final theme = Theme.of(context);
+    final line = _controller.lines[index];
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(line.productName, style: theme.textTheme.titleSmall),
+                  const SizedBox(height: 2),
+                  Row(
+                    children: [
+                      Text(line.unitName, style: theme.textTheme.bodySmall),
+                      const SizedBox(width: 8),
+                      TextButton(
+                        key: Key('price-$index'),
+                        onPressed: _controller.isBusy
+                            ? null
+                            : () => _editPrice(index),
+                        style: TextButton.styleFrom(
+                          padding: EdgeInsets.zero,
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        child: Text(formatRupiah(line.unitPrice)),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            IconButton(
+              key: Key('qty-minus-$index'),
+              tooltip: 'Kurangi',
+              onPressed: _controller.isBusy
+                  ? null
+                  : () => _controller.setQty(index, line.qty - 1),
+              icon: const Icon(Icons.remove_circle_outline),
+            ),
+            Text('${line.qty}'),
+            IconButton(
+              key: Key('qty-plus-$index'),
+              tooltip: 'Tambah',
+              onPressed: _controller.isBusy
+                  ? null
+                  : () => _controller.setQty(index, line.qty + 1),
+              icon: const Icon(Icons.add_circle_outline),
+            ),
+            IconButton(
+              key: Key('remove-line-$index'),
+              tooltip: 'Hapus item',
+              onPressed: _controller.isBusy
+                  ? null
+                  : () => _controller.removeAt(index),
+              icon: const Icon(Icons.delete_outline),
+            ),
+          ],
         ),
-        _buildPaymentPanel(context),
-      ],
+      ),
     );
   }
 
@@ -587,189 +524,150 @@ class _PosScreenState extends State<PosScreen> {
     final change = paid == null ? null : paid - total;
     return Material(
       elevation: 8,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text('Total', style: theme.textTheme.titleMedium),
-                ),
-                Text(
-                  formatRupiah(total),
-                  key: const Key('pos-total'),
-                  style: theme.textTheme.titleLarge?.copyWith(
-                    fontWeight: FontWeight.bold,
+      child: SingleChildScrollView(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text('Total', style: theme.textTheme.titleMedium),
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              key: const Key('paid-amount'),
-              controller: _paid,
-              enabled: !_controller.isBusy,
-              keyboardType: TextInputType.number,
-              onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(
-                labelText: 'Uang dibayar',
-                prefixText: 'Rp ',
-                border: const OutlineInputBorder(),
-                isDense: true,
-                errorText: _payError,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              children: [
-                ActionChip(
-                  label: const Text('Uang pas'),
-                  onPressed: _controller.lines.isEmpty
-                      ? null
-                      : () {
-                          _paid.text = total.toString();
-                          setState(() => _payError = null);
-                        },
-                ),
-                for (final nominal in const [20000, 50000, 100000])
-                  ActionChip(
-                    label: Text(formatRupiah(nominal)),
-                    onPressed: _controller.lines.isEmpty
-                        ? null
-                        : () {
-                            _paid.text = nominal.toString();
-                            setState(() => _payError = null);
-                          },
-                  ),
-              ],
-            ),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    change == null
-                        ? 'Kembalian: -'
-                        : change < 0
-                        ? 'Kurang ${formatRupiah(-change)}'
-                        : 'Kembalian: ${formatRupiah(change)}',
-                    key: const Key('pos-change'),
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: change != null && change < 0
-                          ? theme.colorScheme.error
-                          : null,
+                  Text(
+                    formatRupiah(total),
+                    key: const Key('pos-total'),
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.bold,
                     ),
                   ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                key: const Key('paid-amount'),
+                controller: _paid,
+                focusNode: _paidFocus,
+                enabled: !_controller.isBusy,
+                keyboardType: TextInputType.number,
+                inputFormatters: const [RupiahInputFormatter()],
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(
+                  labelText: 'Uang dibayar',
+                  prefixText: 'Rp ',
+                  border: const OutlineInputBorder(),
+                  isDense: true,
+                  errorText: _payError,
                 ),
-                Checkbox(
-                  key: const Key('reject-insufficient'),
-                  value: _rejectInsufficientStock,
-                  onChanged: _controller.isBusy
-                      ? null
-                      : (value) => setState(
-                          () => _rejectInsufficientStock = value ?? false,
+              ),
+              Builder(
+                // `MediaQuery.viewInsetsOf` didaftarkan di subtree kecil ini
+                // saja, jadi keyboard yang muncul/turun tidak me-rebuild seluruh
+                // layar Kasir setiap frame.
+                builder: (context) {
+                  final keyboardOpen =
+                      MediaQuery.viewInsetsOf(context).bottom > 0;
+                  if (keyboardOpen) {
+                    if (change == null) {
+                      return const SizedBox.shrink();
+                    }
+                    return Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        change < 0
+                            ? 'Kurang ${formatRupiah(-change)}'
+                            : 'Kembalian: ${formatRupiah(change)}',
+                        key: const Key('pos-change'),
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: change < 0 ? theme.colorScheme.error : null,
                         ),
-                ),
-                const Flexible(child: Text('Tolak jika stok kurang')),
-              ],
-            ),
-            const SizedBox(height: 4),
-            FilledButton.icon(
-              key: const Key('pay-button'),
-              onPressed: _controller.isBusy || _controller.lines.isEmpty
-                  ? null
-                  : _pay,
-              icon: _controller.isBusy
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.payments),
-              label: Text(_controller.isBusy ? 'Menyimpan...' : 'Bayar'),
-            ),
-          ],
+                      ),
+                    );
+                  }
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        children: [
+                          ActionChip(
+                            label: const Text('Uang pas'),
+                            onPressed: _controller.lines.isEmpty
+                                ? null
+                                : () {
+                                    _paid.text = total.toString();
+                                    setState(() => _payError = null);
+                                  },
+                          ),
+                          for (final nominal in const [20000, 50000, 100000])
+                            ActionChip(
+                              label: Text(formatRupiah(nominal)),
+                              onPressed: _controller.lines.isEmpty
+                                  ? null
+                                  : () {
+                                      _paid.text = nominal.toString();
+                                      setState(() => _payError = null);
+                                    },
+                            ),
+                        ],
+                      ),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              change == null
+                                  ? 'Kembalian: -'
+                                  : change < 0
+                                  ? 'Kurang ${formatRupiah(-change)}'
+                                  : 'Kembalian: ${formatRupiah(change)}',
+                              key: const Key('pos-change'),
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: change != null && change < 0
+                                    ? theme.colorScheme.error
+                                    : null,
+                              ),
+                            ),
+                          ),
+                          Checkbox(
+                            key: const Key('reject-insufficient'),
+                            value: _rejectInsufficientStock,
+                            onChanged: _controller.isBusy
+                                ? null
+                                : (value) => setState(
+                                    () => _rejectInsufficientStock =
+                                        value ?? false,
+                                  ),
+                          ),
+                          const Flexible(child: Text('Tolak jika stok kurang')),
+                        ],
+                      ),
+                    ],
+                  );
+                },
+              ),
+              const SizedBox(height: 4),
+              FilledButton.icon(
+                key: const Key('pay-button'),
+                onPressed: _controller.isBusy || _controller.lines.isEmpty
+                    ? null
+                    : _pay,
+                icon: _controller.isBusy
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.payments),
+                label: Text(_controller.isBusy ? 'Menyimpan...' : 'Bayar'),
+              ),
+            ],
+          ),
         ),
       ),
     );
-  }
-
-  Widget _buildHistoryTab(BuildContext context) {
-    final theme = Theme.of(context);
-    if (_historyError != null) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Text(
-            _historyError!,
-            textAlign: TextAlign.center,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: theme.colorScheme.error,
-            ),
-          ),
-        ),
-      );
-    }
-    if (_history.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Text(
-            'Belum ada transaksi. Transaksi yang selesai akan muncul di sini.',
-            textAlign: TextAlign.center,
-            style: theme.textTheme.bodyLarge,
-          ),
-        ),
-      );
-    }
-    return RefreshIndicator(
-      onRefresh: () async => _loadHistory(),
-      child: ListView.separated(
-        padding: const EdgeInsets.all(16),
-        itemCount: _history.length,
-        separatorBuilder: (_, _) => const SizedBox(height: 8),
-        itemBuilder: (context, index) {
-          final row = _history[index];
-          return Card(
-            child: ListTile(
-              leading: CircleAvatar(
-                backgroundColor: row.isVoided
-                    ? theme.colorScheme.errorContainer
-                    : theme.colorScheme.primaryContainer,
-                child: Icon(row.isVoided ? Icons.undo : Icons.receipt_long),
-              ),
-              title: Text(row.invoiceNumber),
-              subtitle: Text(
-                '${_timeLabel(row.createdAt)} • ${row.itemCount} item • '
-                '${formatRupiah(row.totalAmount)}',
-              ),
-              trailing: row.isVoided
-                  ? const Chip(
-                      label: Text('Void'),
-                      visualDensity: VisualDensity.compact,
-                    )
-                  : TextButton(
-                      key: Key('void-${row.transactionId}'),
-                      onPressed: _voidBusy ? null : () => _voidTransaction(row),
-                      child: const Text('Void'),
-                    ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  String _timeLabel(String iso) {
-    final parsed = DateTime.tryParse(iso);
-    if (parsed == null) return iso;
-    final local = parsed.toLocal();
-    final hour = local.hour.toString().padLeft(2, '0');
-    final minute = local.minute.toString().padLeft(2, '0');
-    return '$hour:$minute';
   }
 }
 

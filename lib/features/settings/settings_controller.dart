@@ -16,7 +16,7 @@ class SettingsController extends ChangeNotifier {
     StoreSettingsService? service,
     DiagnosticLogService? diagnostics,
     Clock? clock,
-    this.appVersion = '1.0.0',
+    this.appVersion = kAppVersion,
   }) : clock = clock ?? Clock(),
        diagnostics =
            diagnostics ?? DiagnosticLogService(directory: paths.directory),
@@ -43,6 +43,7 @@ class SettingsController extends ChangeNotifier {
   String? _error;
   String? _notice;
   String? _exportPath;
+  int? _schemaVersion;
 
   StoreProfile? get profile => _profile;
   StaffPinStatus? get pinStatus => _pinStatus;
@@ -50,14 +51,18 @@ class SettingsController extends ChangeNotifier {
   String? get error => _error;
   String? get notice => _notice;
   String? get exportPath => _exportPath;
-  int get schemaVersion =>
-      _profile?.schemaVersion ?? session.database.userVersion;
+
+  /// Versi skema dibaca sekali saat [load], jadi `build()` tidak menyentuh
+  /// `database.userVersion` setiap frame.
+  int get schemaVersion => _schemaVersion ?? _profile?.schemaVersion ?? 0;
   String get dataDirectoryPath => paths.directory.path;
   String get backupDirectoryPath => paths.backupDirectoryPath;
 
   Future<void> load() async {
     try {
+      _schemaVersion = session.database.userVersion;
       _profile = await service.readProfile(session: session, paths: paths);
+      _schemaVersion = _profile?.schemaVersion ?? _schemaVersion;
       _pinStatus = await service.readAdminPinStatus(session: session);
       _error = null;
     } on SettingsException catch (error) {

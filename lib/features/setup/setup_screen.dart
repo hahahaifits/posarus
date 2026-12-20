@@ -1,9 +1,20 @@
-/// Layar onboarding awal (Lazy Onboarding) untuk membuat toko baru.
+/// Layar onboarding bertingkat untuk membuat toko baru.
+///
+/// Urutan tahap:
+/// 1. `Buat Toko Baru` — nama toko, kata sandi admin, ulangan, zona waktu.
+/// 2. `Menyiapkan Toko` — layar progres saat `createStore` berjalan.
+/// 3. `Atur PIN Admin` — PIN 4-6 digit (opsional, bisa dilewati).
+/// 4. `Catat Kunci Pemulihan` — kunci pemulihan + centang konfirmasi.
 library;
 
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/services/app_bootstrap.dart';
+import '../../domain/services/store_settings_service.dart';
+import '../common/keyboard_dismiss.dart';
+import '../common/loading_texts.dart';
+import '../common/password_field.dart';
+import '../common/pin_dot_field.dart';
 
 /// Pilihan zona waktu toko yang mudah dipahami.
 const Map<String, String> kTimezoneChoices = <String, String>{
@@ -13,12 +24,18 @@ const Map<String, String> kTimezoneChoices = <String, String>{
   '+00:00': 'UTC / GMT',
 };
 
-/// Layar setup dua langkah: formulir toko lalu kunci pemulihan.
+/// Tahap setup toko.
+enum _SetupStage { form, encrypting, pin, recovery }
+
+/// Layar setup empat tahap: formulir toko, enkripsi, PIN admin, kunci pemulihan.
 class SetupScreen extends StatefulWidget {
   const SetupScreen({
     super.key,
     required this.onSetup,
     required this.onDone,
+    this.onSetPin,
+    this.paths,
+    this.onBack,
     this.initialTimezone = kDefaultStoreTimezone,
   });
 
@@ -28,6 +45,15 @@ class SetupScreen extends StatefulWidget {
   /// Dipanggil setelah pengguna mencatat kunci pemulihan.
   final void Function(AppSession session) onDone;
 
+  /// Menyimpan PIN admin pertama kali; biasanya `StoreSettingsService`.
+  final Future<void> Function(AppSession session, String pin)? onSetPin;
+
+  /// Path data toko; dipakai bila [onSetPin] tidak diisi.
+  final AppDataPaths? paths;
+
+  /// Bila diisi, tombol kembali ke layar awal ditampilkan di AppBar.
+  final VoidCallback? onBack;
+
   final String initialTimezone;
 
   @override
@@ -35,12 +61,16 @@ class SetupScreen extends StatefulWidget {
 }
 
 class _SetupScreenState extends State<SetupScreen> {
+  static const Duration _pinSuccessDelay = Duration(milliseconds: 700);
+
   final _storeName = TextEditingController();
   final _password = TextEditingController();
   final _confirmPassword = TextEditingController();
   final _adminPin = TextEditingController();
   late String _timezone = widget.initialTimezone;
-  bool _busy = false;
+  _SetupStage _stage = _SetupStage.form;
+  PinDotFieldStatus _pinStatus = PinDotFieldStatus.idle;
+  bool _pinSaving = false;
   bool _acknowledged = false;
   String? _error;
   SetupResult? _result;
@@ -58,6 +88,13 @@ class _SetupScreenState extends State<SetupScreen> {
     super.dispose();
   }
 
+  String get _title => switch (_stage) {
+    _SetupStage.form => 'Buat Toko Baru',
+    _SetupStage.encrypting => 'Menyiapkan Toko',
+    _SetupStage.pin => 'Atur PIN Admin',
+    _SetupStage.recovery => 'Catat Kunci Pemulihan',
+  };
+
   String? _validateForm() {
     if (_storeName.text.trim().isEmpty) {
       return 'Isi nama toko atau warung dulu.';
@@ -68,15 +105,12 @@ class _SetupScreenState extends State<SetupScreen> {
     if (_password.text != _confirmPassword.text) {
       return 'Kata sandi dan ulangan kata sandi belum sama.';
     }
-    final pin = _adminPin.text.trim();
-    if (pin.isNotEmpty && !RegExp(r'^[0-9]{4,6}$').hasMatch(pin)) {
-      return 'PIN admin harus 4-6 angka, atau kosongkan dulu.';
-    }
     return null;
   }
 
   Future<void> _submit() async {
-    if (_busy) {
+    FocusScope.of(context).unfocus();
+    if (_stage != _SetupStage.form) {
       return;
     }
     final validation = _validateForm();
@@ -85,7 +119,7 @@ class _SetupScreenState extends State<SetupScreen> {
       return;
     }
     setState(() {
-      _busy = true;
+      _stage = _SetupStage.encrypting;
       _error = null;
     });
     try {
@@ -94,28 +128,98 @@ class _SetupScreenState extends State<SetupScreen> {
           storeName: _storeName.text.trim(),
           storeTimezone: _timezone,
           adminPassword: _password.text,
-          adminPin: _adminPin.text.trim().isEmpty
-              ? null
-              : _adminPin.text.trim(),
         ),
       );
       if (!mounted) {
         result.session.lock();
         return;
       }
+      final canSetPin = widget.onSetPin != null || widget.paths != null;
       setState(() {
         _result = result;
-        _busy = false;
+        _stage = canSetPin ? _SetupStage.pin : _SetupStage.recovery;
       });
     } catch (error) {
       if (!mounted) {
         return;
       }
       setState(() {
-        _busy = false;
+        _stage = _SetupStage.form;
         _error = _friendlyError(error);
       });
     }
+  }
+
+  Future<void> _savePin() async {
+    final result = _result;
+    if (result == null || !result.session.isOpen || _pinSaving) {
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    final pin = _adminPin.text.trim();
+    if (!RegExp(r'^[0-9]{4,6}$').hasMatch(pin)) {
+      setState(() {
+        _pinStatus = PinDotFieldStatus.error;
+        _error = 'PIN admin harus 4-6 angka.';
+      });
+      return;
+    }
+    setState(() {
+      _pinSaving = true;
+      _pinStatus = PinDotFieldStatus.idle;
+      _error = null;
+    });
+    try {
+      final setter = widget.onSetPin;
+      if (setter != null) {
+        await setter(result.session, pin);
+      } else {
+        await StoreSettingsService().setAdminPin(
+          session: result.session,
+          paths: widget.paths!,
+          pin: pin,
+        );
+      }
+      if (!mounted) {
+        return;
+      }
+      _adminPin.clear();
+      setState(() {
+        _pinSaving = false;
+        _pinStatus = PinDotFieldStatus.success;
+      });
+      await Future<void>.delayed(_pinSuccessDelay);
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _pinStatus = PinDotFieldStatus.idle;
+        _stage = _SetupStage.recovery;
+      });
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _pinSaving = false;
+        _pinStatus = PinDotFieldStatus.error;
+        _error = error is BootstrapException
+            ? error.message
+            : error is SettingsException
+            ? error.message
+            : 'PIN gagal disimpan. Coba lagi atau lewati dulu.';
+      });
+    }
+  }
+
+  void _skipPin() {
+    FocusScope.of(context).unfocus();
+    _adminPin.clear();
+    setState(() {
+      _pinStatus = PinDotFieldStatus.idle;
+      _error = null;
+      _stage = _SetupStage.recovery;
+    });
   }
 
   void _finish() {
@@ -135,18 +239,32 @@ class _SetupScreenState extends State<SetupScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final result = _result;
-    return Scaffold(
-      appBar: AppBar(title: const Text('Buat Toko Baru')),
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 520),
-              child: result == null
-                  ? _buildForm(context)
-                  : _buildRecovery(result),
+    return DismissKeyboard(
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(_title),
+          leading: widget.onBack == null || _stage != _SetupStage.form
+              ? null
+              : IconButton(
+                  key: const Key('setup-back'),
+                  tooltip: 'Kembali',
+                  onPressed: widget.onBack,
+                  icon: const Icon(Icons.arrow_back),
+                ),
+        ),
+        body: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(20),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 520),
+                child: switch (_stage) {
+                  _SetupStage.form => _buildForm(context),
+                  _SetupStage.encrypting => _buildEncrypting(context),
+                  _SetupStage.pin => _buildPin(context),
+                  _SetupStage.recovery => _buildRecovery(_result!),
+                },
+              ),
             ),
           ),
         ),
@@ -162,29 +280,43 @@ class _SetupScreenState extends State<SetupScreen> {
         Icon(Icons.storefront, size: 48, color: theme.colorScheme.primary),
         const SizedBox(height: 12),
         Text(
-          'Isi data warung dulu',
+          'Isi data Toko Anda',
           style: theme.textTheme.headlineSmall,
-          textAlign: TextAlign.center,
-        ),
-        const SizedBox(height: 8),
-        Text(
-          'Cukup nama toko, zona waktu, dan kata sandi admin. '
-          'Data disimpan di perangkat ini dan tidak dikirim ke internet.',
-          style: theme.textTheme.bodyMedium,
           textAlign: TextAlign.center,
         ),
         const SizedBox(height: 20),
         TextField(
+          key: const Key('setup-store-name'),
           controller: _storeName,
           textInputAction: TextInputAction.next,
           decoration: const InputDecoration(
-            labelText: 'Nama toko atau warung',
+            labelText: 'Nama toko',
             hintText: 'Contoh: Warung Bu Sari',
             border: OutlineInputBorder(),
           ),
         ),
         const SizedBox(height: 16),
+        PasswordField(
+          controller: _password,
+          fieldKey: const Key('setup-password'),
+          visibilityKey: const Key('setup-password-visibility'),
+          labelText: 'Kata sandi admin',
+          helperText: 'Minimal 8 karakter. Catat di tempat aman.',
+          textInputAction: TextInputAction.next,
+          enabled: _stage == _SetupStage.form,
+        ),
+        const SizedBox(height: 16),
+        PasswordField(
+          controller: _confirmPassword,
+          fieldKey: const Key('setup-confirm-password'),
+          visibilityKey: const Key('setup-confirm-visibility'),
+          labelText: 'Ulangi kata sandi admin',
+          textInputAction: TextInputAction.next,
+          enabled: _stage == _SetupStage.form,
+        ),
+        const SizedBox(height: 16),
         DropdownButtonFormField<String>(
+          key: const Key('setup-timezone'),
           initialValue: _timezone,
           isExpanded: true,
           decoration: const InputDecoration(
@@ -195,44 +327,11 @@ class _SetupScreenState extends State<SetupScreen> {
             for (final entry in kTimezoneChoices.entries)
               DropdownMenuItem(value: entry.key, child: Text(entry.value)),
           ],
-          onChanged: _busy
-              ? null
-              : (value) {
-                  if (value != null) {
-                    setState(() => _timezone = value);
-                  }
-                },
-        ),
-        const SizedBox(height: 16),
-        TextField(
-          controller: _password,
-          obscureText: true,
-          textInputAction: TextInputAction.next,
-          decoration: const InputDecoration(
-            labelText: 'Kata sandi admin',
-            helperText: 'Minimal 8 karakter. Catat di tempat aman.',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        const SizedBox(height: 16),
-        TextField(
-          controller: _confirmPassword,
-          obscureText: true,
-          textInputAction: TextInputAction.next,
-          decoration: const InputDecoration(
-            labelText: 'Ulangi kata sandi admin',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        const SizedBox(height: 16),
-        TextField(
-          controller: _adminPin,
-          keyboardType: TextInputType.number,
-          decoration: const InputDecoration(
-            labelText: 'PIN admin (boleh kosong dulu)',
-            helperText: '4-6 angka untuk menyetujui void. Bisa diatur nanti.',
-            border: OutlineInputBorder(),
-          ),
+          onChanged: (value) {
+            if (value != null) {
+              setState(() => _timezone = value);
+            }
+          },
         ),
         if (_error != null) ...[
           const SizedBox(height: 12),
@@ -244,20 +343,94 @@ class _SetupScreenState extends State<SetupScreen> {
           ),
         ],
         const SizedBox(height: 20),
-        if (_busy) ...[
+        FilledButton(onPressed: _submit, child: const Text('Buat Toko')),
+      ],
+    );
+  }
+
+  Widget _buildEncrypting(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 24),
+        Icon(Icons.lock_clock, size: 56, color: theme.colorScheme.primary),
+        const SizedBox(height: 16),
+        Text(
+          'Menyiapkan Toko (Enkripsi)',
+          style: theme.textTheme.headlineSmall,
+          textAlign: TextAlign.center,
+        ),
+        const SizedBox(height: 20),
+        const LinearProgressIndicator(),
+        const SizedBox(height: 12),
+        Text(
+          kCreateStoreText,
+          textAlign: TextAlign.center,
+          style: theme.textTheme.bodySmall,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildPin(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Icon(Icons.pin, size: 48, color: theme.colorScheme.primary),
+        const SizedBox(height: 12),
+        Text(
+          'Atur PIN Admin (Opsional)',
+          style: theme.textTheme.headlineSmall,
+          textAlign: TextAlign.center,
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'PIN 4-6 angka dipakai untuk menyetujui void transaksi. Bisa diatur '
+          'nanti lewat Pengaturan.',
+          style: theme.textTheme.bodyMedium,
+          textAlign: TextAlign.center,
+        ),
+        const SizedBox(height: 20),
+        PinDotField(
+          key: const Key('setup-pin'),
+          controller: _adminPin,
+          fieldKey: const Key('setup-pin-field'),
+          status: _pinStatus,
+          enabled: !_pinSaving,
+        ),
+        if (_error != null) ...[
+          const SizedBox(height: 8),
+          Text(
+            _error!,
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.error,
+            ),
+          ),
+        ],
+        if (_pinSaving) ...[
+          const SizedBox(height: 12),
           const LinearProgressIndicator(),
           const SizedBox(height: 8),
           Text(
-            'Sedang menyiapkan kunci toko... Di Windows bisa 7-15 detik. '
-            'Jangan tutup aplikasi.',
+            kSavePinText,
             textAlign: TextAlign.center,
             style: theme.textTheme.bodySmall,
           ),
-          const SizedBox(height: 12),
         ],
+        const SizedBox(height: 20),
         FilledButton(
-          onPressed: _busy ? null : _submit,
-          child: const Text('Buat Toko'),
+          key: const Key('setup-save-pin'),
+          onPressed: _pinSaving ? null : _savePin,
+          child: const Text('Simpan PIN'),
+        ),
+        const SizedBox(height: 8),
+        TextButton(
+          key: const Key('setup-skip-pin'),
+          onPressed: _pinSaving ? null : _skipPin,
+          child: const Text('Lewati dulu'),
         ),
       ],
     );

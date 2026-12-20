@@ -109,6 +109,9 @@ void main() {
       backupDirectory: Directory(
         '${directory.path}${Platform.pathSeparator}backups',
       ),
+      exportDirectory: Directory(
+        '${directory.path}${Platform.pathSeparator}unduhan',
+      ),
       schemaVersion: 2,
       deviceId: deviceId,
     );
@@ -132,6 +135,67 @@ void main() {
       ),
       throwsA(isA<ArgumentError>()),
     );
+  });
+
+  test('folder ekspor bawaan mengikuti platform', () {
+    final fallback = Directory(
+      '${directory.path}${Platform.pathSeparator}fallback',
+    );
+
+    final android = DiagnosticLogService(
+      directory: directory,
+      platform: 'android',
+    );
+    expect(
+      android.defaultExportDirectory(fallback: fallback).path,
+      '/storage/emulated/0/Download/posarus',
+    );
+
+    final windows = DiagnosticLogService(
+      directory: directory,
+      platform: 'windows',
+    );
+    final profile = Platform.environment['USERPROFILE']?.trim();
+    final windowsPath = windows.defaultExportDirectory(fallback: fallback).path;
+    if (profile == null || profile.isEmpty) {
+      expect(windowsPath, fallback.path);
+    } else {
+      expect(windowsPath, contains('Documents'));
+      expect(
+        windowsPath,
+        endsWith('posarus${Platform.pathSeparator}diagnostics'),
+      );
+    }
+
+    final other = DiagnosticLogService(directory: directory, platform: 'linux');
+    expect(
+      other.defaultExportDirectory(fallback: fallback).path,
+      fallback.path,
+    );
+  });
+
+  test('ekspor jatuh ke folder aplikasi bila folder pilihan gagal', () async {
+    final blocked = File('${directory.path}${Platform.pathSeparator}blocked');
+    await blocked.writeAsString('bukan folder');
+
+    final result = await service.export(
+      backupDirectory: Directory(
+        '${directory.path}${Platform.pathSeparator}backups',
+      ),
+      exportDirectory: Directory(blocked.path),
+      schemaVersion: 2,
+      deviceId: deviceId,
+    );
+
+    final fallbackDirectory = Directory(
+      '${directory.path}${Platform.pathSeparator}backups'
+      '${Platform.pathSeparator}diagnostics',
+    );
+    expect(result.path, startsWith(fallbackDirectory.path));
+    expect(await File(result.path).exists(), isTrue);
+    final content = await File(result.path).readAsString();
+    expect(content, contains('posarus.diagnostic.export'));
+    expect(content, isNot(contains('Warung Tes')));
   });
 
   test('urutan read mengikuti berkas rotasi lalu aktif', () async {

@@ -8,6 +8,8 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/services/staff_pin_service.dart';
+import '../common/loading_texts.dart';
+import '../common/pin_dot_field.dart';
 
 /// Menampilkan dialog PIN staf. Mengembalikan `true` bila PIN terverifikasi.
 Future<bool> showStaffPinDialog(
@@ -35,8 +37,12 @@ class _StaffPinDialog extends StatefulWidget {
 }
 
 class _StaffPinDialogState extends State<_StaffPinDialog> {
+  /// Jeda centang hijau sebelum dialog ditutup.
+  static const Duration _successDelay = Duration(milliseconds: 500);
+
   final _pin = TextEditingController();
   bool _busy = false;
+  PinDotFieldStatus _pinStatus = PinDotFieldStatus.idle;
   String? _error;
 
   @override
@@ -46,12 +52,15 @@ class _StaffPinDialogState extends State<_StaffPinDialog> {
   }
 
   Future<void> _submit() async {
-    if (_busy) {
+    if (_busy || _pinStatus == PinDotFieldStatus.success) {
       return;
     }
     final pin = _pin.text.trim();
     if (!RegExp(r'^[0-9]{4,6}$').hasMatch(pin)) {
-      setState(() => _error = 'PIN harus 4-6 angka.');
+      setState(() {
+        _pinStatus = PinDotFieldStatus.error;
+        _error = 'PIN harus 4-6 angka.';
+      });
       return;
     }
     setState(() {
@@ -64,11 +73,20 @@ class _StaffPinDialogState extends State<_StaffPinDialog> {
         return;
       }
       if (check.isVerified) {
+        setState(() {
+          _busy = false;
+          _pinStatus = PinDotFieldStatus.success;
+        });
+        await Future<void>.delayed(_successDelay);
+        if (!mounted) {
+          return;
+        }
         Navigator.of(context).pop(true);
         return;
       }
       setState(() {
         _busy = false;
+        _pinStatus = PinDotFieldStatus.error;
         _error = _messageFor(check);
       });
     } catch (error) {
@@ -77,6 +95,7 @@ class _StaffPinDialogState extends State<_StaffPinDialog> {
       }
       setState(() {
         _busy = false;
+        _pinStatus = PinDotFieldStatus.error;
         _error = error is StaffPinDataException
             ? error.message
             : 'PIN tidak dapat diperiksa. Coba lagi.';
@@ -118,18 +137,11 @@ class _StaffPinDialogState extends State<_StaffPinDialog> {
                 style: theme.textTheme.bodySmall,
               ),
               const SizedBox(height: 12),
-              TextField(
+              PinDotField(
                 controller: _pin,
-                keyboardType: TextInputType.number,
-                maxLength: 6,
-                obscureText: true,
+                status: _pinStatus,
+                enabled: !_busy,
                 autofocus: true,
-                decoration: const InputDecoration(
-                  labelText: 'PIN',
-                  border: OutlineInputBorder(),
-                  counterText: '',
-                ),
-                onSubmitted: (_) => _submit(),
               ),
               if (_error != null) ...[
                 const SizedBox(height: 8),
@@ -145,7 +157,7 @@ class _StaffPinDialogState extends State<_StaffPinDialog> {
                 const LinearProgressIndicator(),
                 const SizedBox(height: 6),
                 Text(
-                  'Sedang memeriksa PIN... di Windows bisa sekitar 7 detik.',
+                  kVerifyPinText,
                   textAlign: TextAlign.center,
                   style: theme.textTheme.bodySmall,
                 ),

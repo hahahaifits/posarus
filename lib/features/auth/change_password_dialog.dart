@@ -4,6 +4,8 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/services/app_bootstrap.dart';
+import '../common/loading_texts.dart';
+import '../common/password_field.dart';
 
 /// Menampilkan dialog ganti kata sandi. Mengembalikan `true` bila berhasil.
 Future<bool> showChangePasswordDialog(
@@ -100,31 +102,19 @@ class _ChangePasswordDialogState extends State<_ChangePasswordDialog> {
                 style: theme.textTheme.bodySmall,
               ),
               const SizedBox(height: 12),
-              TextField(
+              PasswordField(
                 controller: _oldPassword,
-                obscureText: true,
-                decoration: const InputDecoration(
-                  labelText: 'Kata sandi lama',
-                  border: OutlineInputBorder(),
-                ),
+                labelText: 'Kata sandi lama',
               ),
               const SizedBox(height: 12),
-              TextField(
+              PasswordField(
                 controller: _newPassword,
-                obscureText: true,
-                decoration: const InputDecoration(
-                  labelText: 'Kata sandi baru',
-                  border: OutlineInputBorder(),
-                ),
+                labelText: 'Kata sandi baru',
               ),
               const SizedBox(height: 12),
-              TextField(
+              PasswordField(
                 controller: _confirmPassword,
-                obscureText: true,
-                decoration: const InputDecoration(
-                  labelText: 'Ulangi kata sandi baru',
-                  border: OutlineInputBorder(),
-                ),
+                labelText: 'Ulangi kata sandi baru',
               ),
               if (_error != null) ...[
                 const SizedBox(height: 12),
@@ -140,7 +130,7 @@ class _ChangePasswordDialogState extends State<_ChangePasswordDialog> {
                 const LinearProgressIndicator(),
                 const SizedBox(height: 6),
                 Text(
-                  'Sedang mengganti kata sandi... bisa 15 detik. Jangan tutup.',
+                  kChangePasswordText,
                   textAlign: TextAlign.center,
                   style: theme.textTheme.bodySmall,
                 ),

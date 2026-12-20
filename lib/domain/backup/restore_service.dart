@@ -133,9 +133,9 @@ class RestoreService {
       packageDek = opened.dek;
       manifest = opened.manifest;
       if (manifest.userVersion > currentSchemaVersion) {
-        throw RestoreException(
-          'Restore dibatalkan: versi skema backup (${manifest.userVersion}) '
-          'lebih baru dari versi aplikasi ($currentSchemaVersion).',
+        throw RestoreVersionNewerException(
+          packageUserVersion: manifest.userVersion,
+          appUserVersion: currentSchemaVersion,
         );
       }
       final snapshotBytes = opened.snapshotBytes;

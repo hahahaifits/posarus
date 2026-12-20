@@ -7,6 +7,7 @@ import '../../domain/queries/stock_queries.dart';
 import '../../domain/services/app_bootstrap.dart';
 import '../../domain/services/domain_errors.dart';
 import '../../domain/services/stock_service.dart';
+import '../common/keyboard_dismiss.dart';
 import '../products/money_format.dart';
 import 'stock_adjustment_form.dart';
 import 'stock_controllers.dart';
@@ -123,48 +124,55 @@ class _StockScreenState extends State<StockScreen> {
   Widget build(BuildContext context) {
     return DefaultTabController(
       length: 5,
-      child: Scaffold(
-        appBar: AppBar(
-          title: const Text('Stok & Gudang'),
-          actions: [
-            IconButton(
-              tooltip: 'Muat ulang',
-              onPressed: _onSaved,
-              icon: const Icon(Icons.refresh),
+      child: UnfocusOnTabChange(
+        child: DismissKeyboard(
+          child: Scaffold(
+            appBar: AppBar(
+              title: const Text('Stok & Gudang'),
+              actions: [
+                IconButton(
+                  tooltip: 'Muat ulang',
+                  onPressed: _onSaved,
+                  icon: const Icon(Icons.refresh),
+                ),
+              ],
+              bottom: const TabBar(
+                isScrollable: true,
+                tabs: [
+                  Tab(icon: Icon(Icons.inventory_2), text: 'Stok'),
+                  Tab(icon: Icon(Icons.history), text: 'Riwayat'),
+                  Tab(icon: Icon(Icons.add_box), text: 'Restok'),
+                  Tab(icon: Icon(Icons.tune), text: 'Koreksi'),
+                  Tab(icon: Icon(Icons.swap_horiz), text: 'Transfer'),
+                ],
+              ),
             ),
-          ],
-          bottom: const TabBar(
-            isScrollable: true,
-            tabs: [
-              Tab(icon: Icon(Icons.inventory_2), text: 'Stok'),
-              Tab(icon: Icon(Icons.history), text: 'Riwayat'),
-              Tab(icon: Icon(Icons.add_box), text: 'Restok'),
-              Tab(icon: Icon(Icons.tune), text: 'Koreksi'),
-              Tab(icon: Icon(Icons.swap_horiz), text: 'Transfer'),
-            ],
-          ),
-        ),
-        body: SafeArea(
-          child: TabBarView(
-            children: [
-              _buildSummaryTab(context),
-              StockMovementsTab(service: _service, reloadToken: _reloadToken),
-              StockPurchaseForm(
-                service: _service,
-                controller: _purchase,
-                onSaved: _onSaved,
+            body: SafeArea(
+              child: TabBarView(
+                children: [
+                  _buildSummaryTab(context),
+                  StockMovementsTab(
+                    service: _service,
+                    reloadToken: _reloadToken,
+                  ),
+                  StockPurchaseForm(
+                    service: _service,
+                    controller: _purchase,
+                    onSaved: _onSaved,
+                  ),
+                  StockAdjustmentForm(
+                    service: _service,
+                    controller: _adjustment,
+                    onSaved: _onSaved,
+                  ),
+                  StockTransferForm(
+                    service: _service,
+                    controller: _transfer,
+                    onSaved: _onSaved,
+                  ),
+                ],
               ),
-              StockAdjustmentForm(
-                service: _service,
-                controller: _adjustment,
-                onSaved: _onSaved,
-              ),
-              StockTransferForm(
-                service: _service,
-                controller: _transfer,
-                onSaved: _onSaved,
-              ),
-            ],
+            ),
           ),
         ),
       ),

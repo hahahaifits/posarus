@@ -9,6 +9,8 @@ import '../../core/utils/clock.dart';
 import '../../domain/backup/backup_manifest.dart';
 import '../../domain/services/app_bootstrap.dart';
 import '../../domain/services/store_backup_service.dart';
+import '../common/loading_texts.dart';
+import '../common/password_field.dart';
 import 'backup_controller.dart';
 
 class BackupScreen extends StatefulWidget {
@@ -141,9 +143,7 @@ class _BackupScreenState extends State<BackupScreen> {
     setState(() {
       _busy = true;
       _error = null;
-      _busyMessage =
-          'Memeriksa cadangan dan membuka kuncinya... Di HP bisa sekitar '
-          '15-20 detik. Jangan tutup aplikasi.';
+      _busyMessage = kPrepareRestoreText;
     });
     RestorePreparation? preparation;
     try {
@@ -202,9 +202,7 @@ class _BackupScreenState extends State<BackupScreen> {
       setState(() {
         _busy = true;
         _error = null;
-        _busyMessage =
-            'Membuat cadangan pengaman lalu memulihkan data... Di HP bisa '
-            'sekitar 15-20 detik. Jangan tutup aplikasi.';
+        _busyMessage = kApplyRestoreText;
       });
       try {
         final outcome = await _controller.executeRestore(
@@ -346,7 +344,7 @@ class _BackupScreenState extends State<BackupScreen> {
               const LinearProgressIndicator(),
               const SizedBox(height: 8),
               Text(
-                _busyMessage ?? 'Sedang bekerja... jangan tutup aplikasi.',
+                _busyMessage ?? kWorkingText,
                 textAlign: TextAlign.center,
                 style: theme.textTheme.bodySmall,
               ),
@@ -572,25 +570,17 @@ class _RestoreSecretDialogState extends State<_RestoreSecretDialog> {
                 ],
               ),
               const SizedBox(height: 8),
-              TextField(
+              PasswordField(
                 controller: _secret,
-                obscureText: !_useRecovery,
-                autocorrect: false,
-                enableSuggestions: false,
-                decoration: InputDecoration(
-                  labelText: _useRecovery
-                      ? 'Kunci pemulihan (25 karakter)'
-                      : 'Kata sandi admin',
-                  border: const OutlineInputBorder(),
-                ),
+                key: ValueKey('restore-secret-$_useRecovery'),
+                obscureByDefault: !_useRecovery,
+                labelText: _useRecovery
+                    ? 'Kunci pemulihan (25 karakter)'
+                    : 'Kata sandi admin',
                 onSubmitted: (_) => _submit(),
               ),
               const SizedBox(height: 8),
-              Text(
-                'Pemeriksaan kunci bisa sekitar 15-20 detik di HP. '
-                'Jangan tutup aplikasi.',
-                style: theme.textTheme.bodySmall,
-              ),
+              Text(kPrepareRestoreText, style: theme.textTheme.bodySmall),
               if (_error != null) ...[
                 const SizedBox(height: 8),
                 Text(

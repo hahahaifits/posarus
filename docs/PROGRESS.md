@@ -495,28 +495,87 @@ APK + exe terbangun. **Terpenuhi.**
   tersanitasi; pesan mentah exception tidak lagi diteruskan ke UI maupun log.
   Dua tes baru di `test/features/store_backup_service_test.dart` mengunci
   perilaku ini (termasuk log `backup_fail`/`io_failed` tanpa path/password).
-- Temuan sisa (belum diubah, di luar lingkup polish; kandidat v0.8.x): di
+- Temuan sisa (saat itu di luar lingkup polish; kandidat v0.8.x): di
   `executeRestore`, `BackupException`/`BackupWriteException` yang dilempar
   `restoreService.restore` (mis. `writeBytesAtomically`/`replaceFile` gagal)
   bukan turunan `RestoreException`, sehingga jatuh ke `on Object` ->
   `unknown`, bukan `ioFailed`. Pesan yang tampil tetap generik/tersanitasi.
   `_errorCodeForRestore` juga memilih `versionNewer` lewat pencocokan substring
   pesan Indonesia ('lebih baru'/'lebih besar') — rapuh bila teks pesan diubah.
+  **✅ Ditutup 20 Des 2026** oleh polish pasca-Bagian 8 (lihat bagian
+  `### Polish pasca-Bagian 8`).
 
 ### Polish pasca-Bagian 8 (`0.8-alpha`)
-- `executeRestore`: petakan `BackupException`/`BackupWriteException` yang
-  dilempar `restoreService.restore` (mis. `writeBytesAtomically`/`replaceFile`
-  gagal) ke `ioFailed`, bukan jatuh ke `on Object` -> `unknown`, agar jalur I/O
-  restore setara dengan `createBackup`.
-- `_errorCodeForRestore`: ganti pencocokan substring pesan Indonesia
-  ('lebih baru'/'lebih besar') untuk `versionNewer` dengan penanda terstruktur
-  (tipe/kode exception) supaya tidak rapuh saat teks pesan diubah.
-- Catat `kdf_pwd_timing` juga di alur login `unlockWithPassword`
-  (`app_bootstrap.dart`), bukan hanya di ganti kata sandi
-  (`store_settings_service.dart`), agar durasi PBKDF2 pada login selalu terekam
-  di Diagnostik.
-- Ukur ulang cold start pada `apk --release` (signed) sebelum pilot 1–3 toko;
+- ✅ `executeRestore`: `BackupException`/`BackupWriteException` yang dilempar
+  `restoreService.restore` (mis. `writeBytesAtomically`/`replaceFile` gagal)
+  kini dipetakan ke `ioFailed` (bukan `on Object` -> `unknown`) dengan pesan
+  tetap tersanitasi; log mencatat `restore_fail`/`io_failed` tanpa path,
+  password, atau pesan mentah. (20 Des 2026)
+- ✅ `_errorCodeForRestore`: pencocokan substring pesan Indonesia
+  ('lebih baru'/'lebih besar') diganti penanda terstruktur
+  `RestoreVersionNewerException` dari `restore_service.dart`; teks pesan kini
+  bebas berubah tanpa mengubah kode log `version_newer`. (20 Des 2026)
+- ✅ `kdf_pwd_timing` dicatat juga di alur login `unlockWithPassword`
+  (`app_bootstrap.dart`), baik berhasil maupun gagal (`auth_failed`/
+  `io_failed`/`unknown`), dengan `duration_ms` integer dan hanya field
+  allowlist. (20 Des 2026)
+- ⬜ Ukur ulang cold start pada `apk --release` (signed) sebelum pilot 1–3 toko;
   angka ~8 dtk saat ini berasal dari `app-debug.apk` dan bias build debug.
+
+### Revisi UI/UX & performa Tahap 2 (✅ 20 Des 2026)
+Lingkup: umpan balik PIN/kata sandi yang konsisten, onboarding bertahap,
+pemisahan Riwayat dari Kasir, dan pengurangan repaint/rebuild. Tidak ada
+perubahan skema, `pubspec.yaml`, `lib/core/`, maupun `lib/domain/backup/`.
+- **Widget bersama baru:** `lib/features/common/loading_texts.dart` (teks durasi
+  jujur, tanpa angka keras seperti "7 detik"/"di Windows bisa ..."),
+  `password_field.dart` (`TextField` + ikon mata `visibility`/
+  `visibility_off`), dan `pin_dot_field.dart` (titik PIN tanpa kotak dan tanpa
+  ikon mata; `TextField` transparan di belakang titik, status `error` = titik
+  merah + getar lalu kosong, status `success` = centang hijau).
+- **Setup empat tahap** (`setup_screen.dart`): (1) `Buat Toko Baru` — nama,
+  kata sandi, ulangan, zona waktu (isian PIN dihapus dari form), (2)
+  `Menyiapkan Toko (Enkripsi)` — layar progres saja, (3)
+  `Atur PIN Admin (Opsional)` — `PinDotField` + tombol lewati, menyimpan lewat
+  `StoreSettingsService.setAdminPin` lalu centang ~700 ms, (4)
+  `Catat Kunci Pemulihan` — kunci + centang + masuk aplikasi. `main.dart`
+  meneruskan `onSetPin`/`paths`; `SetupRequest.adminPin` tetap opsional di
+  domain tetapi tidak lagi dikirim oleh UI setup.
+- **PIN konsisten:** `staff_pin_dialog.dart` memakai titik PIN, centang ~500 ms
+  sebelum `Navigator.pop(true)`, PIN salah = getar + titik dikosongkan;
+  `settings_screen.dart` mengganti isian PIN dengan `PinDotField` + centang
+  setelah tersimpan. Kata sandi di layar masuk, ganti kata sandi, pengaturan,
+  dan pemulihan cadangan kini memakai `PasswordField`.
+- **Kasir:** tab `Kasir | Riwayat` dihapus; AppBar punya ikon
+  `Icons.history_rounded` bertooltip "Riwayat" yang membuka
+  `pos_history_screen.dart` (daftar `ListView.separated` dalam
+  `RepaintBoundary`, geser satu arah = rincian, arah lain = void untuk status
+  `completed` lewat alasan + PIN, ketuk kartu = rincian). Fokus keyboard
+  dilepas sebelum pindah halaman, `autofocus` scan dihapus, daftar keranjang
+  dan panel pembayaran dibungkus `RepaintBoundary`, dan
+  `MediaQuery.viewInsetsOf` disempitkan ke subtree kecil.
+- **Performa Pengaturan:** `SettingsController` menyimpan `_schemaVersion` saat
+  `load()` sehingga `build()` tidak menyentuh `database.userVersion`; kartu
+  memakai `Card(elevation: 0)` + garis tepi tipis dalam `RepaintBoundary`,
+  listener global diganti `ListenableBuilder`, `SelectableText` berat
+  dikurangi (hanya path ekspor tetap selectable), dan `const` ditambah.
+- **Lain-lain:** `UnfocusOnTabChange` hanya menutup keyboard saat indeks tab
+  benar-benar berubah; `diagnostic_log_service.dart` memakai `kAppVersion`
+  (bukan literal `'0.8.2'`). Tes disesuaikan minimal: `pos_screen_test.dart`
+  memakai key ikon riwayat, `setup_screen_test.dart` tidak lagi mengisi PIN di
+  form, `settings_screen_test.dart` membaca `Text` (bukan `SelectableText`)
+  untuk versi/ID perangkat. Verifikasi terarah: `flutter analyze` bersih dan
+  seluruh tes fitur yang disentuh lulus; build/test penuh dikerjakan di Tahap 3
+  dan **✅** (lihat catatan Tahap 3 di `## Catatan`).
+
+### PR `schema_v3`: kategori produk bertingkat (belum dikerjakan)
+- Form produk masih memakai kategori datar (satu `TextField`), karena skema v2
+  hanya punya `products.category TEXT`. Kebutuhan dropdown induk ->
+  sub-kategori (mis. `Minuman` -> `Kopi`) dicatat sebagai PR `schema_v3`:
+  tambah `product_categories` (`id`, `parent_id` self-FK, `name`, `sort_order`,
+  `is_active`) atau kolom `products.category_id`, migrasi bernomor, backfill
+  dari teks `products.category`, sesuaikan query/laporan, lalu ganti isian
+  kategori menjadi pemilih dua tingkat. Tidak ada perubahan skema pada
+  gelombang revisi UI/UX di bawah.
 
 ### Pasca-v1.0
 - **Bagian 8.5:** Cetak struk thermal fisik (ESC/POS Bluetooth Android / USB
@@ -988,3 +1047,200 @@ int divRoundHalfUp(int a, int b) {
     sebagai bagian terakhir alur 0–8).
   - Hanya `docs/PROGRESS.md` yang diubah; tidak ada file kode yang disentuh dan
     tidak ada `git add`/`git commit`/`git push`.
+- 20 Desember 2026: **langkah pasca-Bagian 8** (polish kode + dokumentasi
+  fondasi) dikerjakan; tidak ada perubahan skema DB, `pubspec.yaml`, atau
+  `lib/features/`.
+  - `lib/domain/services/store_backup_service.dart`: `executeRestore` menangkap
+    `BackupWriteException` dan `BackupException` dari `restoreService.restore`
+    dan memetakannya ke `ioFailed` (log `restore_fail`/`io_failed`, pesan UI
+    tetap tersanitasi). `_errorCodeForRestore` kini memakai tipe
+    `RestoreVersionNewerException`, bukan substring pesan.
+  - `lib/domain/backup/backup_errors.dart` + `restore_service.dart`: penanda
+    terstruktur `RestoreVersionNewerException` (membawa
+    `packageUserVersion`/`appUserVersion`) dilempar saat `manifest.userVersion`
+    lebih besar dari `currentSchemaVersion`.
+  - `lib/domain/services/app_bootstrap.dart`: `AppBootstrap` menerima
+    `DiagnosticLogService` opsional dan `unlockWithPassword` mencatat
+    `kdf_pwd_timing` (durasi integer, `auth_failed`/`io_failed`/`unknown` saat
+    gagal) ke log allowlist; kegagalan log tidak menggagalkan login.
+  - Tes: `test/features/store_backup_service_test.dart` +4 (BackupWriteException
+    -> ioFailed, BackupException -> ioFailed, versi baru lewat tipe, dan
+    RestoreException umum bertulisan "lebih baru" tetap `formatInvalid`) ->
+    14/14; `test/features/app_bootstrap_test.dart` +1 (login sukses/gagal
+    mencatat `kdf_pwd_timing` tanpa rahasia) -> 7/7.
+  - Dokumentasi fondasi baru: `docs/adr/0001-local-first-sqlcipher.md`,
+    `docs/adr/0002-integer-ledger-and-costing.md`,
+    `docs/adr/0003-auth-dek-and-backup-format.md`,
+    `docs/adr/0004-idempotency-and-purchase-ledger.md`, dan
+    `docs/threat_model.md` (aset, aktor, mitigasi aktif, serta risiko yang
+    ditunda seperti `os_keystore` dan kalibrasi KDF PIN).
+  - Verifikasi: `dart format --output=none --set-exit-if-changed` pada 6 file
+    `.dart` yang diubah = **0 changed**; `flutter analyze` = **No issues
+    found!**; `flutter test test/features --timeout 120s` = **104/104 lulus**;
+    `flutter test test/backup test/integration --timeout 120s` = **21/21
+    lulus** (log `hmac check failed` berasal dari tes negatif kunci salah yang
+    memang diharapkan).
+  - Sisa terbuka: ukur ulang cold start pada `apk --release` signed sebelum
+    pilot 1-3 toko (lihat `### Polish pasca-Bagian 8`). Tidak ada
+    `git add`/`git commit`/`git push` pada sesi ini.
+- 20 Desember 2026: **gelombang revisi UI/UX pasca-uji fisik** (8 item dari
+  `video_testUIUX.mp4`) dikerjakan tanpa perubahan skema, `pubspec.yaml`,
+  `lib/core/db/`, `lib/core/crypto/`, maupun `lib/domain/backup/`.
+  - A. Splash native Android: `drawable/launch_background.xml` +
+    `drawable-v21/launch_background.xml` memakai `@color/launch_background`
+    hijau tua (`#FF00695C`, sama dengan seed `main.dart`) + ikon etalase vektor
+    `drawable/launch_icon.xml`. `NormalTheme` di `values`/`values-night` juga
+    memakai warna itu, jadi tidak ada kilatan putih/logo Flutter.
+  - B. Layar awal baru `lib/features/landing/landing_screen.dart`: logo,
+    `posarus`, satu kalimat penjelas, tombol **Buat Toko Baru** dan
+    **Masuk / Pulihkan dari Cadangan**. Gate `main.dart` menampilkan landing
+    saat `auth_meta.json` belum ada; bila sudah ada langsung `AuthScreen`
+    dengan tautan `Pulihkan dari cadangan`. Restore tanpa sesi memakai
+    `StoreBackupService.executeRestoreWithoutSession` (metode baru) +
+    `lib/features/backup/restore_from_backup_screen.dart`; bila DB lama ada,
+    kata sandi admin lama wajib agar cadangan pengaman dibuat dulu.
+  - C. Setup: judul `Isi data Toko Anda`, tanpa paragraf panjang; urutan nama
+    toko -> kata sandi -> ulangi -> PIN opsional -> zona waktu; ikon mata
+    terpisah untuk kedua kolom sandi; tombol kembali ke landing.
+  - D. `HomeShell`: kartu statis diganti `SnackBar` sekali pakai
+    `Aplikasi siap digunakan` (3 detik) yang hanya muncul setelah `onDone`
+    pembuatan toko (`_onSetupDone`); masuk biasa, buka kunci, dan restore tidak
+    memunculkannya.
+  - E. Produk: satuan dasar jadi chip cepat (`pcs`, `unit`, `bks`, `botol`,
+    `sachet`, `gram`, `kg`, `ml`, `liter`, `+ Lainnya`); kartu satuan dasar
+    tidak lagi menampilkan `1 dus = ? pcs`. Satuan tambahan terisi otomatis
+    (`gram` -> `kg` isi 1000, `ml` -> `liter` isi 1000, satuan hitung -> `dus`
+    dengan alternatif `pack`/`lusin`/`kodi`/`karung`/ketik manual) dan teks
+    bantuan berubah langsung (`1 sar = ... ar` -> `1 sar = 1 ar`, `satuan n`
+    bila nama kosong).
+  - F. Kasir: daftar + saran produk masuk satu `ListView` di dalam `Expanded`,
+    panel pembayaran dibatasi 62% tinggi dan bisa digulir,
+    `resizeToAvoidBottomInset: true`, chip nominal dan "Tolak jika stok
+    kurang" disembunyikan saat keyboard terbuka. Tidak ada lagi
+    `BOTTOM OVERFLOWED`.
+  - G. `RupiahInputFormatter` di `lib/features/products/money_format.dart`
+    (hanya digit, nol depan dibuang, titik ribuan real-time, kursor wajar);
+    dipakai di Kasir (`Uang dibayar`, ubah harga baris), Tambah/Ubah Produk
+    (`Harga jual`, `Total modal`), Restok (`Total bayar`), dan Koreksi
+    (`Modal per satuan`). Nilai tetap `INTEGER` lewat `parseRupiah`.
+  - H. Keyboard ditutup di awal submit (Buat Toko, Masuk, Lupa kata sandi,
+    Simpan Produk, Bayar, Simpan Restok/Koreksi/Transfer, simpan Pengaturan,
+    Pulihkan), saat berganti tab Kasir<->Riwayat dan tab Stok, serta saat
+    dialog struk/PIN/restore ditutup. Helper baru
+    `lib/features/common/keyboard_dismiss.dart` (`DismissKeyboard`,
+    `UnfocusOnTabChange`) membungkus Scaffold root setup/auth/landing/
+    products/pos/stock/settings.
+  - Tes baru `test/features/`: `money_format_test.dart` (6),
+    `landing_screen_test.dart` (2), `product_form_unit_test.dart` (3), dan
+    Kasir tanpa overflow dengan `viewInsets` keyboard (1); `setup_screen_test`
+    diperbarui (4, termasuk urutan isian + tombol mata) dan `widget_test.dart`
+    menyesuaikan landing. Verifikasi: `dart format --output=none
+    --set-exit-if-changed` pada file yang disentuh = **0 changed**,
+    `flutter analyze` = **No issues found!**, `flutter test test/features
+    --timeout 120s` = **118/118 lulus**, `flutter test test/widget_test.dart`
+    = **1/1 lulus**.
+  - Kategori bertingkat (induk -> sub-kategori) belum diubah; dicatat sebagai
+    PR `schema_v3` di Backlog Lanjutan.
+- 20 Desember 2026: **lanjutan revisi UI/UX item 8-11** (versi/nama aplikasi,
+  folder ekspor diagnostik, teks verifikasi kata sandi, animasi gembok)
+  dikerjakan tanpa perubahan skema, tanpa paket baru, dan tanpa menyentuh
+  `lib/core/db/`, `lib/core/crypto/`, maupun `lib/domain/backup/`.
+  - Item 8: `pubspec.yaml` menjadi `version: 0.8.2+1`; konstanta
+    `kAppVersion = '0.8.2'` di `app_bootstrap.dart` dipakai sebagai default
+    `appVersion` Pengaturan, kontroler backup, `StoreBackupService` (manifest
+    memakai versi yang sama), dan ekspor diagnostik. Label pengguna menjadi
+    `posarus`: `android:label="posarus"`, judul jendela Windows `posarus`,
+    `FileDescription`/`InternalName`/`ProductName` `posarus` (nama berkas
+    `kasir_app.exe` tetap karena target CMake di luar batas sesi ini), dan
+    `MaterialApp.title` `posarus`. Grep `lib/features/` tidak lagi menemukan
+    teks `1.0.0`/`kasir_app` yang tampil ke pengguna.
+  - Item 9: `DiagnosticLogService.defaultExportDirectory()` mengarah ke
+    `/storage/emulated/0/Download/posarus` (Android) dan
+    `%USERPROFILE%\Documents\posarus\diagnostics` (Windows), lalu membuat
+    folder dengan `create(recursive: true)`. Bila pembuatan/penulisan gagal
+    (`IOException`, mis. scoped storage), ekspor dicoba sekali lagi di
+    `<folder cadangan>/diagnostics` tanpa crash. Folder ekspor dapat diinjeksi
+    lewat konstruktor/parameter `export()` agar tes tetap di folder temp.
+    Pengaturan menampilkan **path lengkap berkas hasil return service**
+    (`settings-export-path`), teks penjelas singkat, tombol **Salin path**
+    (`Clipboard.setData`), dan `SnackBar` "Path disalin ke papan klip.". Isi
+    berkas tetap allowlist tersanitasi (diuji tanpa nama toko/password).
+  - Item 10: teks loading login menjadi persis `Sedang memverifikasi kata
+    sandi. Proses berlangsung sekitar 5 detik.`; `FocusScope.of(context)
+    .unfocus()` tetap dipanggil paling awal saat tombol Masuk ditekan (diuji
+    lewat `EditableText.focusNode.hasFocus == false`).
+  - Item 11: widget baru
+    `lib/features/auth/animated_lock_login_transition.dart`
+    (`LockLoginState`: `idle`, `loading`, `success`, `failure`) memakai
+    `AnimationController` + `TweenSequence`: guncangan horizontal +/-7 px per
+    120 ms berulang saat `loading`; `success` mengganti ikon ke
+    `lock_open_rounded`, form memudar + mengecil (opacity 1->0, skala 1->0.85,
+    280 ms), gembok bergeser ke tengah, jeda 250 ms, lalu memudar 250 ms
+    sambil memanggil `onSuccessAnimationComplete`; `failure` menghentikan
+    guncangan, mempertahankan `lock_rounded` dengan getar merah sekali
+    (280 ms), dan form langsung aktif. `AuthScreen` membuka `HomeShell` lewat
+    `PageRouteBuilder` + `FadeTransition` 300 ms setelah callback;
+    kunci/keluar menutup sesi lalu menutup rute, dan sesi yang masih terbuka
+    saat rute ditutup (tombol kembali) ikut dikunci.
+  - Tes baru `test/features/`: `animated_lock_login_transition_test.dart` (4:
+    idle/loading/success/failure), `auth_login_animation_test.dart` (2: teks
+    verifikasi persis + keyboard ditutup, rute fade ke halaman utama),
+    `diagnostic_log_service_test.dart` +2 (folder ekspor per platform dan
+    fallback folder aplikasi), `settings_screen_test.dart` diperbarui (path
+    ekspor sama dengan berkas tertulis + salin path + versi `0.8.2`).
+  - Verifikasi: `dart format --output=none --set-exit-if-changed` pada 13 file
+    yang disentuh = **0 changed**; `flutter analyze` = **No issues found!**;
+    `flutter test test/features --timeout 120s` = **127/127 lulus**;
+    `flutter test test/widget_test.dart` = **1/1 lulus**. Cek statis:
+    `lib/features/` bebas `assert(`, `print(`, `debugPrint(`,
+    `UnimplementedError`; kata `double` hanya muncul di animasi
+    (`Animation<double>`, offset px, opacity), bukan uang/qty.
+  - Catatan: `windows/CMakeLists.txt` di luar batas file sesi ini masih
+    memakai `BINARY_NAME kasir_app`, jadi berkas hasil build tetap
+    `kasir_app.exe` walau judul jendela/informasi produk sudah `posarus`.
+- 20 Desember 2026: **Tahap 3 (cek statis, tes lengkap, build debug)** setelah
+  revisi UI/UX Tahap 2. Tidak ada kode produksi yang diubah pada tahap ini;
+  hanya tes baru + catatan ini.
+  - Tes baru `test/features/pin_dot_field_test.dart` (4): tidak ada ikon mata
+    (`Icons.visibility`/`visibility_off`); titik terisi mengikuti digit
+    (4-6, non-digit dan digit ke-7 dibuang); status **error** = titik merah
+    (`colorScheme.error`) + getar horizontal terukur lalu dikosongkan kembali;
+    status **success** = `Icons.check_circle_rounded` hijau
+    (`kPinSuccessColor` `0xFF2E7D32`); transisi idle -> success -> idle.
+  - Tes baru `test/features/pos_history_screen_test.dart` (4): geser
+    startToEnd membuka rincian (item, total, dibayar, kembalian, status) dan
+    kartu tetap ada di daftar; geser endToStart pada transaksi `completed`
+    membuka alur **Void** (dialog alasan + PIN admin, stok kembali 8 -> 10);
+    ketuk kartu juga membuka rincian (jalur Windows/desktop); transaksi
+    `voided` yang digeser ke arah Void membuka rincian, bukan dialog.
+  - `test/features/setup_screen_test.dart` +3 (total 7): alur empat tahap
+    (`Buat Toko Baru` -> `Menyiapkan Toko (Enkripsi)` dengan `kCreateStoreText`
+    -> `Atur PIN Admin (Opsional)` -> `Catat Kunci Pemulihan`) teruji, termasuk
+    jalur **lewati PIN** (`setup-skip-pin` tanpa memanggil `onSetPin`) dan jalur
+    **simpan PIN** (centang hijau tampil ±700 ms sebelum lanjut, `onSetPin`
+    menerima `2468`); PIN < 4 angka ditolak tanpa memanggil `onSetPin`.
+    `SetupRequest.adminPin` tetap `null` (PIN tidak lagi dikirim dari setup).
+  - Verifikasi berurutan: `dart format --output=none --set-exit-if-changed`
+    pada 46 file `.dart` yang dibuat/diubah Tahap 2-3 = **0 changed**;
+    `flutter analyze` = **No issues found!**; `flutter test test/features
+    --timeout 120s` = **138/138 lulus**; `flutter test --timeout 120s` =
+    **385/385 lulus** (log `hmac check failed` tetap berasal dari tes negatif
+    kunci salah; PBKDF2 600k = 7.614 ms pada run ini).
+  - `flutter build apk --debug` = **sukses** 60,2 dtk;
+    `build\app\outputs\flutter-apk\app-debug.apk` **176.478.012 byte
+    (168,3 MB)** (debug signing bawaan, konfigurasi rilis tidak diubah).
+  - Cek statis `lib/features/`: 0 impor `core/db/`, 0 `assert(`/`print(`/
+    `debugPrint(`/`UnimplementedError`; `double` hanya pada animasi gembok/PIN
+    (bukan uang/qty); tidak ada teks `7 detik`, `15 detik`, `Di Windows bisa`,
+    `1.0.0`, atau `kasir_app` yang tampil ke pengguna (sisa hanya komentar
+    dokumentasi di `main.dart` dan `loading_texts.dart`).
+  - Berkas terlarang: `docs/schema_v2.*`, `docs/architecture.md`,
+    `docs/rules.md`, `docs/acceptance_tests.md`, `lib/core/db/`, dan
+    `lib/core/crypto/` bersih dari perubahan. `pubspec.yaml` (versi `0.8.2+1`)
+    serta `lib/domain/backup/{backup_errors,restore_service}.dart`
+    (`RestoreVersionNewerException` + pemetaan `ioFailed`) sudah berubah sejak
+    Tahap 2/pasca-Bagian 8, bukan perubahan Tahap 3, dan sengaja tidak
+    dikembalikan.
+  - Temuan: `kCreateBackupText` masih belum dirujuk `backup_screen.dart` (layar
+    memakai `kWorkingText`); dibiarkan karena Tahap 3 tidak mengubah produksi,
+    dicatat untuk polish berikutnya.

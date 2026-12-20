@@ -6,6 +6,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/crypto/recovery_key.dart';
 import '../../domain/services/app_bootstrap.dart';
+import '../common/keyboard_dismiss.dart';
+import '../common/loading_texts.dart';
+import '../common/password_field.dart';
+import 'animated_lock_login_transition.dart';
 
 /// Layar autentikasi admin.
 class AuthScreen extends StatefulWidget {
@@ -14,6 +18,8 @@ class AuthScreen extends StatefulWidget {
     required this.onLogin,
     required this.onResetPassword,
     required this.onUnlocked,
+    this.onRestore,
+    this.homeBuilder,
   });
 
   /// Membuka sesi dengan kata sandi admin.
@@ -26,6 +32,12 @@ class AuthScreen extends StatefulWidget {
   /// Dipanggil setelah sesi terbuka.
   final void Function(AppSession session) onUnlocked;
 
+  /// Membuka layar pulihkan dari cadangan `.enc`; null untuk menyembunyikan.
+  final VoidCallback? onRestore;
+
+  /// Bila diisi, login sukses membuka layar utama lewat rute fade sendiri.
+  final Widget Function(BuildContext context, AppSession session)? homeBuilder;
+
   @override
   State<AuthScreen> createState() => _AuthScreenState();
 }
@@ -37,11 +49,19 @@ class _AuthScreenState extends State<AuthScreen> {
   final _confirmNewPassword = TextEditingController();
   bool _recoveryMode = false;
   bool _busy = false;
+  bool _navigating = false;
+  LockLoginState _lockState = LockLoginState.idle;
+  AppSession? _pendingSession;
   String? _error;
   String? _notice;
 
   @override
   void dispose() {
+    final pending = _pendingSession;
+    _pendingSession = null;
+    if (pending != null && pending.isOpen) {
+      pending.lock();
+    }
     _password.dispose();
     _recoveryKey.dispose();
     _newPassword.dispose();
@@ -50,7 +70,8 @@ class _AuthScreenState extends State<AuthScreen> {
   }
 
   Future<void> _login() async {
-    if (_busy) {
+    FocusScope.of(context).unfocus();
+    if (_busy || _navigating || _lockState == LockLoginState.success) {
       return;
     }
     if (_password.text.isEmpty) {
@@ -61,6 +82,7 @@ class _AuthScreenState extends State<AuthScreen> {
       _busy = true;
       _error = null;
       _notice = null;
+      _lockState = LockLoginState.loading;
     });
     try {
       final session = await widget.onLogin(_password.text);
@@ -69,20 +91,73 @@ class _AuthScreenState extends State<AuthScreen> {
         return;
       }
       _password.clear();
-      widget.onUnlocked(session);
-      setState(() => _busy = false);
+      setState(() {
+        _busy = false;
+        _pendingSession = session;
+        _lockState = LockLoginState.success;
+      });
     } catch (error) {
       if (!mounted) {
         return;
       }
       setState(() {
         _busy = false;
+        _lockState = LockLoginState.failure;
         _error = _friendlyError(error);
       });
     }
   }
 
+  /// Dipanggil setelah gembok sukses selesai memudar.
+  Future<void> _onSuccessAnimationComplete() async {
+    final session = _pendingSession;
+    if (session == null || _navigating) {
+      return;
+    }
+    final homeBuilder = widget.homeBuilder;
+    if (homeBuilder == null) {
+      _pendingSession = null;
+      widget.onUnlocked(session);
+      if (mounted) {
+        setState(() => _lockState = LockLoginState.idle);
+      }
+      return;
+    }
+    _navigating = true;
+    await Navigator.of(context).push<void>(
+      PageRouteBuilder<void>(
+        transitionDuration: const Duration(milliseconds: 300),
+        reverseTransitionDuration: const Duration(milliseconds: 250),
+        pageBuilder: (context, animation, secondaryAnimation) =>
+            homeBuilder(context, session),
+        transitionsBuilder: (context, animation, secondaryAnimation, child) {
+          return FadeTransition(
+            opacity: CurvedAnimation(
+              parent: animation,
+              curve: Curves.easeInOut,
+            ),
+            child: child,
+          );
+        },
+      ),
+    );
+    // Rute ditutup lewat kunci, tombol kembali, atau restore.
+    if (session.isOpen) {
+      session.lock();
+    }
+    _pendingSession = null;
+    _navigating = false;
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _lockState = LockLoginState.idle;
+      _error = null;
+    });
+  }
+
   Future<void> _resetPassword() async {
+    FocusScope.of(context).unfocus();
     if (_busy) {
       return;
     }
@@ -153,17 +228,19 @@ class _AuthScreenState extends State<AuthScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Masuk Toko')),
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 520),
-              child: _recoveryMode
-                  ? _buildRecovery(context)
-                  : _buildLogin(context),
+    return DismissKeyboard(
+      child: Scaffold(
+        appBar: AppBar(title: const Text('Masuk / Buka Kunci')),
+        body: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(20),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 520),
+                child: _recoveryMode
+                    ? _buildRecovery(context)
+                    : _buildLogin(context),
+              ),
             ),
           ),
         ),
@@ -173,81 +250,84 @@ class _AuthScreenState extends State<AuthScreen> {
 
   Widget _buildLogin(BuildContext context) {
     final theme = Theme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Icon(Icons.lock_outline, size: 48, color: theme.colorScheme.primary),
-        const SizedBox(height: 12),
-        Text(
-          'Masukkan kata sandi admin',
-          style: theme.textTheme.headlineSmall,
-          textAlign: TextAlign.center,
-        ),
-        const SizedBox(height: 8),
-        Text(
-          'Data toko tersimpan terkunci di perangkat ini.',
-          style: theme.textTheme.bodyMedium,
-          textAlign: TextAlign.center,
-        ),
-        const SizedBox(height: 20),
-        TextField(
-          controller: _password,
-          obscureText: true,
-          autofocus: true,
-          decoration: const InputDecoration(
-            labelText: 'Kata sandi admin',
-            border: OutlineInputBorder(),
-          ),
-          onSubmitted: (_) => _login(),
-        ),
-        if (_notice != null) ...[
-          const SizedBox(height: 12),
+    return AnimatedLockLoginTransition(
+      state: _lockState,
+      onSuccessAnimationComplete: _onSuccessAnimationComplete,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
           Text(
-            _notice!,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: theme.colorScheme.primary,
-            ),
+            'Masukkan kata sandi admin',
+            style: theme.textTheme.headlineSmall,
+            textAlign: TextAlign.center,
           ),
-        ],
-        if (_error != null) ...[
-          const SizedBox(height: 12),
-          Text(
-            _error!,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: theme.colorScheme.error,
-            ),
-          ),
-        ],
-        const SizedBox(height: 20),
-        if (_busy) ...[
-          const LinearProgressIndicator(),
           const SizedBox(height: 8),
           Text(
-            'Sedang memeriksa kata sandi... Di Windows bisa sekitar 7 detik. '
-            'Jangan tutup aplikasi.',
+            'Data toko tersimpan terkunci di perangkat ini.',
+            style: theme.textTheme.bodyMedium,
             textAlign: TextAlign.center,
-            style: theme.textTheme.bodySmall,
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 20),
+          PasswordField(
+            controller: _password,
+            autofocus: true,
+            labelText: 'Kata sandi admin',
+            onSubmitted: (_) => _login(),
+          ),
+          if (_notice != null) ...[
+            const SizedBox(height: 12),
+            Text(
+              _notice!,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.primary,
+              ),
+            ),
+          ],
+          if (_error != null) ...[
+            const SizedBox(height: 12),
+            Text(
+              _error!,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.error,
+              ),
+            ),
+          ],
+          const SizedBox(height: 20),
+          if (_busy) ...[
+            const LinearProgressIndicator(),
+            const SizedBox(height: 8),
+            Text(
+              kVerifyPasswordText,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodySmall,
+            ),
+            const SizedBox(height: 12),
+          ],
+          FilledButton(
+            onPressed: _busy ? null : _login,
+            child: const Text('Masuk'),
+          ),
+          const SizedBox(height: 8),
+          TextButton(
+            onPressed: _busy
+                ? null
+                : () {
+                    setState(() {
+                      _recoveryMode = true;
+                      _error = null;
+                      _notice = null;
+                    });
+                  },
+            child: const Text('Lupa kata sandi?'),
+          ),
+          if (widget.onRestore != null)
+            TextButton(
+              key: const Key('auth-restore-link'),
+              onPressed: _busy ? null : widget.onRestore,
+              child: const Text('Pulihkan dari cadangan'),
+            ),
         ],
-        FilledButton(
-          onPressed: _busy ? null : _login,
-          child: const Text('Masuk'),
-        ),
-        const SizedBox(height: 8),
-        TextButton(
-          onPressed: _busy
-              ? null
-              : () {
-                  setState(() {
-                    _recoveryMode = true;
-                    _error = null;
-                    _notice = null;
-                  });
-                },
-          child: const Text('Lupa kata sandi?'),
-        ),
-      ],
+      ),
     );
   }
 
@@ -282,23 +362,15 @@ class _AuthScreenState extends State<AuthScreen> {
           ),
         ),
         const SizedBox(height: 16),
-        TextField(
+        PasswordField(
           controller: _newPassword,
-          obscureText: true,
-          decoration: const InputDecoration(
-            labelText: 'Kata sandi admin baru',
-            helperText: 'Minimal 8 karakter.',
-            border: OutlineInputBorder(),
-          ),
+          labelText: 'Kata sandi admin baru',
+          helperText: 'Minimal 8 karakter.',
         ),
         const SizedBox(height: 16),
-        TextField(
+        PasswordField(
           controller: _confirmNewPassword,
-          obscureText: true,
-          decoration: const InputDecoration(
-            labelText: 'Ulangi kata sandi baru',
-            border: OutlineInputBorder(),
-          ),
+          labelText: 'Ulangi kata sandi baru',
         ),
         if (_error != null) ...[
           const SizedBox(height: 12),
@@ -314,8 +386,7 @@ class _AuthScreenState extends State<AuthScreen> {
           const LinearProgressIndicator(),
           const SizedBox(height: 8),
           Text(
-            'Sedang membuka dan menyimpan kata sandi baru... Di Windows bisa '
-            '15 detik. Jangan tutup aplikasi.',
+            kChangePasswordText,
             textAlign: TextAlign.center,
             style: theme.textTheme.bodySmall,
           ),

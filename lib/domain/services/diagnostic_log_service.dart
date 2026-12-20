@@ -9,6 +9,10 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../../core/utils/clock.dart';
+// Impor sirkular dengan `app_bootstrap.dart` (yang juga memakai layanan ini)
+// hanya untuk konstanta versi; Dart mengizinkannya dan tidak ada nilai global
+// yang bergantung pada urutan inisialisasi.
+import 'app_bootstrap.dart' show kAppVersion;
 
 /// Ukuran maksimum satu berkas log (256 KiB).
 const int kDiagnosticLogMaxBytes = 256 * 1024;
@@ -31,6 +35,13 @@ const Set<String> kDiagnosticEventCodes = <String>{
   'pin_unlocked',
   'diagnostic_export',
 };
+
+/// Folder ekspor diagnostik di penyimpanan bersama Android.
+///
+/// Bila folder ini tidak dapat dibuat/ditulis (scoped storage atau izin),
+/// ekspor otomatis jatuh ke folder diagnostik aplikasi.
+const String kAndroidDiagnosticExportPath =
+    '/storage/emulated/0/Download/posarus';
 
 /// Kode kesalahan singkat yang boleh dicatat.
 enum DiagnosticErrorCode {
@@ -122,6 +133,7 @@ class DiagnosticLogService {
   DiagnosticLogService({
     required this.directory,
     this.maxBytes = kDiagnosticLogMaxBytes,
+    this.exportDirectory,
     Clock? clock,
     String? platform,
   }) : clock = clock ?? Clock(),
@@ -133,6 +145,11 @@ class DiagnosticLogService {
 
   /// Folder data aplikasi (berkas log ditulis langsung di sini).
   final Directory directory;
+
+  /// Folder ekspor pilihan; null berarti mengikuti platform.
+  ///
+  /// Tes mengisi ini agar tidak menulis ke folder unduhan/Documents pengguna.
+  final Directory? exportDirectory;
 
   /// Batas ukuran satu berkas log.
   final int maxBytes;
@@ -210,13 +227,44 @@ class DiagnosticLogService {
     return DiagnosticLogSnapshot(entries: selected, total: entries.length);
   }
 
-  /// Menulis ringkasan diagnostik tersanitasi ke subfolder backup.
+  /// Folder ekspor diagnostik bawaan untuk platform ini.
+  ///
+  /// * Android: [kAndroidDiagnosticExportPath].
+  /// * Windows: `%USERPROFILE%\Documents\posarus\diagnostics`.
+  /// * Platform lain atau `USERPROFILE` kosong: [fallback].
+  Directory defaultExportDirectory({required Directory fallback}) {
+    final configured = exportDirectory;
+    if (configured != null) {
+      return configured;
+    }
+    if (platform == 'android') {
+      return Directory(kAndroidDiagnosticExportPath);
+    }
+    if (platform == 'windows') {
+      final profile = Platform.environment['USERPROFILE']?.trim();
+      if (profile != null && profile.isNotEmpty) {
+        return Directory(
+          '$profile${Platform.pathSeparator}Documents'
+          '${Platform.pathSeparator}posarus'
+          '${Platform.pathSeparator}diagnostics',
+        );
+      }
+    }
+    return fallback;
+  }
+
+  /// Menulis ringkasan diagnostik tersanitasi ke folder ekspor.
+  ///
+  /// [exportDirectory] diisi pada tes agar tidak menyentuh folder pengguna.
+  /// Bila folder pilihan gagal dibuat/ditulis (mis. scoped storage Android),
+  /// ekspor dicoba sekali lagi di `<backupDirectory>/diagnostics`.
   Future<DiagnosticExportResult> export({
     required Directory backupDirectory,
     required int schemaVersion,
     required String deviceId,
-    String appVersion = '1.0.0',
+    String appVersion = kAppVersion,
     int maxEntries = 100,
+    Directory? exportDirectory,
   }) async {
     if (schemaVersion < 0) {
       throw ArgumentError('Versi skema ekspor tidak valid.');
@@ -227,10 +275,11 @@ class DiagnosticLogService {
       throw ArgumentError('device_id ekspor tidak valid.');
     }
     final snapshot = await read(limit: maxEntries);
-    final targetDirectory = Directory(
+    final fallback = Directory(
       '${backupDirectory.path}${Platform.pathSeparator}diagnostics',
     );
-    await targetDirectory.create(recursive: true);
+    final preferred =
+        exportDirectory ?? defaultExportDirectory(fallback: fallback);
     final summary = <String, Object?>{
       'format': 'posarus.diagnostic.export',
       'format_version': 1,
@@ -244,12 +293,37 @@ class DiagnosticLogService {
       'entries': [for (final entry in snapshot.entries) entry.toJson()],
     };
     final content = const JsonEncoder.withIndent('  ').convert(summary);
-    final file = await _uniqueExportFile(targetDirectory);
-    await file.writeAsString('$content\n', flush: true);
+    final file = await _writeExport(
+      directories: <Directory>[preferred, fallback],
+      content: '$content\n',
+    );
     return DiagnosticExportResult(
       path: file.path,
       bytes: await file.length(),
       entryCount: snapshot.entries.length,
+    );
+  }
+
+  Future<File> _writeExport({
+    required List<Directory> directories,
+    required String content,
+  }) async {
+    final seen = <String>{};
+    for (final directory in directories) {
+      if (!seen.add(directory.path)) {
+        continue;
+      }
+      try {
+        await directory.create(recursive: true);
+        final file = await _uniqueExportFile(directory);
+        await file.writeAsString(content, flush: true);
+        return file;
+      } on IOException {
+        // Coba folder cadangan berikutnya; path tidak ikut dipesan ke UI.
+      }
+    }
+    throw const FileSystemException(
+      'Folder ekspor diagnostik tidak dapat ditulis.',
     );
   }
 

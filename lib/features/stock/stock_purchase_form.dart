@@ -87,6 +87,7 @@ class _StockPurchaseFormState extends State<StockPurchaseForm> {
   ProductCatalogRow? get _selectedProduct => _findProduct(_productId);
 
   Future<void> _save() async {
+    FocusScope.of(context).unfocus();
     if (widget.controller.isBusy) return;
     final product = _selectedProduct;
     final qty = int.tryParse(_qty.text.trim());
@@ -284,6 +285,7 @@ class _StockPurchaseFormState extends State<StockPurchaseForm> {
                 controller: _total,
                 enabled: !widget.controller.isBusy,
                 keyboardType: TextInputType.number,
+                inputFormatters: const [RupiahInputFormatter()],
                 onChanged: (_) {
                   widget.controller.markPayloadChanged();
                   setState(() {});
