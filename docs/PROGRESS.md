@@ -30,8 +30,8 @@ Legenda: ✅ selesai | ▶ sedang dikerjakan | ⏭ berikutnya | ⬜ nanti | ⛔ 
 | 4 | `lib/core/crypto/`: KDF, HKDF, AES-256-GCM, key slot, recovery key, PIN | ✅ | `test/crypto/` lolos, ganti password tanpa enkripsi ulang |
 | 5 | `lib/domain/services/`: `costing.dart`, `post_sale`, `post_purchase`, `post_void`, `post_adjustment`, `post_transfer` | ✅ | `test/domain/` lolos (invarian nilai persediaan) |
 | 6 | `lib/domain/backup/`: audit cache, snapshot `VACUUM INTO`, `.enc`, manifest, restore | ✅ | `test/backup/` lolos (backup, restore, integrity_check) |
-| 7 | Fitur UI `lib/features/`: setup, auth, products, pos, stock, reports, backup, settings | ▶ | Tiap fitur: tes penerimaan terkait lolos |
-| 8 | Tes integrasi (5 kriteria) dan build APK + exe | ⬜ | 5 kriteria lolos di Android dan Windows |
+| 7 | Fitur UI `lib/features/`: setup, auth, products, pos, stock, reports, backup, settings | ✅ | Tiap fitur: tes penerimaan terkait lolos |
+| 8 | Tes integrasi (5 kriteria) dan build APK + exe | ▶ | 5 kriteria lolos di Android dan Windows |
 
 ## Bagian 0: Scaffold proyek, folder, dependensi ✅
 - Proyek Flutter `kasir_app`: folder `docs/ spike/ lib/core lib/domain lib/features test/`.
@@ -197,7 +197,17 @@ termasuk cross-header transplant test).
   backup DB lama otomatis -> baru swap.
 - `VACUUM INTO` gagal bila file tujuan sudah ada: hapus/beri nama unik dulu.
 
-## Bagian 7: Fitur UI `lib/features/` ▶
+## Bagian 7: Fitur UI `lib/features/` ✅
+**DITUTUP ✅ (20 Des 2026): Gelombang 1-4 selesai dan sudah ter-commit —
+`setup`, `auth`, `products`, `pos`, `stock`, `reports`, `backup`, `settings`
+semua berfungsi di `HomeShell` — ditambah polish pra-v0.8 (batas baca berkas
+cadangan 128 MiB di `prepareRestore` dan anotasi `@internal` pada
+`AppSession.withDekHex()`). Pintu keluar Bagian 7 (tiap fitur: tes penerimaan
+terkait lolos) terpenuhi: `flutter analyze` bersih dan seluruh
+`flutter test test/features` lulus. Backlog `### Polish pra-v0.8` (mapping
+`BackupException` I/O ke `formatInvalid`) **sengaja tetap terbuka** dan wajib
+dikerjakan sebelum build APK/EXE Bagian 8.**
+
 **Syarat masuk TERPENUHI (19 Des 2026): kedua gerbang tertunda Bagian 1 sudah ✅
 — `1c-app-windows` (`flutter run -d windows`, build debug 11,4 dtk) dan
 `1d-android` (`flutter run -d android -t spike/android_main.dart`, Infinix
@@ -206,11 +216,12 @@ UI Bagian 7 boleh dimulai.**
 Urutan: setup, auth, products, pos, stock, reports, backup, settings.
 `features/` tidak boleh impor `core/db/` langsung (wajib lewat `domain/services/`).
 
-**Status Gelombang 3 (20 Des 2026, ▶): `products`, `pos`, `stock`, dan
+**Status Gelombang 3 (20 Des 2026, ▶ saat itu): `products`, `pos`, `stock`, dan
 `reports` selesai; sisa `backup` dan `settings` belum dikerjakan.**
 
-**Status Gelombang 4 (20 Des 2026, ▶): `backup` dan `settings` selesai; keenam
-menu `HomeShell` sudah aktif. Bagian 7 tetap ▶ menunggu verifikasi pemilik.**
+**Status Gelombang 4 (20 Des 2026, ▶ saat itu): `backup` dan `settings` selesai;
+keenam menu `HomeShell` sudah aktif. Bagian 7 tetap ▶ menunggu verifikasi pemilik
+pada saat itu; status akhirnya ✅ lihat catatan penutupan di atas.**
 
 - Migrasi `v002_product_price.dart`: `ALTER TABLE product_units ADD COLUMN
   sell_price INTEGER NOT NULL DEFAULT 0 CHECK (sell_price >= 0)`. Alasan:
@@ -271,7 +282,7 @@ menu `HomeShell` sudah aktif. Bagian 7 tetap ▶ menunggu verifikasi pemilik.**
   test/features/products_service_test.dart --timeout 120s` (13/13), `flutter
   test --timeout 120s` (288/288).
 
-- Gelombang 3 `stock` + `reports` (20 Des 2026, Bagian 7 tetap ▶):
+- Gelombang 3 `stock` + `reports` (20 Des 2026, saat itu Bagian 7 masih ▶):
   - Query baca baru di `lib/domain/queries/stock_queries.dart`: daftar gudang,
     total nilai modal, stok habis/minus, produk `cost_known = 0`, qty per
     (produk, gudang), riwayat `stock_movements` dengan filter produk + rentang
@@ -331,7 +342,7 @@ menu `HomeShell` sudah aktif. Bagian 7 tetap ▶ menunggu verifikasi pemilik.**
     tampil. (4) Ketegangan lokasi SQL tulis tetap seperti Temuan Gelombang 2:
     SQL tulis `post_*` berada di `domain/services/`, bukan `core/db/`.
 
-- Gelombang 4 `backup` + `settings` (20 Des 2026, Bagian 7 tetap ▶):
+- Gelombang 4 `backup` + `settings` (20 Des 2026, saat itu Bagian 7 masih ▶):
   - Layanan baru di `lib/domain/services/`: `store_backup_service.dart`
     (buat `.enc` lewat `BackupService`, daftar berkas folder cadangan, pratinjau
     manifest, cadangan pengaman `pre_restore_`, eksekusi restore lewat
@@ -386,7 +397,7 @@ menu `HomeShell` sudah aktif. Bagian 7 tetap ▶ menunggu verifikasi pemilik.**
     sampai pengguna menyetujui risiko. (4) Ketegangan lokasi SQL tulis tetap
     seperti Gelombang 2/3: SQL tulis `post_*` berada di `domain/services/`.
 
-- Polish pra-v0.8 (20 Des 2026, Bagian 7 tetap ▶):
+- Polish pra-v0.8 (20 Des 2026; saat itu Bagian 7 masih ▶, kini ✅):
   - `StoreBackupService.prepareRestore` menolak berkas cadangan yang lebih besar
     dari `kMaxBackupFileBytes` (**128 MiB**) lewat `file.length()` sebelum
     `readAsBytes()`, dengan pesan tersanitasi "Ukuran berkas cadangan melebihi
@@ -427,7 +438,9 @@ APK + exe terbangun.
   Tag `54` integer rupiah, hitung ulang CRC16-CCITT; wajib validasi CRC16 saat
   simpan `qris_static_payload` di `settings`; konfirmasi tetap manual oleh kasir).
 
-### Polish pra-v0.8 (wajib sebelum build APK/EXE Bagian 8)
+### Polish pra-v0.8 (TERBUKA; wajib sebelum build APK/EXE Bagian 8)
+- Status 20 Des 2026: belum dikerjakan, sengaja dibiarkan terbuka saat Bagian 7
+  ditutup. Tidak menahan masuk Bagian 8, tetapi wajib ✅ sebelum build APK/EXE.
 - Perbaiki pemetaan kode log `BackupException` di
   `StoreBackupService.createBackup`: error I/O saat snapshot/paket saat ini jatuh
   ke `DiagnosticErrorCode.formatInvalid` (`on BackupException`), padahal
@@ -804,7 +817,7 @@ int divRoundHalfUp(int a, int b) {
   - Bagian 7 tetap ▶; gelombang berikutnya: products, pos, stock, reports,
     backup, settings. Tidak ada `git add`/`git commit`/`git push`.
 - 20 Desember 2026: **polish ringan pra-v0.8** (tanpa ubah skema dan tanpa
-  ubah `pubspec.yaml`) dikerjakan; Bagian 7 tetap ▶.
+  ubah `pubspec.yaml`) dikerjakan; saat itu Bagian 7 masih ▶.
   - `store_backup_service.dart` menambah `kMaxBackupFileBytes` (128 MiB) dan
     cek `await file.length()` sebelum `readAsBytes()` di `prepareRestore`;
     penolakan memakai pesan tersanitasi + kode `formatInvalid` dan dicatat ke
@@ -823,3 +836,25 @@ int divRoundHalfUp(int a, int b) {
     dengan `--timeout 120s` = **4/4 lulus** (fake disesuaikan dengan `paths`).
   - Backlog baru: pemetaan kode log `BackupException` I/O di `createBackup`
     masih `formatInvalid` dan perlu diperbaiki sebelum build APK/EXE Bagian 8.
+- 20 Desember 2026: **Bagian 7 DITUTUP (✅)**; Bagian 8 (tes integrasi 5
+  kriteria + build APK/EXE) ditandai ▶ sesuai aturan transisi bagian.
+  - Rekap: Gelombang 1 (setup + auth + shell), Gelombang 2 (`products` + `pos`),
+    Gelombang 3 (`stock` + `reports`), dan Gelombang 4 (`backup` + `settings`)
+    selesai dan sudah ter-commit (commit terakhir `a5b7e8e`), keenam menu
+    `HomeShell` aktif, dan `lib/features/` tetap nol impor `core/db/`.
+  - Polish pra-v0.8 ter-commit di commit yang sama: batas baca berkas cadangan
+    128 MiB (`kMaxBackupFileBytes` + cek `file.length()` sebelum
+    `readAsBytes()` di `prepareRestore`, log `restore_fail`/`format_invalid`)
+    dan anotasi `@internal` pada `AppSession.withDekHex()` tanpa mengubah
+    perilaku `withDekHex()`/`lock()`.
+  - Verifikasi terakhir: `dart format --output=none --set-exit-if-changed` pada
+    file yang disentuh (0 changed), `flutter analyze` (No issues found!),
+    `flutter test test/features/store_backup_service_test.dart` (**8/8**), dan
+    `flutter test test/features/backup_screen_test.dart` (**4/4**). Rekap
+    gelombang: `flutter test test/features` = 96/96 dan suite penuh dengan
+    `--timeout 120s` = 342/342 (sebelum tes polish; +1 -> 343/343).
+  - Backlog `### Polish pra-v0.8` (mapping `BackupException` I/O ke
+    `formatInvalid` di `createBackup`) **tetap terbuka**: tidak menahan masuk
+    Bagian 8, tetapi wajib ✅ sebelum build APK/EXE.
+  - Tidak ada file kode yang diubah pada langkah penutupan ini; tidak ada
+    `git add`/`git commit`/`git push`.
