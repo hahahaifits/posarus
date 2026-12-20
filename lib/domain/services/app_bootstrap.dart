@@ -32,7 +32,7 @@ import 'diagnostic_log_service.dart';
 
 /// Versi aplikasi yang ditampilkan di Pengaturan dan ditulis ke manifest
 /// cadangan/diagnostik. Ubah bersama `version:` di `pubspec.yaml`.
-const String kAppVersion = '0.8.2-alpha';
+const String kAppVersion = '0.8.3-alpha';
 
 /// Nama file metadata kunci.
 const String kAuthMetaFileName = 'auth_meta.json';

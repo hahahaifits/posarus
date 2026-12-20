@@ -187,82 +187,112 @@ class _StockScreenState extends State<StockScreen> {
     final unknownCost = _stockRows
         .where((row) => !row.costKnown)
         .toList(growable: false);
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        if (_error != null)
-          Card(
-            color: theme.colorScheme.errorContainer,
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Text(_error!, key: const Key('stock-error')),
-            ),
-          ),
-        Card(
-          color: theme.colorScheme.primaryContainer,
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 1000),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final wide = constraints.maxWidth >= 1000;
+            final cards = [
+              for (final row in _stockRows)
+                _ProductStockCard(
+                  row: row,
+                  warehouses: _warehouseQty[row.productId] ?? const [],
+                ),
+            ];
+            return ListView(
+              padding: const EdgeInsets.all(16),
               children: [
-                Text(
-                  'Nilai modal persediaan',
-                  style: theme.textTheme.titleMedium,
+                if (_error != null)
+                  Card(
+                    color: theme.colorScheme.errorContainer,
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Text(_error!, key: const Key('stock-error')),
+                    ),
+                  ),
+                Card(
+                  color: theme.colorScheme.primaryContainer,
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Nilai modal persediaan',
+                          style: theme.textTheme.titleMedium,
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          formatRupiah(_totalValue),
+                          key: const Key('stock-total-value'),
+                          style: theme.textTheme.headlineSmall,
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          '${_stockRows.length} produk terdaftar. Nilai ini '
+                          'modal barang yang masih ada di gudang.',
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  formatRupiah(_totalValue),
-                  key: const Key('stock-total-value'),
-                  style: theme.textTheme.headlineSmall,
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  '${_stockRows.length} produk terdaftar. Nilai ini modal '
-                  'barang yang masih ada di gudang.',
-                  style: theme.textTheme.bodySmall,
-                ),
+                if (outOfStock.isNotEmpty || unknownCost.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    children: [
+                      if (outOfStock.isNotEmpty)
+                        Chip(
+                          avatar: const Icon(Icons.warning_amber, size: 18),
+                          label: Text(
+                            '${outOfStock.length} produk habis/minus',
+                          ),
+                        ),
+                      if (unknownCost.isNotEmpty)
+                        Chip(
+                          avatar: const Icon(Icons.help_outline, size: 18),
+                          label: Text(
+                            '${unknownCost.length} produk tanpa modal',
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+                const SizedBox(height: 12),
+                if (_stockRows.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(
+                      'Belum ada produk. Tambah produk dulu di menu Produk.',
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodyLarge,
+                    ),
+                  )
+                else if (wide)
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final card in cards)
+                        SizedBox(
+                          width: (constraints.maxWidth - 32 - 8) / 2,
+                          child: card,
+                        ),
+                    ],
+                  )
+                else
+                  for (final card in cards) ...[
+                    card,
+                    const SizedBox(height: 8),
+                  ],
               ],
-            ),
-          ),
+            );
+          },
         ),
-        if (outOfStock.isNotEmpty || unknownCost.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            children: [
-              if (outOfStock.isNotEmpty)
-                Chip(
-                  avatar: const Icon(Icons.warning_amber, size: 18),
-                  label: Text('${outOfStock.length} produk habis/minus'),
-                ),
-              if (unknownCost.isNotEmpty)
-                Chip(
-                  avatar: const Icon(Icons.help_outline, size: 18),
-                  label: Text('${unknownCost.length} produk tanpa modal'),
-                ),
-            ],
-          ),
-        ],
-        const SizedBox(height: 12),
-        if (_stockRows.isEmpty)
-          Padding(
-            padding: const EdgeInsets.all(24),
-            child: Text(
-              'Belum ada produk. Tambah produk dulu di menu Produk.',
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodyLarge,
-            ),
-          )
-        else
-          for (final row in _stockRows) ...[
-            _ProductStockCard(
-              row: row,
-              warehouses: _warehouseQty[row.productId] ?? const [],
-            ),
-            const SizedBox(height: 8),
-          ],
-      ],
+      ),
     );
   }
 }
