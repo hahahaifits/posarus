@@ -12,6 +12,7 @@ import 'package:sqlite3/sqlite3.dart';
 import '../../core/crypto/pin_service.dart';
 import '../../core/db/database.dart';
 import '../../core/utils/clock.dart';
+import '../queries/query_support.dart';
 
 /// Hasil satu percobaan PIN.
 enum StaffPinOutcome {
@@ -52,6 +53,30 @@ class StaffPinDataException implements Exception {
 
   @override
   String toString() => message;
+}
+
+/// Status PIN staf tanpa membocorkan PIN mentah.
+final class StaffPinStatus {
+  const StaffPinStatus({
+    required this.hasPin,
+    required this.failedAttempts,
+    this.lockedUntil,
+  });
+
+  /// True bila hash + salt PIN sudah diatur.
+  final bool hasPin;
+
+  /// Jumlah percobaan gagal beruntun.
+  final int failedAttempts;
+
+  /// Waktu kunci berakhir, atau null bila tidak terkunci.
+  final DateTime? lockedUntil;
+
+  /// True bila masih terkunci pada [now].
+  bool isLockedAt(DateTime now) {
+    final until = lockedUntil;
+    return until != null && now.toUtc().isBefore(until.toUtc());
+  }
 }
 
 /// Layanan PIN staf berbasis database.
@@ -133,6 +158,91 @@ class StaffPinService {
         lockedUntil: next.lockedUntil,
       );
     });
+  }
+
+  /// Membaca status PIN tanpa memverifikasi atau menampilkan PIN.
+  Future<StaffPinStatus> readStatus({
+    required Database db,
+    required String staffId,
+  }) async {
+    final rows = selectQuery(
+      db,
+      'SELECT pin_hash, pin_salt, failed_attempts, locked_until '
+      'FROM staff_users WHERE id = ?',
+      [staffId],
+    );
+    if (rows.isEmpty) {
+      throw const StaffPinDataException(
+        'Petugas tidak ditemukan. Pilih petugas lain.',
+      );
+    }
+    final row = rows.first;
+    final lockedText = row['locked_until'] as String?;
+    DateTime? lockedUntil;
+    if (lockedText != null) {
+      lockedUntil = DateTime.tryParse(lockedText);
+      if (lockedUntil == null) {
+        throw const StaffPinDataException(
+          'Data PIN petugas rusak. Atur ulang PIN di pengaturan.',
+        );
+      }
+    }
+    final hash = row['pin_hash'] as String;
+    final salt = row['pin_salt'] as String;
+    return StaffPinStatus(
+      hasPin: hash.isNotEmpty && salt.isNotEmpty,
+      failedAttempts: row['failed_attempts'] as int,
+      lockedUntil: lockedUntil,
+    );
+  }
+
+  /// Mengatur atau mengganti PIN staf.
+  ///
+  /// PIN mentah hanya dipakai untuk menurunkan hash di background isolate dan
+  /// tidak pernah disimpan/ditampilkan.
+  Future<void> setPin({
+    required Database db,
+    required String staffId,
+    required String pin,
+    DateTime? nowUtc,
+  }) async {
+    pinService.requireValidPinFormat(pin);
+    _readStaff(db, staffId);
+    final record = await pinService.createPin(pin);
+    try {
+      final now = (nowUtc ?? DateTime.now()).toUtc();
+      db.execute(
+        'UPDATE staff_users SET pin_hash = ?, pin_salt = ?, '
+        'failed_attempts = 0, locked_until = NULL, updated_at = ? '
+        'WHERE id = ?',
+        [
+          base64Encode(record.hash),
+          base64Encode(record.salt),
+          formatUtcIso8601(now),
+          staffId,
+        ],
+      );
+    } finally {
+      record.hash.fillRange(0, record.hash.length, 0);
+    }
+  }
+
+  /// Membuka kunci PIN staf tanpa mengubah PIN.
+  ///
+  /// Dipakai hanya setelah admin terautentikasi membuka aplikasi, sehingga
+  /// kebutuhan pemulihan backoff tidak memerlukan jalur rahasia tambahan.
+  Future<void> unlockPin({
+    required Database db,
+    required String staffId,
+    DateTime? nowUtc,
+  }) async {
+    _readStaff(db, staffId);
+    final now = (nowUtc ?? DateTime.now()).toUtc();
+    db.execute(
+      'UPDATE staff_users SET failed_attempts = 0, locked_until = NULL, '
+      'updated_at = ? WHERE id = ?',
+      [formatUtcIso8601(now), staffId],
+    );
   }
 
   _StaffPinSnapshot _readStaff(Database db, String staffId) {

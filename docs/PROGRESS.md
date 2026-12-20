@@ -206,8 +206,11 @@ UI Bagian 7 boleh dimulai.**
 Urutan: setup, auth, products, pos, stock, reports, backup, settings.
 `features/` tidak boleh impor `core/db/` langsung (wajib lewat `domain/services/`).
 
-**Status Gelombang 2 (20 Des 2026, ▶): `products` + `pos` selesai; sisa
-`stock`, `reports`, `backup`, `settings` belum dikerjakan.**
+**Status Gelombang 3 (20 Des 2026, ▶): `products`, `pos`, `stock`, dan
+`reports` selesai; sisa `backup` dan `settings` belum dikerjakan.**
+
+**Status Gelombang 4 (20 Des 2026, ▶): `backup` dan `settings` selesai; keenam
+menu `HomeShell` sudah aktif. Bagian 7 tetap ▶ menunggu verifikasi pemilik.**
 
 - Migrasi `v002_product_price.dart`: `ALTER TABLE product_units ADD COLUMN
   sell_price INTEGER NOT NULL DEFAULT 0 CHECK (sell_price >= 0)`. Alasan:
@@ -267,6 +270,121 @@ Urutan: setup, auth, products, pos, stock, reports, backup, settings.
   analyze` (No issues), `flutter test test/db/migrator_test.dart
   test/features/products_service_test.dart --timeout 120s` (13/13), `flutter
   test --timeout 120s` (288/288).
+
+- Gelombang 3 `stock` + `reports` (20 Des 2026, Bagian 7 tetap ▶):
+  - Query baca baru di `lib/domain/queries/stock_queries.dart`: daftar gudang,
+    total nilai modal, stok habis/minus, produk `cost_known = 0`, qty per
+    (produk, gudang), riwayat `stock_movements` dengan filter produk + rentang
+    UTC, dan cek transfer duplikat. `sales_queries.dart` menambah total rentang
+    per hari-zona toko (omzet/modal dari `transaction_items.value_applied` +
+    hitung item `cost_known = 0`), produk terlaris, dan daftar transaksi void.
+    Semua lewat `selectQuery`, sehingga overflow integer menjadi
+    `QueryOverflowException`.
+  - Facade `lib/domain/services/stock_service.dart` membungkus `postPurchase`,
+    `postAdjustment`, dan `postTransfer(complete: true)`;
+    `reports_service.dart` membungkus query dengan
+    `StoreOffset.parse(session.storeTimezone)`, jadi batas hari mengikuti zona
+    toko (bukan UTC mentah). `lib/features/` tetap nol impor `core/db/`.
+  - `stock`: tab ringkasan (qty global + per gudang, `stock_value`, modal
+    terakhir, tanda habis/minus dan `cost_known = 0`), riwayat mutasi (filter
+    produk + rentang tanggal toko), restok (produk, satuan, gudang tujuan
+    wajib, qty + total rupiah integer), koreksi (tambah/kurang, alasan wajib,
+    modal opsional hanya saat menambah), dan transfer (gudang asal != tujuan,
+    qty integer). Satu UUIDv7 per draft: dipertahankan saat gagal, diganti saat
+    payload berubah/setelah sukses, dan tombol simpan terkunci selama proses.
+    Retry transfer dengan ID sama ditampilkan "sudah tercatat" (bukan error
+    fatal); `DomainValidationException('Transfer sudah ada.')` dari
+    `post_transfer.dart` dipetakan ke hasil itu.
+  - `reports`: ringkasan omzet/modal/laba kotor + jumlah transaksi untuk satu
+    hari atau rentang, rincian per hari toko, peringatan item tanpa modal,
+    nilai persediaan + daftar habis/minus + daftar `cost_known = 0`, produk
+    terlaris, dan daftar transaksi void. `QueryOverflowException` dipetakan ke
+    pesan "angka terlalu besar, persempit rentang".
+  - `HomeShell`: menu Stok & Gudang dan Laporan aktif; Backup & Pengaturan
+    tetap placeholder.
+  - PIN: `docs/rules.md` §9 hanya mewajibkan PIN admin untuk void penjualan,
+    jadi koreksi stok dan transfer tidak meminta PIN (tidak menambah aturan
+    baru). Void tetap dari layar Kasir dengan PIN yang sudah ada; laporan hanya
+    menampilkan daftar void.
+  - Gudang: belum ada CRUD gudang dan tidak ada perubahan skema. Toko baru
+    hanya punya `Gudang Utama`, sehingga tab Transfer menampilkan penjelasan
+    ramah tanpa form; `settings` tidak diubah.
+  - Tes baru `test/features/`: `stock_service_test.dart` (9),
+    `stock_screen_test.dart` (4), `reports_service_test.dart` (5),
+    `reports_screen_test.dart` (2), `home_shell_test.dart` (3), termasuk batas
+    hari WIB `16:59Z` vs `17:00Z`, `cost_known = 0`, overflow, retry transfer
+    "sudah tercatat", dan skenario satu gudang.
+  - Verifikasi: `dart format --set-exit-if-changed` pada file yang diubah
+    (0 changed), `flutter analyze` (No issues), `flutter test test/features`
+    (**65/65**), `flutter test --timeout 120s` (**311/311**). Cek statis:
+    tidak ada impor `core/db/`, SQL, `assert(`, `print(`, `debugPrint(`,
+    `UnimplementedError`, maupun tipe `double`/`REAL` di `lib/features/stock`
+    dan `lib/features/reports` (satu-satunya kecocokan `double` adalah kata
+    "double-submit" di komentar).
+  - Temuan: (1) `postPurchase` hanya menerima `unitCost` integer, jadi total
+    restok yang tidak habis dibagi qty direkam sebagai `unitCost * qty`
+    (selisih < qty/2 rupiah); UI menampilkan nilai yang benar-benar tercatat.
+    (2) Peringatan modal di laporan memakai `products.cost_known` saat ini,
+    bukan snapshot historis, sehingga bisa hilang setelah modal produk diisi.
+    (3) Daftar void difilter `transactions.created_at`, bukan `voided_at`;
+    void yang dilakukan belakangan untuk transaksi di luar rentang tidak ikut
+    tampil. (4) Ketegangan lokasi SQL tulis tetap seperti Temuan Gelombang 2:
+    SQL tulis `post_*` berada di `domain/services/`, bukan `core/db/`.
+
+- Gelombang 4 `backup` + `settings` (20 Des 2026, Bagian 7 tetap ▶):
+  - Layanan baru di `lib/domain/services/`: `store_backup_service.dart`
+    (buat `.enc` lewat `BackupService`, daftar berkas folder cadangan, pratinjau
+    manifest, cadangan pengaman `pre_restore_`, eksekusi restore lewat
+    `RestoreService`, pemetaan error ramah) dan `store_settings_service.dart`
+    (profil toko, nomor HP `628...`, catatan kaki struk, status cadangan,
+    ganti kata sandi, PIN admin). `diagnostic_log_service.dart` menulis log
+    NDJSON allowlist (maks 256 KiB, satu rotasi) dan ekspor JSON tersanitasi;
+    `app_bootstrap.dart` menambah path folder cadangan, profil toko yang bisa
+    diubah, dan `withDekHex()` agar UI tidak pernah menerima DEK.
+    `staff_pin_service.dart` menambah status PIN + buka kunci.
+  - `backup`: status cadangan terakhir + peringatan bila belum pernah atau
+    lebih dari 7 hari, tombol buat cadangan (memakai `BackupService`, mencatat
+    durasi), daftar `.enc` di folder cadangan + input path manual, pratinjau
+    manifest non-rahasia, konfirmasi tegas (checkbox) sebelum mengganti data,
+    pemulihan dengan kata sandi admin atau kunci pemulihan, cadangan pengaman
+    otomatis sebelum restore, dan checkbox "sadar risiko" bila cadangan
+    pengaman gagal. Restore menutup DB, menghapus DEK dari sesi, lalu kembali
+    ke layar masuk. Paket dengan skema lebih baru ditolak dengan pesan
+    "Perbarui aplikasi dulu".
+  - `settings`: profil toko (nama, zona waktu), identitas struk opsional
+    (nomor HP dinormalkan `08...`/`+628...` -> `628...`, catatan kaki maks 200
+    karakter), ganti kata sandi admin, atur/ganti PIN admin, status kunci PIN
+    dan tombol **Buka Kunci PIN** yang hanya mereset `failed_attempts = 0`
+    serta `locked_until = NULL` tanpa mengubah PIN, ekspor diagnostik
+    tersanitasi, dan info sistem read-only (folder data/cadangan, versi
+    skema/aplikasi, `device_id` UUIDv7 stabil). Perubahan profil langsung
+    tercermin di `AppSession`/`HomeShell`.
+  - `HomeShell` kini menerima `AppDataPaths` + `onRestoreComplete`; keenam menu
+    (Kasir, Produk, Stok, Laporan, Backup, Pengaturan) membuka layar aslinya.
+    `main.dart` meneruskan path dan mengembalikan aplikasi ke layar masuk
+    setelah restore.
+  - Tidak ada perubahan skema: `settings` tidak punya `CHECK` pada `key`, jadi
+    kunci `store_phone`, `receipt_footer`, `last_backup_at`,
+    `last_backup_file`, dan `device_id` cukup ditulis lewat `upsertSetting`.
+  - Tes baru/ubah `test/features/`: `diagnostic_log_service_test.dart` (6),
+    `store_settings_service_test.dart` (7), `store_backup_service_test.dart`
+    (7), `backup_screen_test.dart` (4), `settings_screen_test.dart` (6), dan
+    `home_shell_test.dart` diperbarui (4, termasuk Backup & Pengaturan).
+  - Verifikasi: `dart format --set-exit-if-changed` pada file yang diubah
+    (0 changed), `flutter analyze` (No issues), `flutter test test/features`
+    (**96/96**), `flutter test --timeout 120s` (**342/342**). Cek statis:
+    tidak ada impor `core/db/`, SQL, `assert(`, `print(`, `debugPrint(`,
+    `UnimplementedError`, maupun `double`/`REAL` di `lib/features/backup`,
+    `lib/features/settings`, dan menu baru `HomeShell`.
+  - Temuan: (1) Belum ada paket pemilih berkas, jadi pemulihan memakai daftar
+    `.enc` di folder cadangan aplikasi + input path manual; pengguna yang
+    menyimpan cadangan di luar folder aplikasi harus menempel path sendiri.
+    (2) `BackupPackageCodec.open` hanya membuka slot admin, sehingga jalur
+    kunci pemulihan membaca header `auth_meta` lalu membuka slot `recovery`
+    lebih dulu. (3) Restore memakai `BackupService` untuk cadangan pengaman,
+    jadi bila pembuatan cadangan pengaman gagal, sesi sengaja dibiarkan terbuka
+    sampai pengguna menyetujui risiko. (4) Ketegangan lokasi SQL tulis tetap
+    seperti Gelombang 2/3: SQL tulis `post_*` berada di `domain/services/`.
 
 ## Bagian 8: Tes integrasi dan build ⬜
 Pintu keluar: 5 kriteria `acceptance_tests.md` lolos di Android dan Windows,

@@ -203,6 +203,15 @@ class _AppGateState extends State<AppGate> {
     });
   }
 
+  /// Dipanggil setelah restore sukses: sesi lama sudah ditutup oleh layanan
+  /// backup, jadi aplikasi kembali ke layar masuk dengan kunci dari cadangan.
+  void _onRestoreComplete() {
+    setState(() {
+      _session = null;
+      _stage = _GateStage.auth;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     switch (_stage) {
@@ -218,7 +227,8 @@ class _AppGateState extends State<AppGate> {
         );
       case _GateStage.home:
         final session = _session;
-        if (session == null || !session.isOpen) {
+        final paths = _paths;
+        if (session == null || paths == null || !session.isOpen) {
           return AuthScreen(
             onLogin: _login,
             onResetPassword: _resetPassword,
@@ -227,8 +237,10 @@ class _AppGateState extends State<AppGate> {
         }
         return HomeShell(
           session: session,
+          paths: paths,
           onLock: _lock,
           onChangePassword: _changePassword,
+          onRestoreComplete: _onRestoreComplete,
         );
       case _GateStage.error:
         return _ErrorScreen(

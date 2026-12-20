@@ -1,29 +1,45 @@
-/// Shell menu utama sementara untuk fitur-fitur setelah login.
+/// Shell menu utama setelah login.
 ///
-/// Fitur POS, produk, stok, laporan, backup, dan pengaturan akan mengisi menu
-/// ini pada gelombang berikutnya.
+/// Keenam menu (POS, produk, stok, laporan, backup, pengaturan) sudah aktif.
+/// Profil toko dibaca ulang setiap kembali dari Pengaturan agar nama/zona waktu
+/// langsung terlihat tanpa membuka ulang database.
 library;
 
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/services/app_bootstrap.dart';
+import '../backup/backup_screen.dart';
 import '../pos/pos_screen.dart';
 import '../products/products_screen.dart';
+import '../reports/reports_screen.dart';
+import '../settings/settings_screen.dart';
 import '../setup/setup_screen.dart';
+import '../stock/stock_screen.dart';
 import 'change_password_dialog.dart';
 
-class HomeShell extends StatelessWidget {
+class HomeShell extends StatefulWidget {
   const HomeShell({
     super.key,
     required this.session,
+    required this.paths,
     required this.onLock,
     required this.onChangePassword,
+    required this.onRestoreComplete,
   });
 
   final AppSession session;
+  final AppDataPaths paths;
   final VoidCallback onLock;
   final Future<void> Function(String oldPassword, String newPassword)
   onChangePassword;
+  final VoidCallback onRestoreComplete;
+
+  @override
+  State<HomeShell> createState() => _HomeShellState();
+}
+
+class _HomeShellState extends State<HomeShell> {
+  AppSession get session => widget.session;
 
   String get _timezoneLabel =>
       kTimezoneChoices[session.storeTimezone] ?? session.storeTimezone;
@@ -31,7 +47,7 @@ class HomeShell extends StatelessWidget {
   Future<void> _changePassword(BuildContext context) async {
     final changed = await showChangePasswordDialog(
       context,
-      onChange: onChangePassword,
+      onChange: widget.onChangePassword,
     );
     if (!context.mounted || !changed) {
       return;
@@ -53,6 +69,42 @@ class HomeShell extends StatelessWidget {
     );
   }
 
+  void _openStock(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => StockScreen(session: session)),
+    );
+  }
+
+  void _openReports(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => ReportsScreen(session: session)),
+    );
+  }
+
+  void _openBackup(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => BackupScreen(
+          session: session,
+          paths: widget.paths,
+          onRestoreComplete: widget.onRestoreComplete,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openSettings(BuildContext context) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => SettingsScreen(session: session, paths: widget.paths),
+      ),
+    );
+    if (mounted) {
+      // Nama toko/zona waktu di AppBar memakai nilai sesi terbaru.
+      setState(() {});
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -67,7 +119,7 @@ class HomeShell extends StatelessWidget {
           ),
           IconButton(
             tooltip: 'Kunci / Keluar',
-            onPressed: onLock,
+            onPressed: widget.onLock,
             icon: const Icon(Icons.lock),
           ),
         ],
@@ -122,24 +174,53 @@ class HomeShell extends StatelessWidget {
                 onTap: () => _openProducts(context),
               ),
             ),
-            for (final item in const <({IconData icon, String label})>[
-              (icon: Icons.warehouse, label: 'Stok & Gudang'),
-              (icon: Icons.bar_chart, label: 'Laporan'),
-              (icon: Icons.backup, label: 'Cadangan / Backup'),
-              (icon: Icons.settings, label: 'Pengaturan'),
-            ])
-              Card(
-                child: ListTile(
-                  leading: Icon(item.icon),
-                  title: Text(item.label),
-                  subtitle: const Text('Belum tersedia di tahap ini'),
-                  trailing: const Icon(Icons.lock_clock),
-                  enabled: false,
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.warehouse),
+                title: const Text('Stok & Gudang'),
+                subtitle: const Text(
+                  'Cek stok, riwayat mutasi, restok, koreksi, dan transfer',
                 ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => _openStock(context),
               ),
+            ),
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.bar_chart),
+                title: const Text('Laporan'),
+                subtitle: const Text(
+                  'Omzet, laba, nilai persediaan, terlaris, dan void',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => _openReports(context),
+              ),
+            ),
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.backup),
+                title: const Text('Cadangan / Backup'),
+                subtitle: const Text(
+                  'Buat berkas .enc, cek cadangan terakhir, dan pulihkan',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => _openBackup(context),
+              ),
+            ),
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.settings),
+                title: const Text('Pengaturan'),
+                subtitle: const Text(
+                  'Profil toko, identitas struk, PIN, dan diagnostik',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => _openSettings(context),
+              ),
+            ),
             const SizedBox(height: 20),
             FilledButton.icon(
-              onPressed: onLock,
+              onPressed: widget.onLock,
               icon: const Icon(Icons.lock_outline),
               label: const Text('Kunci / Keluar'),
             ),
