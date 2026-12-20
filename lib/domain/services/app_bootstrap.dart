@@ -12,6 +12,11 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+// `meta` bukan paket baru: ia dependensi transitif Flutter SDK yang sudah
+// ter-resolve di lockfile. Diimpor langsung agar lapisan domain tetap Dart
+// murni (tidak mengimpor `package:flutter/*`).
+// ignore: depend_on_referenced_packages
+import 'package:meta/meta.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 import '../../core/crypto/auth_meta.dart';
@@ -187,6 +192,14 @@ final class AppSession {
   /// DEK tidak keluar dari lapisan domain: UI tidak boleh menerima atau
   /// menyimpan nilai ini. String hex bersifat immutable sehingga tidak dapat
   /// di-zeroize; buffer asli tetap dibersihkan oleh [lock].
+  ///
+  /// Ditandai `@internal`: hanya lapisan domain yang boleh memanggil; UI wajib
+  /// lewat facade seperti `StoreBackupService`.
+  ///
+  /// `invalid_internal_annotation` diabaikan: seluruh kode proyek berada di
+  /// `lib/` (tanpa `lib/src/`), jadi pustaka ini memang bagian API publik paket.
+  // ignore: invalid_internal_annotation
+  @internal
   T withDekHex<T>(T Function(String dekHex) action) {
     if (!_open) {
       throw const BootstrapStateException(

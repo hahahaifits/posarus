@@ -386,6 +386,30 @@ menu `HomeShell` sudah aktif. Bagian 7 tetap ▶ menunggu verifikasi pemilik.**
     sampai pengguna menyetujui risiko. (4) Ketegangan lokasi SQL tulis tetap
     seperti Gelombang 2/3: SQL tulis `post_*` berada di `domain/services/`.
 
+- Polish pra-v0.8 (20 Des 2026, Bagian 7 tetap ▶):
+  - `StoreBackupService.prepareRestore` menolak berkas cadangan yang lebih besar
+    dari `kMaxBackupFileBytes` (**128 MiB**) lewat `file.length()` sebelum
+    `readAsBytes()`, dengan pesan tersanitasi "Ukuran berkas cadangan melebihi
+    batas 128 MiB. Pilih berkas lain." dan kode `formatInvalid`. Penolakan
+    dicatat ke log diagnostik allowlist (`restore_fail` + `format_invalid`) bila
+    `prepareRestore(paths: ...)` diisi; `BackupController.prepareRestore`
+    meneruskan `paths`. Batas dapat diinjeksi (`maxBackupFileBytes`) agar tes
+    tidak membuat berkas raksasa; default tetap 128 MiB dan cek memakai `>`.
+  - `AppSession.withDekHex()` diberi anotasi `@internal` dari
+    `package:meta/meta.dart` (dependensi transitif Flutter SDK; `pubspec.yaml`
+    **tidak** diubah), tanpa mengubah perilaku `withDekHex()` maupun `lock()`.
+    `invalid_internal_annotation` diabaikan karena seluruh kode proyek berada di
+    `lib/` tanpa `lib/src/`; pemakaian nyata tetap hanya lewat facade domain
+    (`StoreBackupService`).
+  - Tes: `test/features/store_backup_service_test.dart` menambah 1 kasus (berkas
+    di atas batas ditolak sebelum dibaca + log `restore_fail`/`format_invalid`
+    tersanitasi tanpa path/password) -> **8/8 lulus**; fake
+    `store_backup_service_test`/`backup_screen_test` disesuaikan dengan
+    parameter `paths` (4/4 lulus untuk layar backup).
+  - Verifikasi: `dart format --output=none --set-exit-if-changed` pada file yang
+    disentuh (0 changed), `flutter analyze` (No issues), `flutter test
+    test/features/store_backup_service_test.dart --timeout 120s` (8/8).
+
 ## Bagian 8: Tes integrasi dan build ⬜
 Pintu keluar: 5 kriteria `acceptance_tests.md` lolos di Android dan Windows,
 APK + exe terbangun.
@@ -402,6 +426,14 @@ APK + exe terbangun.
 - QRIS Mode 1 (offline / EMVCo client-side: ubah Tag `01` `11` -> `12`, sisipkan
   Tag `54` integer rupiah, hitung ulang CRC16-CCITT; wajib validasi CRC16 saat
   simpan `qris_static_payload` di `settings`; konfirmasi tetap manual oleh kasir).
+
+### Polish pra-v0.8 (wajib sebelum build APK/EXE Bagian 8)
+- Perbaiki pemetaan kode log `BackupException` di
+  `StoreBackupService.createBackup`: error I/O saat snapshot/paket saat ini jatuh
+  ke `DiagnosticErrorCode.formatInvalid` (`on BackupException`), padahal
+  seharusnya `ioFailed`. Perlu memisahkan kegagalan I/O dari kegagalan format
+  (mis. turunan exception khusus atau pengecekan kode) tanpa mengubah pesan
+  ramah yang tampil ke UI.
 
 ### Pasca-v1.0
 - **Bagian 8.5:** Cetak struk thermal fisik (ESC/POS Bluetooth Android / USB
@@ -771,3 +803,23 @@ int divRoundHalfUp(int a, int b) {
     perubahan `test/crypto/`; tes yang sama lulus dengan `--timeout 120s`.
   - Bagian 7 tetap ▶; gelombang berikutnya: products, pos, stock, reports,
     backup, settings. Tidak ada `git add`/`git commit`/`git push`.
+- 20 Desember 2026: **polish ringan pra-v0.8** (tanpa ubah skema dan tanpa
+  ubah `pubspec.yaml`) dikerjakan; Bagian 7 tetap ▶.
+  - `store_backup_service.dart` menambah `kMaxBackupFileBytes` (128 MiB) dan
+    cek `await file.length()` sebelum `readAsBytes()` di `prepareRestore`;
+    penolakan memakai pesan tersanitasi + kode `formatInvalid` dan dicatat ke
+    log allowlist `restore_fail`/`format_invalid` bila `paths` diberikan
+    (`BackupController` meneruskannya). Batas dapat diinjeksi lewat
+    `maxBackupFileBytes` untuk tes.
+  - `app_bootstrap.dart` memberi `@internal` pada `AppSession.withDekHex()`;
+    perilaku `withDekHex()`/`lock()` tidak berubah. `meta` dipakai sebagai
+    dependensi transitif Flutter SDK (bukan paket baru), dengan komentar
+    `// ignore: depend_on_referenced_packages` dan
+    `// ignore: invalid_internal_annotation` (proyek tidak memakai `lib/src/`).
+  - Verifikasi: `dart format --output=none --set-exit-if-changed` pada 5 file
+    yang disentuh (0 changed); `flutter analyze` = No issues found!;
+    `flutter test test/features/store_backup_service_test.dart --timeout 120s`
+    = **8/8 lulus**; `flutter test test/features/backup_screen_test.dart`
+    dengan `--timeout 120s` = **4/4 lulus** (fake disesuaikan dengan `paths`).
+  - Backlog baru: pemetaan kode log `BackupException` I/O di `createBackup`
+    masih `formatInvalid` dan perlu diperbaiki sebelum build APK/EXE Bagian 8.
