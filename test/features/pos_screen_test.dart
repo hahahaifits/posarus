@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kasir_app/domain/queries/product_queries.dart';
 import 'package:kasir_app/domain/services/app_bootstrap.dart';
@@ -260,5 +261,122 @@ void main() {
       tester.widget<Text>(find.byKey(const Key('pos-total'))).data,
       'Rp 60.000',
     );
+  });
+
+  testWidgets('barcode satuan ditambahkan otomatis tanpa menekan Enter', (
+    WidgetTester tester,
+  ) async {
+    await pumpPos(tester);
+
+    await tester.enterText(find.byKey(const Key('pos-scan')), '8991234567890');
+    await tester.pump(kPosScanAutoAddDelay + const Duration(milliseconds: 60));
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.widget<Text>(find.byKey(const Key('pos-total'))).data,
+      'Rp 5.000',
+    );
+    expect(
+      tester
+          .widget<EditableText>(
+            find.descendant(
+              of: find.byKey(const Key('pos-scan')),
+              matching: find.byType(EditableText),
+            ),
+          )
+          .controller
+          .text,
+      isEmpty,
+    );
+  });
+
+  testWidgets('Enter susulan setelah auto-add tidak menambah qty dua kali', (
+    WidgetTester tester,
+  ) async {
+    await pumpPos(tester);
+
+    await tester.enterText(find.byKey(const Key('pos-scan')), '8991234567890');
+    await tester.pump(kPosScanAutoAddDelay + const Duration(milliseconds: 60));
+    await tester.pumpAndSettle();
+
+    // Scanner USB yang mengirim Enter setelah barcode mengetik seluruh kode.
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.widget<Text>(find.byKey(const Key('pos-total'))).data,
+      'Rp 5.000',
+    );
+  });
+
+  testWidgets('mengetik nama produk tidak menambahkan otomatis', (
+    WidgetTester tester,
+  ) async {
+    await pumpPos(tester);
+
+    await tester.enterText(find.byKey(const Key('pos-scan')), 'Kopi');
+    await tester.pump(kPosScanAutoAddDelay + const Duration(milliseconds: 60));
+    await tester.pumpAndSettle();
+
+    // Saran tampil, tetapi keranjang tetap kosong sampai kasir memilih.
+    expect(find.text('Kopi Sachet'), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('pos-total'))).data,
+      'Rp 0',
+    );
+  });
+
+  testWidgets('desktop menampilkan dua panel tanpa overflow', (
+    WidgetTester tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 720);
+    addTearDown(tester.view.reset);
+
+    await pumpPos(tester);
+
+    expect(find.byKey(const Key('pos-scan')), findsOneWidget);
+    expect(find.byKey(const Key('pay-button')), findsOneWidget);
+    // Panel pembayaran berada di kanan area scan/keranjang.
+    final scanX = tester.getTopLeft(find.byKey(const Key('pos-scan'))).dx;
+    final payX = tester.getTopLeft(find.byKey(const Key('pay-button'))).dx;
+    expect(payX, greaterThan(scanX));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('desktop: fokus kembali ke scan setelah struk ditutup', (
+    WidgetTester tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 720);
+    addTearDown(tester.view.reset);
+
+    EditableText scanField() => tester.widget<EditableText>(
+      find.descendant(
+        of: find.byKey(const Key('pos-scan')),
+        matching: find.byType(EditableText),
+      ),
+    );
+
+    await pumpPos(tester);
+    expect(scanField().focusNode.hasFocus, isTrue);
+
+    await tester.enterText(find.byKey(const Key('pos-scan')), '8991234567890');
+    await tester.pump(kPosScanAutoAddDelay + const Duration(milliseconds: 60));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('paid-amount')), '5000');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Struk Pembayaran'), findsOneWidget);
+    await tester.tap(find.text('Selesai'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Struk Pembayaran'), findsNothing);
+    expect(scanField().focusNode.hasFocus, isTrue);
   });
 }

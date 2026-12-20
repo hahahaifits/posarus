@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kasir_app/domain/queries/pos_queries.dart';
 import 'package:kasir_app/domain/queries/product_queries.dart';
@@ -188,5 +190,64 @@ void main() {
     expect(find.text('Rincian ${sale.invoiceNumber}'), findsOneWidget);
     expect(find.textContaining('Status: Void'), findsOneWidget);
     expect(find.widgetWithText(Chip, 'Void'), findsOneWidget);
+  });
+
+  testWidgets('desktop: tombol Rincian eksplisit membuka dialog terbatas', (
+    WidgetTester tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 720);
+    addTearDown(tester.view.reset);
+
+    await pumpHistory(tester);
+
+    // Desktop tidak memakai swipe; tombol eksplisit jadi jalur utama.
+    expect(find.byType(Dismissible), findsNothing);
+    expect(find.byTooltip('Rincian'), findsOneWidget);
+
+    await tester.tap(find.byKey(Key('details-${sale.transactionId}')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(Dialog), findsOneWidget);
+    final dialogMaterial = find
+        .descendant(of: find.byType(Dialog), matching: find.byType(Material))
+        .first;
+    expect(tester.getSize(dialogMaterial).width, lessThanOrEqualTo(600));
+    expect(find.text('Rincian ${sale.invoiceNumber}'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.tapAt(const Offset(8, 8));
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsNothing);
+  });
+
+  testWidgets('desktop: klik kanan kartu menampilkan menu Rincian dan Void', (
+    WidgetTester tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 720);
+    addTearDown(tester.view.reset);
+
+    await pumpHistory(tester);
+
+    await tester.tap(find.text(sale.invoiceNumber), buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('history-menu-details')), findsOneWidget);
+    expect(find.byKey(const Key('history-menu-void')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('history-menu-details')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Rincian ${sale.invoiceNumber}'), findsOneWidget);
+    final dialogMaterial = find
+        .descendant(of: find.byType(Dialog), matching: find.byType(Material))
+        .first;
+    expect(tester.getSize(dialogMaterial).width, lessThanOrEqualTo(600));
+    expect(tester.takeException(), isNull);
   });
 }

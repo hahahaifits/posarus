@@ -3,6 +3,9 @@
 /// Keenam menu (POS, produk, stok, laporan, backup, pengaturan) sudah aktif.
 /// Profil toko dibaca ulang setiap kembali dari Pengaturan agar nama/zona waktu
 /// langsung terlihat tanpa membuka ulang database.
+///
+/// Layar lebar (desktop) membatasi konten 980 px dan menyusun menu dua kolom;
+/// layar sempit tetap satu kolom.
 library;
 
 import 'package:material_ui/material_ui.dart';
@@ -42,6 +45,21 @@ class HomeShell extends StatefulWidget {
 
   @override
   State<HomeShell> createState() => _HomeShellState();
+}
+
+/// Satu kartu menu utama.
+class _MenuItem {
+  const _MenuItem({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
 }
 
 class _HomeShellState extends State<HomeShell> {
@@ -168,6 +186,57 @@ class _HomeShellState extends State<HomeShell> {
     }
   }
 
+  List<_MenuItem> _menus(BuildContext context) => [
+    _MenuItem(
+      icon: Icons.point_of_sale,
+      title: 'Kasir / POS',
+      subtitle: 'Scan barcode, bayar, dan lihat struk',
+      onTap: () => _openPos(context),
+    ),
+    _MenuItem(
+      icon: Icons.inventory_2,
+      title: 'Produk',
+      subtitle: 'Tambah produk, satuan, barcode, dan harga jual',
+      onTap: () => _openProducts(context),
+    ),
+    _MenuItem(
+      icon: Icons.warehouse,
+      title: 'Stok & Gudang',
+      subtitle: 'Cek stok, riwayat mutasi, restok, koreksi, dan transfer',
+      onTap: () => _openStock(context),
+    ),
+    _MenuItem(
+      icon: Icons.bar_chart,
+      title: 'Laporan',
+      subtitle: 'Omzet, laba, nilai persediaan, terlaris, dan void',
+      onTap: () => _openReports(context),
+    ),
+    _MenuItem(
+      icon: Icons.backup,
+      title: 'Cadangan / Backup',
+      subtitle: 'Buat berkas .enc, cek cadangan terakhir, dan pulihkan',
+      onTap: () => _openBackup(context),
+    ),
+    _MenuItem(
+      icon: Icons.settings,
+      title: 'Pengaturan',
+      subtitle: 'Profil toko, identitas struk, PIN, dan diagnostik',
+      onTap: () => _openSettings(context),
+    ),
+  ];
+
+  Widget _menuCard(_MenuItem menu) {
+    return Card(
+      child: ListTile(
+        leading: Icon(menu.icon),
+        title: Text(menu.title),
+        subtitle: Text(menu.subtitle),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: menu.onTap,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -188,87 +257,57 @@ class _HomeShellState extends State<HomeShell> {
         ],
       ),
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            Text(
-              'Zona waktu: $_timezoneLabel',
-              style: theme.textTheme.bodySmall,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 980),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final wide = constraints.maxWidth >= 900;
+                final menus = _menus(context);
+                return ListView(
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    Text(
+                      'Zona waktu: $_timezoneLabel',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                    const SizedBox(height: 8),
+                    Text('Menu Utama', style: theme.textTheme.titleMedium),
+                    const SizedBox(height: 8),
+                    if (wide)
+                      Wrap(
+                        spacing: 12,
+                        runSpacing: 12,
+                        children: [
+                          for (final menu in menus)
+                            SizedBox(
+                              width: (constraints.maxWidth - 32 - 12) / 2,
+                              child: _menuCard(menu),
+                            ),
+                        ],
+                      )
+                    else
+                      for (final menu in menus) ...[
+                        _menuCard(menu),
+                        const SizedBox(height: 8),
+                      ],
+                    const SizedBox(height: 20),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: SizedBox(
+                        width: wide ? 240 : double.infinity,
+                        child: FilledButton.icon(
+                          onPressed: widget.onLock,
+                          icon: const Icon(Icons.lock_outline),
+                          label: const Text('Kunci / Keluar'),
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
             ),
-            const SizedBox(height: 8),
-            Text('Menu Utama', style: theme.textTheme.titleMedium),
-            const SizedBox(height: 8),
-            Card(
-              child: ListTile(
-                leading: const Icon(Icons.point_of_sale),
-                title: const Text('Kasir / POS'),
-                subtitle: const Text('Scan barcode, bayar, dan lihat struk'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => _openPos(context),
-              ),
-            ),
-            Card(
-              child: ListTile(
-                leading: const Icon(Icons.inventory_2),
-                title: const Text('Produk'),
-                subtitle: const Text(
-                  'Tambah produk, satuan, barcode, dan harga jual',
-                ),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => _openProducts(context),
-              ),
-            ),
-            Card(
-              child: ListTile(
-                leading: const Icon(Icons.warehouse),
-                title: const Text('Stok & Gudang'),
-                subtitle: const Text(
-                  'Cek stok, riwayat mutasi, restok, koreksi, dan transfer',
-                ),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => _openStock(context),
-              ),
-            ),
-            Card(
-              child: ListTile(
-                leading: const Icon(Icons.bar_chart),
-                title: const Text('Laporan'),
-                subtitle: const Text(
-                  'Omzet, laba, nilai persediaan, terlaris, dan void',
-                ),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => _openReports(context),
-              ),
-            ),
-            Card(
-              child: ListTile(
-                leading: const Icon(Icons.backup),
-                title: const Text('Cadangan / Backup'),
-                subtitle: const Text(
-                  'Buat berkas .enc, cek cadangan terakhir, dan pulihkan',
-                ),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => _openBackup(context),
-              ),
-            ),
-            Card(
-              child: ListTile(
-                leading: const Icon(Icons.settings),
-                title: const Text('Pengaturan'),
-                subtitle: const Text(
-                  'Profil toko, identitas struk, PIN, dan diagnostik',
-                ),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => _openSettings(context),
-              ),
-            ),
-            const SizedBox(height: 20),
-            FilledButton.icon(
-              onPressed: widget.onLock,
-              icon: const Icon(Icons.lock_outline),
-              label: const Text('Kunci / Keluar'),
-            ),
-          ],
+          ),
         ),
       ),
     );

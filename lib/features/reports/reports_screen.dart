@@ -77,6 +77,30 @@ class _ReportsScreenState extends State<ReportsScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final summary = _controller.summary;
+    final rangeCard = _buildRangeCard(context);
+    final errorCard = _controller.error == null
+        ? null
+        : Card(
+            color: theme.colorScheme.errorContainer,
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Text(_controller.error!, key: const Key('reports-error')),
+            ),
+          );
+    final summaryCard = summary == null
+        ? null
+        : _buildSummaryCard(context, summary);
+    final dailyCard = _controller.daily.isEmpty
+        ? null
+        : _buildDailyCard(context);
+    final inventoryCard = _controller.inventory == null
+        ? null
+        : _InventoryCard(report: _controller.inventory!);
+    final bestSellerCard = _BestSellerCard(rows: _controller.bestSellers);
+    final voidedCard = _VoidedCard(
+      rows: _controller.voided,
+      offset: _service.storeOffset,
+    );
     return Scaffold(
       appBar: AppBar(
         title: const Text('Laporan'),
@@ -89,174 +113,213 @@ class _ReportsScreenState extends State<ReportsScreen> {
         ],
       ),
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1100),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final wide = constraints.maxWidth >= 900;
+                return ListView(
+                  padding: const EdgeInsets.all(16),
                   children: [
+                    rangeCard,
+                    if (errorCard != null) ...[
+                      const SizedBox(height: 12),
+                      errorCard,
+                    ],
+                    if (wide)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 12),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                children: [
+                                  ?summaryCard,
+                                  if (inventoryCard != null) ...[
+                                    if (summaryCard != null)
+                                      const SizedBox(height: 12),
+                                    inventoryCard,
+                                  ],
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 16),
+                            Expanded(
+                              child: Column(
+                                children: [
+                                  ?dailyCard,
+                                  if (dailyCard != null)
+                                    const SizedBox(height: 12),
+                                  bestSellerCard,
+                                  const SizedBox(height: 12),
+                                  voidedCard,
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    else ...[
+                      if (summaryCard != null) ...[
+                        const SizedBox(height: 12),
+                        summaryCard,
+                      ],
+                      if (dailyCard != null) ...[
+                        const SizedBox(height: 12),
+                        dailyCard,
+                      ],
+                      if (inventoryCard != null) ...[
+                        const SizedBox(height: 12),
+                        inventoryCard,
+                      ],
+                      const SizedBox(height: 12),
+                      bestSellerCard,
+                      const SizedBox(height: 12),
+                      voidedCard,
+                    ],
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRangeCard(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Rentang tanggal (zona toko)',
+              style: theme.textTheme.titleSmall,
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    key: const Key('reports-from'),
+                    onPressed: () => _pickDay(from: true),
+                    icon: const Icon(Icons.event, size: 18),
+                    label: Text('Dari ${formatLocalDay(_controller.fromDay)}'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    key: const Key('reports-to'),
+                    onPressed: () => _pickDay(from: false),
+                    icon: const Icon(Icons.event, size: 18),
+                    label: Text('Sampai ${formatLocalDay(_controller.toDay)}'),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              children: [
+                ActionChip(
+                  label: const Text('Hari ini'),
+                  onPressed: _controller.presetToday,
+                ),
+                ActionChip(
+                  label: const Text('7 hari terakhir'),
+                  onPressed: () => _controller.presetLastDays(7),
+                ),
+                ActionChip(
+                  label: const Text('30 hari terakhir'),
+                  onPressed: () => _controller.presetLastDays(30),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSummaryCard(BuildContext context, SalesPeriodSummary summary) {
+    final theme = Theme.of(context);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Ringkasan penjualan', style: theme.textTheme.titleMedium),
+            const SizedBox(height: 8),
+            _ReportRow(
+              label: 'Jumlah transaksi',
+              value: '${summary.transactionCount}',
+            ),
+            _ReportRow(
+              label: 'Omzet',
+              value: formatRupiah(summary.revenue),
+              emphasize: true,
+              keyValue: const Key('reports-revenue'),
+            ),
+            _ReportRow(label: 'Modal (HPP)', value: formatRupiah(summary.cost)),
+            _ReportRow(
+              label: 'Laba kotor',
+              value: formatRupiah(summary.grossProfit),
+              emphasize: true,
+              keyValue: const Key('reports-profit'),
+            ),
+            if (summary.unknownCostItemCount > 0) ...[
+              const SizedBox(height: 8),
+              Container(
+                key: const Key('reports-cost-warning'),
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.secondaryContainer,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  '${summary.unknownCostItemCount} item terjual '
+                  'belum punya modal. Laba di atas bisa tampak lebih '
+                  'besar dari sebenarnya. Isi modal lewat restok atau '
+                  'koreksi stok.',
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDailyCard(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Rincian per hari', style: theme.textTheme.titleMedium),
+            const SizedBox(height: 6),
+            for (final day in _controller.daily)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 3),
+                child: Row(
+                  children: [
+                    Expanded(child: Text(_dayLabel(day.day))),
                     Text(
-                      'Rentang tanggal (zona toko)',
-                      style: theme.textTheme.titleSmall,
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            key: const Key('reports-from'),
-                            onPressed: () => _pickDay(from: true),
-                            icon: const Icon(Icons.event, size: 18),
-                            label: Text(
-                              'Dari ${formatLocalDay(_controller.fromDay)}',
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            key: const Key('reports-to'),
-                            onPressed: () => _pickDay(from: false),
-                            icon: const Icon(Icons.event, size: 18),
-                            label: Text(
-                              'Sampai ${formatLocalDay(_controller.toDay)}',
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      children: [
-                        ActionChip(
-                          label: const Text('Hari ini'),
-                          onPressed: _controller.presetToday,
-                        ),
-                        ActionChip(
-                          label: const Text('7 hari terakhir'),
-                          onPressed: () => _controller.presetLastDays(7),
-                        ),
-                        ActionChip(
-                          label: const Text('30 hari terakhir'),
-                          onPressed: () => _controller.presetLastDays(30),
-                        ),
-                      ],
+                      '${day.transactionCount} transaksi • '
+                      '${formatRupiah(day.totalAmount)}',
                     ),
                   ],
                 ),
               ),
-            ),
-            if (_controller.error != null) ...[
-              const SizedBox(height: 12),
-              Card(
-                color: theme.colorScheme.errorContainer,
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Text(
-                    _controller.error!,
-                    key: const Key('reports-error'),
-                  ),
-                ),
-              ),
-            ],
-            if (summary != null) ...[
-              const SizedBox(height: 12),
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Ringkasan penjualan',
-                        style: theme.textTheme.titleMedium,
-                      ),
-                      const SizedBox(height: 8),
-                      _ReportRow(
-                        label: 'Jumlah transaksi',
-                        value: '${summary.transactionCount}',
-                      ),
-                      _ReportRow(
-                        label: 'Omzet',
-                        value: formatRupiah(summary.revenue),
-                        emphasize: true,
-                        keyValue: const Key('reports-revenue'),
-                      ),
-                      _ReportRow(
-                        label: 'Modal (HPP)',
-                        value: formatRupiah(summary.cost),
-                      ),
-                      _ReportRow(
-                        label: 'Laba kotor',
-                        value: formatRupiah(summary.grossProfit),
-                        emphasize: true,
-                        keyValue: const Key('reports-profit'),
-                      ),
-                      if (summary.unknownCostItemCount > 0) ...[
-                        const SizedBox(height: 8),
-                        Container(
-                          key: const Key('reports-cost-warning'),
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: theme.colorScheme.secondaryContainer,
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            '${summary.unknownCostItemCount} item terjual '
-                            'belum punya modal. Laba di atas bisa tampak lebih '
-                            'besar dari sebenarnya. Isi modal lewat restok atau '
-                            'koreksi stok.',
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-            ],
-            if (_controller.daily.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Rincian per hari',
-                        style: theme.textTheme.titleMedium,
-                      ),
-                      const SizedBox(height: 6),
-                      for (final day in _controller.daily)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 3),
-                          child: Row(
-                            children: [
-                              Expanded(child: Text(_dayLabel(day.day))),
-                              Text(
-                                '${day.transactionCount} transaksi • '
-                                '${formatRupiah(day.totalAmount)}',
-                              ),
-                            ],
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-            if (_controller.inventory != null) ...[
-              const SizedBox(height: 12),
-              _InventoryCard(report: _controller.inventory!),
-            ],
-            const SizedBox(height: 12),
-            _BestSellerCard(rows: _controller.bestSellers),
-            const SizedBox(height: 12),
-            _VoidedCard(rows: _controller.voided, offset: _service.storeOffset),
           ],
         ),
       ),

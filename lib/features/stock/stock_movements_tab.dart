@@ -99,137 +99,142 @@ class _StockMovementsTabState extends State<StockMovementsTab> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-          child: Column(
-            children: [
-              DropdownButtonFormField<String?>(
-                key: ValueKey('movement-product-$_productId'),
-                initialValue: _productId,
-                isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'Filter produk',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-                items: [
-                  const DropdownMenuItem<String?>(
-                    value: null,
-                    child: Text('Semua produk'),
-                  ),
-                  for (final product in _products)
-                    DropdownMenuItem<String?>(
-                      value: product.productId,
-                      child: Text(product.name),
-                    ),
-                ],
-                onChanged: (value) {
-                  setState(() => _productId = value);
-                  _load();
-                },
-              ),
-              const SizedBox(height: 10),
-              Row(
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 980),
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: Column(
                 children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      key: const Key('movement-from'),
-                      onPressed: () => _pickDay(from: true),
-                      icon: const Icon(Icons.event, size: 18),
-                      label: Text('Dari ${formatLocalDay(_fromDay)}'),
+                  DropdownButtonFormField<String?>(
+                    key: ValueKey('movement-product-$_productId'),
+                    initialValue: _productId,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Filter produk',
+                      border: OutlineInputBorder(),
+                      isDense: true,
                     ),
+                    items: [
+                      const DropdownMenuItem<String?>(
+                        value: null,
+                        child: Text('Semua produk'),
+                      ),
+                      for (final product in _products)
+                        DropdownMenuItem<String?>(
+                          value: product.productId,
+                          child: Text(product.name),
+                        ),
+                    ],
+                    onChanged: (value) {
+                      setState(() => _productId = value);
+                      _load();
+                    },
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      key: const Key('movement-to'),
-                      onPressed: () => _pickDay(from: false),
-                      icon: const Icon(Icons.event, size: 18),
-                      label: Text('Sampai ${formatLocalDay(_toDay)}'),
-                    ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          key: const Key('movement-from'),
+                          onPressed: () => _pickDay(from: true),
+                          icon: const Icon(Icons.event, size: 18),
+                          label: Text('Dari ${formatLocalDay(_fromDay)}'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          key: const Key('movement-to'),
+                          onPressed: () => _pickDay(from: false),
+                          icon: const Icon(Icons.event, size: 18),
+                          label: Text('Sampai ${formatLocalDay(_toDay)}'),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 8),
-        if (_error != null)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Text(
-              _error!,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.error,
               ),
             ),
-          ),
-        Expanded(
-          child: _movements.isEmpty
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Text(
-                      'Belum ada mutasi stok pada rentang ini.',
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.bodyLarge,
-                    ),
+            const SizedBox(height: 8),
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Text(
+                  _error!,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: theme.colorScheme.error,
                   ),
-                )
-              : ListView.separated(
-                  padding: const EdgeInsets.all(16),
-                  itemCount: _movements.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 8),
-                  itemBuilder: (context, index) {
-                    final movement = _movements[index];
-                    final positive = movement.qtyDelta >= 0;
-                    return Card(
-                      child: ListTile(
-                        leading: CircleAvatar(
-                          backgroundColor: positive
-                              ? theme.colorScheme.primaryContainer
-                              : theme.colorScheme.errorContainer,
-                          child: Icon(
-                            positive ? Icons.south_west : Icons.north_east,
-                            size: 20,
-                          ),
-                        ),
-                        title: Text(
-                          '${movement.productName} • '
-                          '${signedQty(movement.qtyDelta)}',
-                        ),
-                        subtitle: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '${movementTypeLabel(movement.movementType)} • '
-                              '${movement.warehouseName}',
-                            ),
-                            Text(
-                              formatStoreDateTime(
-                                movement.createdAt,
-                                widget.service.storeOffset,
-                              ),
-                            ),
-                            if (movement.note != null &&
-                                movement.note!.trim().isNotEmpty)
-                              Text('Catatan: ${movement.note}'),
-                          ],
-                        ),
-                        trailing: movement.valueDelta == 0
-                            ? null
-                            : Text(
-                                formatRupiah(movement.valueDelta),
-                                style: theme.textTheme.bodySmall,
-                              ),
-                      ),
-                    );
-                  },
                 ),
+              ),
+            Expanded(
+              child: _movements.isEmpty
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Text(
+                          'Belum ada mutasi stok pada rentang ini.',
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.bodyLarge,
+                        ),
+                      ),
+                    )
+                  : ListView.separated(
+                      padding: const EdgeInsets.all(16),
+                      itemCount: _movements.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 8),
+                      itemBuilder: (context, index) {
+                        final movement = _movements[index];
+                        final positive = movement.qtyDelta >= 0;
+                        return Card(
+                          child: ListTile(
+                            leading: CircleAvatar(
+                              backgroundColor: positive
+                                  ? theme.colorScheme.primaryContainer
+                                  : theme.colorScheme.errorContainer,
+                              child: Icon(
+                                positive ? Icons.south_west : Icons.north_east,
+                                size: 20,
+                              ),
+                            ),
+                            title: Text(
+                              '${movement.productName} • '
+                              '${signedQty(movement.qtyDelta)}',
+                            ),
+                            subtitle: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${movementTypeLabel(movement.movementType)} • '
+                                  '${movement.warehouseName}',
+                                ),
+                                Text(
+                                  formatStoreDateTime(
+                                    movement.createdAt,
+                                    widget.service.storeOffset,
+                                  ),
+                                ),
+                                if (movement.note != null &&
+                                    movement.note!.trim().isNotEmpty)
+                                  Text('Catatan: ${movement.note}'),
+                              ],
+                            ),
+                            trailing: movement.valueDelta == 0
+                                ? null
+                                : Text(
+                                    formatRupiah(movement.valueDelta),
+                                    style: theme.textTheme.bodySmall,
+                                  ),
+                          ),
+                        );
+                      },
+                    ),
+            ),
+          ],
         ),
-      ],
+      ),
     );
   }
 }

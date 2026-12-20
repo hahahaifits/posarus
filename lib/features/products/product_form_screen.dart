@@ -312,9 +312,6 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final product = widget.product;
-    final baseName = _units.isEmpty ? '' : _units.first.name.text;
     return DismissKeyboard(
       child: Scaffold(
         appBar: AppBar(
@@ -323,176 +320,214 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
         body: SafeArea(
           child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text('Data Produk', style: theme.textTheme.titleMedium),
-                const SizedBox(height: 8),
-                TextField(
-                  key: const Key('product-name'),
-                  controller: _name,
-                  textCapitalization: TextCapitalization.words,
-                  decoration: const InputDecoration(
-                    labelText: 'Nama produk',
-                    hintText: 'Contoh: Kopi Sachet',
-                    border: OutlineInputBorder(),
-                  ),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 880),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final wide = constraints.maxWidth >= 860;
+                    final dataSection = _buildDataSection(context);
+                    final unitsSection = _buildUnitsSection(context);
+                    if (!wide) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          dataSection,
+                          const SizedBox(height: 16),
+                          unitsSection,
+                        ],
+                      );
+                    }
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(child: dataSection),
+                        const SizedBox(width: 24),
+                        Expanded(child: unitsSection),
+                      ],
+                    );
+                  },
                 ),
-                const SizedBox(height: 12),
-                // Kategori masih satu tingkat. Kategori bertingkat
-                // (induk -> sub-kategori) direncanakan lewat PR `schema_v3`.
-                TextField(
-                  key: const Key('product-category'),
-                  controller: _category,
-                  textCapitalization: TextCapitalization.words,
-                  decoration: const InputDecoration(
-                    labelText: 'Kategori (opsional)',
-                    hintText: 'Contoh: Minuman',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                if (_isEditing) ...[
-                  const SizedBox(height: 8),
-                  SwitchListTile(
-                    key: const Key('product-active'),
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Produk aktif'),
-                    subtitle: const Text(
-                      'Produk nonaktif tetap menyimpan riwayat, tetapi tidak '
-                      'muncul di kasir.',
-                    ),
-                    value: _isActive,
-                    onChanged: (value) => setState(() => _isActive = value),
-                  ),
-                ],
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'Satuan & Harga',
-                        style: theme.textTheme.titleMedium,
-                      ),
-                    ),
-                    TextButton.icon(
-                      onPressed: _busy ? null : _addUnit,
-                      icon: const Icon(Icons.add),
-                      label: const Text('Tambah satuan'),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                for (var index = 0; index < _units.length; index++)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: _UnitEditor(
-                      key: ValueKey(_units[index].key),
-                      draft: _units[index],
-                      index: index,
-                      baseUnitName: baseName,
-                      canRemove: !_units[index].isBaseUnit,
-                      onRemove: () => _removeUnit(index),
-                      onScanBarcode: () => _scanBarcodeForUnit(_units[index]),
-                    ),
-                  ),
-                if (!_isEditing) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    'Stok Awal (opsional)',
-                    style: theme.textTheme.titleMedium,
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Isi bila produk sudah punya stok. Nilai modal dipakai untuk '
-                    'menghitung laba, bukan harga jual.',
-                    style: theme.textTheme.bodySmall,
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          key: const Key('opening-qty'),
-                          controller: _openingQty,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(
-                            labelText: 'Jumlah stok awal',
-                            hintText: '0',
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: TextField(
-                          key: const Key('opening-total-value'),
-                          controller: _openingTotalValue,
-                          keyboardType: TextInputType.number,
-                          inputFormatters: const [RupiahInputFormatter()],
-                          decoration: const InputDecoration(
-                            labelText: 'Total modal',
-                            hintText: '0',
-                            prefixText: 'Rp ',
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-                if (_error != null) ...[
-                  const SizedBox(height: 12),
-                  Text(
-                    _error!,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: theme.colorScheme.error,
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 20),
-                FilledButton.icon(
-                  key: const Key('save-product'),
-                  onPressed: _busy ? null : _save,
-                  icon: _busy
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.save),
-                  label: Text(_busy ? 'Menyimpan...' : 'Simpan Produk'),
-                ),
-                if (product != null) ...[
-                  const SizedBox(height: 16),
-                  const Divider(),
-                  const SizedBox(height: 8),
-                  Text('Hapus Produk', style: theme.textTheme.titleSmall),
-                  const SizedBox(height: 4),
-                  Text(
-                    product.canDeletePermanently
-                        ? 'Produk ini belum punya riwayat stok/transaksi, jadi '
-                              'boleh dihapus permanen.'
-                        : 'Produk sudah punya riwayat stok/transaksi. Hapus '
-                              'permanen ditolak; nonaktifkan saja agar hilang dari '
-                              'kasir.',
-                    style: theme.textTheme.bodySmall,
-                  ),
-                  const SizedBox(height: 8),
-                  OutlinedButton.icon(
-                    key: const Key('delete-product'),
-                    onPressed: _busy ? null : _deletePermanently,
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: theme.colorScheme.error,
-                    ),
-                    icon: const Icon(Icons.delete_forever),
-                    label: const Text('Hapus Permanen'),
-                  ),
-                ],
-              ],
+              ),
             ),
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildDataSection(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('Data Produk', style: theme.textTheme.titleMedium),
+        const SizedBox(height: 8),
+        TextField(
+          key: const Key('product-name'),
+          controller: _name,
+          textCapitalization: TextCapitalization.words,
+          decoration: const InputDecoration(
+            labelText: 'Nama produk',
+            hintText: 'Contoh: Kopi Sachet',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 12),
+        // Kategori masih satu tingkat. Kategori bertingkat
+        // (induk -> sub-kategori) direncanakan lewat PR `schema_v3`.
+        TextField(
+          key: const Key('product-category'),
+          controller: _category,
+          textCapitalization: TextCapitalization.words,
+          decoration: const InputDecoration(
+            labelText: 'Kategori (opsional)',
+            hintText: 'Contoh: Minuman',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        if (_isEditing) ...[
+          const SizedBox(height: 8),
+          SwitchListTile(
+            key: const Key('product-active'),
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Produk aktif'),
+            subtitle: const Text(
+              'Produk nonaktif tetap menyimpan riwayat, tetapi tidak '
+              'muncul di kasir.',
+            ),
+            value: _isActive,
+            onChanged: (value) => setState(() => _isActive = value),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildUnitsSection(BuildContext context) {
+    final theme = Theme.of(context);
+    final product = widget.product;
+    final baseName = _units.isEmpty ? '' : _units.first.name.text;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text('Satuan & Harga', style: theme.textTheme.titleMedium),
+            ),
+            TextButton.icon(
+              onPressed: _busy ? null : _addUnit,
+              icon: const Icon(Icons.add),
+              label: const Text('Tambah satuan'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        for (var index = 0; index < _units.length; index++)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: _UnitEditor(
+              key: ValueKey(_units[index].key),
+              draft: _units[index],
+              index: index,
+              baseUnitName: baseName,
+              canRemove: !_units[index].isBaseUnit,
+              onRemove: () => _removeUnit(index),
+              onScanBarcode: () => _scanBarcodeForUnit(_units[index]),
+            ),
+          ),
+        if (!_isEditing) ...[
+          const SizedBox(height: 8),
+          Text('Stok Awal (opsional)', style: theme.textTheme.titleMedium),
+          const SizedBox(height: 4),
+          Text(
+            'Isi bila produk sudah punya stok. Nilai modal dipakai untuk '
+            'menghitung laba, bukan harga jual.',
+            style: theme.textTheme.bodySmall,
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  key: const Key('opening-qty'),
+                  controller: _openingQty,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Jumlah stok awal',
+                    hintText: '0',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: TextField(
+                  key: const Key('opening-total-value'),
+                  controller: _openingTotalValue,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: const [RupiahInputFormatter()],
+                  decoration: const InputDecoration(
+                    labelText: 'Total modal',
+                    hintText: '0',
+                    prefixText: 'Rp ',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+        if (_error != null) ...[
+          const SizedBox(height: 12),
+          Text(
+            _error!,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.error,
+            ),
+          ),
+        ],
+        const SizedBox(height: 20),
+        FilledButton.icon(
+          key: const Key('save-product'),
+          onPressed: _busy ? null : _save,
+          icon: _busy
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.save),
+          label: Text(_busy ? 'Menyimpan...' : 'Simpan Produk'),
+        ),
+        if (product != null) ...[
+          const SizedBox(height: 16),
+          const Divider(),
+          const SizedBox(height: 8),
+          Text('Hapus Produk', style: theme.textTheme.titleSmall),
+          const SizedBox(height: 4),
+          Text(
+            product.canDeletePermanently
+                ? 'Produk ini belum punya riwayat stok/transaksi, jadi '
+                      'boleh dihapus permanen.'
+                : 'Produk sudah punya riwayat stok/transaksi. Hapus '
+                      'permanen ditolak; nonaktifkan saja agar hilang dari '
+                      'kasir.',
+            style: theme.textTheme.bodySmall,
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            key: const Key('delete-product'),
+            onPressed: _busy ? null : _deletePermanently,
+            style: OutlinedButton.styleFrom(
+              foregroundColor: theme.colorScheme.error,
+            ),
+            icon: const Icon(Icons.delete_forever),
+            label: const Text('Hapus Permanen'),
+          ),
+        ],
+      ],
     );
   }
 }
@@ -628,6 +663,11 @@ class _UnitEditor extends StatelessWidget {
               controller: draft.barcode,
               decoration: InputDecoration(
                 labelText: 'Barcode (opsional)',
+                helperText:
+                    defaultTargetPlatform != TargetPlatform.android &&
+                        defaultTargetPlatform != TargetPlatform.iOS
+                    ? 'Scan dengan scanner USB atau ketik manual'
+                    : null,
                 border: const OutlineInputBorder(),
                 isDense: true,
                 suffixIcon: defaultTargetPlatform == TargetPlatform.android

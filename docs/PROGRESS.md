@@ -498,6 +498,11 @@ APK + exe terbangun. **Terpenuhi.**
 - **Tes:** `test/features/barcode_scan_test.dart` memakai pemindai palsu untuk
   memastikan hasil scan mengisi keranjang POS dan barcode satuan form produk,
   serta tombol kamera tidak muncul di Windows.
+- ⬜ **Sederhanakan scan kamera Android (backlog, dikerjakan terpisah setelah
+  branch polish Windows):** hapus mode scan sekali (satu barcode), jadikan mode
+  scan beruntun sebagai perilaku default dengan nama tombol **Scan barcode**,
+  lalu gabungkan tombol `pos-scan-camera` + `pos-scan-continuous` menjadi satu
+  tombol. Belum dikerjakan di branch `feat/windows-ui-polish`.
 
 ### Polish pra-v0.8 (✅ 20 Des 2026)
 - Status 20 Des 2026: **selesai**. `StoreBackupService.createBackup` kini
@@ -679,6 +684,86 @@ Lingkup: dua fitur kasir tanpa perubahan skema, tanpa paket baru (`mobile_scanne
   `noDuplicates`, sehingga barang yang tertahan di depan kamera tetap terhitung
   sekali setiap 1,2 dtk — sesuai spesifikasi. (3) Mode scan beruntun baru diuji
   dengan kamera palsu; uji kamera fisik Android belum dijalankan.
+
+### Gelombang 3 `0.8.3-alpha`: polish UI/UX Windows P0+P1 (✅ 20 Des 2026)
+Lingkup: perbaikan alur scanner USB + fokus desktop, tata letak dua panel/lebar
+maksimum di layar desktop, dan penyesuaian keyboard. Tanpa perubahan skema,
+tanpa paket baru, dan tanpa menyentuh `lib/core/db/`, `lib/core/crypto/`,
+`lib/domain/backup/`, `windows/CMakeLists.txt`, atau `windows/runner/*`.
+**Versi:** `pubspec.yaml` `0.8.2-alpha+2` -> **`0.8.3-alpha+3`**;
+`kAppVersion` -> **`'0.8.3-alpha'`** (tes `settings_screen_test.dart` ikut
+diperbarui).
+
+**P0 - scanner USB, fokus, dan keyboard**
+- **Auto-add barcode tanpa Enter (Kasir):** `onChanged` kolom `pos-scan`
+  memakai debounce `kPosScanAutoAddDelay = 150 ms` (`Timer`, dibatalkan saat
+  dispose/Enter/isi dikosongkan). Hanya barcode yang **sama persis** dengan
+  `product_units.barcode` yang ditambahkan otomatis; `_exactUnitForBarcode`
+  tidak lagi jatuh ke satuan dasar. Setelah cocok: item masuk keranjang, isian
+  dikosongkan, saran/error dibersihkan, dan fokus kembali ke kolom scan. Enter
+  susulan setelah auto-add tidak menambah qty kedua kali; mengetik nama produk
+  tetap hanya menampilkan saran (tidak auto-submit); Enter eksplisit yang gagal
+  memilih seluruh teks lalu mengembalikan fokus.
+- **Fokus desktop:** di `defaultTargetPlatform` non-Android/iOS, fokus awal
+  diminta lewat post-frame dan `_restoreScanFocusSoon()` mengembalikan fokus ke
+  `pos-scan` setelah struk ditutup, kembali dari `PosHistoryScreen`, memilih
+  satuan, serta menutup dialog qty/harga.
+- **`keyboard_dismiss.dart`:** di desktop, klik area kosong **tidak** mencabut
+  fokus (kecuali mobile atau `MediaQuery.viewInsetsOf(context).bottom > 0`,
+  mis. tablet Windows dengan keyboard layar terbuka).
+- **Enter = bayar:** `paid-amount` memakai `TextInputAction.done` +
+  `onSubmitted: (_) => _pay()`. Dialog struk: tombol `Selesai` `autofocus`,
+  Enter/Esc menutup dialog, lalu fokus balik ke scan.
+- **PIN:** `PinDotField.onSubmitted` disambungkan di `staff_pin_dialog.dart`
+  (Enter = Setujui), `setup_screen.dart`, dan `settings_screen.dart`
+  (Enter = simpan PIN).
+- **Kasir dua panel:** `LayoutBuilder` `>= 900` px memakai `Row` panel kiri
+  (`Expanded`: scan + saran + keranjang) dan panel kanan tetap 400 px (total,
+  uang dibayar, nominal cepat, centang tolak stok kurang, Bayar) tanpa batas
+  tinggi 62%; layar sempit tetap satu kolom dengan batas 62% tinggi.
+- **Riwayat desktop:** tombol **Rincian** eksplisit (`Icons.receipt_long`,
+  tooltip `Rincian`) di samping Void, menu klik kanan kartu (Rincian + Void
+  hanya untuk status `completed`), dan `Dismissible` hanya dipasang di
+  Android/iOS. Lebar >= 700 px menampilkan rincian sebagai `Dialog` dengan
+  `maxWidth: 600` (bukan bottom sheet penuh); daftar dibatasi 980 px.
+
+**P1 - lebar maksimum & tata letak desktop**
+- `home_shell.dart`: konten `maxWidth: 980`; >= 900 px keenam menu dua kolom;
+  Kunci/Keluar tidak selebar layar.
+- `settings_screen.dart`: `maxWidth: 960`; >= 900 px dua kolom (Profil Toko +
+  Identitas Struk kiri, Keamanan Admin + Diagnostik kanan), Info Sistem di
+  bawah. Dropdown zona waktu memakai `isExpanded: true` agar nama zona panjang
+  tidak overflow di kolom sempit.
+- `products_screen.dart`: `maxWidth: 980`; desktop memakai tombol
+  **Tambah Produk** di AppBar (FAB hanya mobile).
+- `product_form_screen.dart`: `maxWidth: 880`; >= 860 px dua kolom (data
+  produk | satuan/harga); barcode desktop ber-`helperText`
+  `Scan dengan scanner USB atau ketik manual`.
+- Stok: Ringkasan `maxWidth: 1000` + kartu dua kolom >= 1000 px; Riwayat
+  mutasi `maxWidth: 980`; form restok/koreksi/transfer `maxWidth: 700`; keadaan
+  kosong transfer `maxWidth: 520`.
+- `reports_screen.dart`: `maxWidth: 1100`; >= 900 px dua kolom (Ringkasan +
+  Nilai Persediaan kiri; Harian + Terlaris + Void kanan).
+- `backup_screen.dart`: `maxWidth: 980`; kartu Cadangan Otomatis + retensi
+  berdampingan dua kolom >= 720 px. Dropdown mode/retensi memakai
+  `isExpanded: true` untuk alasan yang sama.
+- `restore_from_backup_screen.dart`: `maxWidth: 780`.
+- `pin_dot_field.dart`: garis fokus tipis di desktop (opsional, tanpa
+  mengubah perilaku sentuh).
+
+**Tes & verifikasi**
+- Tes baru (+8) di `test/features/`: `pos_screen_test.dart` +5 (auto-add tanpa
+  Enter, Enter susulan tidak menambah qty, nama produk tidak auto-submit,
+  dua panel desktop tanpa overflow, fokus kembali ke scan setelah struk),
+  `pos_history_screen_test.dart` +2 (tombol Rincian -> dialog <= 600 px tanpa
+  `Dismissible` di desktop, klik kanan -> menu Rincian/Void), dan
+  `pin_dot_field_test.dart` +1 (Enter memanggil `onSubmitted` di desktop).
+- `dart format --output=none --set-exit-if-changed` pada file yang diubah =
+  **0 changed**; `flutter analyze` = **No issues found!**;
+  `flutter test --timeout 120s` = **419/419 lulus**.
+- `flutter build windows --debug` = **sukses 38,2 dtk**;
+  `build\windows\x64\runner\Debug\kasir_app.exe` = **1.029.120 byte**,
+  total folder `Debug` = **152.088.364 byte (145,0 MB)**.
 
 ### PR `schema_v3`: kategori produk bertingkat (belum dikerjakan)
 - Form produk masih memakai kategori datar (satu `TextField`), karena skema v2

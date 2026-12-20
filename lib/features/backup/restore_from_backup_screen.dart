@@ -277,170 +277,178 @@ class _RestoreFromBackupScreenState extends State<RestoreFromBackupScreen> {
       child: Scaffold(
         appBar: AppBar(title: const Text('Pulihkan dari Cadangan')),
         body: SafeArea(
-          child: ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              Text(
-                'Pilih berkas cadangan `.enc` milik toko ini. Cadangan tetap '
-                'terkunci walau disalin ke perangkat lain.',
-                style: theme.textTheme.bodyMedium,
-              ),
-              if (_busy) ...[
-                const SizedBox(height: 12),
-                const LinearProgressIndicator(),
-                const SizedBox(height: 8),
-                Text(
-                  _busyMessage ?? kWorkingText,
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.bodySmall,
-                ),
-              ],
-              if (_error != null) ...[
-                const SizedBox(height: 12),
-                Card(
-                  color: theme.colorScheme.errorContainer,
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Text(_error!, key: const Key('pre-restore-error')),
-                  ),
-                ),
-              ],
-              const SizedBox(height: 12),
-              Text(
-                'Berkas di folder cadangan',
-                style: theme.textTheme.titleSmall,
-              ),
-              const SizedBox(height: 6),
-              Card(
-                child: Column(
-                  children: [
-                    if (_files.isEmpty)
-                      const ListTile(
-                        title: Text(
-                          'Folder cadangan belum berisi berkas `.enc`. '
-                          'Tempel path berkas di bawah.',
-                        ),
-                      )
-                    else
-                      for (final file in _files)
-                        ListTile(
-                          key: Key('pre-restore-file-${file.name}'),
-                          leading: const Icon(Icons.lock),
-                          title: Text(file.name),
-                          subtitle: Text(
-                            '${formatFileSize(file.sizeBytes)} • '
-                            '${formatStoreDateTime(file.modifiedAt.toUtc(), kDefaultStoreTimezone)}',
-                          ),
-                          selected: _packagePath.text.trim() == file.path,
-                          onTap: _busy
-                              ? null
-                              : () => setState(() {
-                                  _packagePath.text = file.path;
-                                  _error = null;
-                                }),
-                        ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                key: const Key('pre-restore-path'),
-                controller: _packagePath,
-                enabled: !_busy,
-                decoration: const InputDecoration(
-                  labelText: 'Path berkas cadangan',
-                  hintText: r'Contoh: D:\Cadangan\posarus_....enc',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 780),
+              child: ListView(
+                padding: const EdgeInsets.all(16),
                 children: [
-                  ChoiceChip(
-                    key: const Key('pre-restore-use-password'),
-                    label: const Text('Kata sandi admin cadangan'),
-                    selected: !_useRecovery,
-                    onSelected: _busy
-                        ? null
-                        : (_) => setState(() {
-                            _useRecovery = false;
-                            _error = null;
-                          }),
+                  Text(
+                    'Pilih berkas cadangan `.enc` milik toko ini. Cadangan tetap '
+                    'terkunci walau disalin ke perangkat lain.',
+                    style: theme.textTheme.bodyMedium,
                   ),
-                  ChoiceChip(
-                    key: const Key('pre-restore-use-recovery'),
-                    label: const Text('Kunci pemulihan'),
-                    selected: _useRecovery,
-                    onSelected: _busy
-                        ? null
-                        : (_) => setState(() {
-                            _useRecovery = true;
-                            _error = null;
-                          }),
+                  if (_busy) ...[
+                    const SizedBox(height: 12),
+                    const LinearProgressIndicator(),
+                    const SizedBox(height: 8),
+                    Text(
+                      _busyMessage ?? kWorkingText,
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ],
+                  if (_error != null) ...[
+                    const SizedBox(height: 12),
+                    Card(
+                      color: theme.colorScheme.errorContainer,
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Text(
+                          _error!,
+                          key: const Key('pre-restore-error'),
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  Text(
+                    'Berkas di folder cadangan',
+                    style: theme.textTheme.titleSmall,
+                  ),
+                  const SizedBox(height: 6),
+                  Card(
+                    child: Column(
+                      children: [
+                        if (_files.isEmpty)
+                          const ListTile(
+                            title: Text(
+                              'Folder cadangan belum berisi berkas `.enc`. '
+                              'Tempel path berkas di bawah.',
+                            ),
+                          )
+                        else
+                          for (final file in _files)
+                            ListTile(
+                              key: Key('pre-restore-file-${file.name}'),
+                              leading: const Icon(Icons.lock),
+                              title: Text(file.name),
+                              subtitle: Text(
+                                '${formatFileSize(file.sizeBytes)} • '
+                                '${formatStoreDateTime(file.modifiedAt.toUtc(), kDefaultStoreTimezone)}',
+                              ),
+                              selected: _packagePath.text.trim() == file.path,
+                              onTap: _busy
+                                  ? null
+                                  : () => setState(() {
+                                      _packagePath.text = file.path;
+                                      _error = null;
+                                    }),
+                            ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    key: const Key('pre-restore-path'),
+                    controller: _packagePath,
+                    enabled: !_busy,
+                    decoration: const InputDecoration(
+                      labelText: 'Path berkas cadangan',
+                      hintText: r'Contoh: D:\Cadangan\posarus_....enc',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      ChoiceChip(
+                        key: const Key('pre-restore-use-password'),
+                        label: const Text('Kata sandi admin cadangan'),
+                        selected: !_useRecovery,
+                        onSelected: _busy
+                            ? null
+                            : (_) => setState(() {
+                                _useRecovery = false;
+                                _error = null;
+                              }),
+                      ),
+                      ChoiceChip(
+                        key: const Key('pre-restore-use-recovery'),
+                        label: const Text('Kunci pemulihan'),
+                        selected: _useRecovery,
+                        onSelected: _busy
+                            ? null
+                            : (_) => setState(() {
+                                _useRecovery = true;
+                                _error = null;
+                              }),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    key: const Key('pre-restore-secret'),
+                    controller: _secret,
+                    enabled: !_busy,
+                    obscureText: !_useRecovery && !_showSecret,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    decoration: InputDecoration(
+                      labelText: _useRecovery
+                          ? 'Kunci pemulihan (25 karakter)'
+                          : 'Kata sandi admin cadangan',
+                      border: const OutlineInputBorder(),
+                      suffixIcon: _useRecovery
+                          ? null
+                          : IconButton(
+                              key: const Key('pre-restore-secret-visibility'),
+                              tooltip: _showSecret
+                                  ? 'Sembunyikan kata sandi'
+                                  : 'Tampilkan kata sandi',
+                              onPressed: () =>
+                                  setState(() => _showSecret = !_showSecret),
+                              icon: Icon(
+                                _showSecret
+                                    ? Icons.visibility_off
+                                    : Icons.visibility,
+                              ),
+                            ),
+                    ),
+                  ),
+                  if (_storeExists) ...[
+                    const SizedBox(height: 12),
+                    PasswordField(
+                      controller: _activePassword,
+                      fieldKey: const Key('pre-restore-active-password'),
+                      enabled: !_busy,
+                      labelText: 'Kata sandi admin data saat ini',
+                      helperText:
+                          'Dipakai untuk membuat cadangan pengaman sebelum data '
+                          'diganti.',
+                    ),
+                  ],
+                  const SizedBox(height: 20),
+                  FilledButton.icon(
+                    key: const Key('pre-restore-submit'),
+                    onPressed: _busy ? null : _submit,
+                    icon: const Icon(Icons.restore),
+                    label: Text(_busy ? 'Memulihkan...' : 'Periksa & Pulihkan'),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    _storeExists
+                        ? 'Data toko yang sekarang diganti dengan isi cadangan. '
+                              'Cadangan pengaman dibuat lebih dulu bila memungkinkan.'
+                        : 'Belum ada data toko di perangkat ini, jadi cadangan '
+                              'langsung dipasang.',
+                    style: theme.textTheme.bodySmall,
                   ),
                 ],
               ),
-              const SizedBox(height: 8),
-              TextField(
-                key: const Key('pre-restore-secret'),
-                controller: _secret,
-                enabled: !_busy,
-                obscureText: !_useRecovery && !_showSecret,
-                autocorrect: false,
-                enableSuggestions: false,
-                decoration: InputDecoration(
-                  labelText: _useRecovery
-                      ? 'Kunci pemulihan (25 karakter)'
-                      : 'Kata sandi admin cadangan',
-                  border: const OutlineInputBorder(),
-                  suffixIcon: _useRecovery
-                      ? null
-                      : IconButton(
-                          key: const Key('pre-restore-secret-visibility'),
-                          tooltip: _showSecret
-                              ? 'Sembunyikan kata sandi'
-                              : 'Tampilkan kata sandi',
-                          onPressed: () =>
-                              setState(() => _showSecret = !_showSecret),
-                          icon: Icon(
-                            _showSecret
-                                ? Icons.visibility_off
-                                : Icons.visibility,
-                          ),
-                        ),
-                ),
-              ),
-              if (_storeExists) ...[
-                const SizedBox(height: 12),
-                PasswordField(
-                  controller: _activePassword,
-                  fieldKey: const Key('pre-restore-active-password'),
-                  enabled: !_busy,
-                  labelText: 'Kata sandi admin data saat ini',
-                  helperText:
-                      'Dipakai untuk membuat cadangan pengaman sebelum data '
-                      'diganti.',
-                ),
-              ],
-              const SizedBox(height: 20),
-              FilledButton.icon(
-                key: const Key('pre-restore-submit'),
-                onPressed: _busy ? null : _submit,
-                icon: const Icon(Icons.restore),
-                label: Text(_busy ? 'Memulihkan...' : 'Periksa & Pulihkan'),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                _storeExists
-                    ? 'Data toko yang sekarang diganti dengan isi cadangan. '
-                          'Cadangan pengaman dibuat lebih dulu bila memungkinkan.'
-                    : 'Belum ada data toko di perangkat ini, jadi cadangan '
-                          'langsung dipasang.',
-                style: theme.textTheme.bodySmall,
-              ),
-            ],
+            ),
           ),
         ),
       ),
