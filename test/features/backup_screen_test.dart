@@ -41,6 +41,7 @@ class _FakeStoreBackupService extends StoreBackupService {
     required AppSession session,
     required AppDataPaths paths,
     bool preRestore = false,
+    String? prefix,
   }) async {
     if (!files.any((file) => file.name == created.file.name)) {
       files.insert(0, created.file);

@@ -8,6 +8,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/services/app_bootstrap.dart';
+import '../../domain/services/store_backup_service.dart';
 import '../backup/backup_screen.dart';
 import '../pos/pos_screen.dart';
 import '../products/products_screen.dart';
@@ -52,22 +53,58 @@ class _HomeShellState extends State<HomeShell> {
   @override
   void initState() {
     super.initState();
-    if (!widget.showReadyBanner) {
-      return;
-    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) {
         return;
       }
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          const SnackBar(
-            content: Text('Aplikasi siap digunakan'),
-            duration: Duration(seconds: 3),
-          ),
-        );
+      if (widget.showReadyBanner) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              content: Text('Aplikasi siap digunakan'),
+              duration: Duration(seconds: 3),
+            ),
+          );
+      }
+      _runAutoBackupCheck();
     });
+  }
+
+  /// Memeriksa jadwal cadangan otomatis setelah sesi admin terbuka.
+  ///
+  /// Berjalan di latar belakang tanpa menahan login; kegagalan hanya menjadi
+  /// pemberitahuan ringan dan tidak pernah membuat aplikasi crash.
+  Future<void> _runAutoBackupCheck() async {
+    final StoreBackupService service;
+    try {
+      service = StoreBackupService();
+    } on Object {
+      return;
+    }
+    AutoBackupRunResult result;
+    try {
+      result = await service.runAutoBackupIfDue(
+        session: session,
+        paths: widget.paths,
+      );
+    } on Object {
+      return;
+    }
+    if (!mounted || !result.hasNotice) {
+      return;
+    }
+    final message =
+        result.errorMessage ??
+        (result.retention != null && result.retention!.deletedCount > 0
+            ? 'Cadangan otomatis dibuat. ${result.retention!.deletedCount} '
+                  'cadangan lama dibersihkan.'
+            : 'Cadangan otomatis sudah dibuat.');
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(content: Text(message), duration: const Duration(seconds: 4)),
+      );
   }
 
   Future<void> _changePassword(BuildContext context) async {

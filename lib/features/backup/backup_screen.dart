@@ -3,12 +3,16 @@ library;
 
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/utils/clock.dart';
 import '../../domain/backup/backup_manifest.dart';
 import '../../domain/services/app_bootstrap.dart';
+import '../../domain/services/staff_pin_service.dart';
 import '../../domain/services/store_backup_service.dart';
+import '../../domain/services/store_settings_service.dart';
+import '../auth/staff_pin_dialog.dart';
 import '../common/loading_texts.dart';
 import '../common/password_field.dart';
 import 'backup_controller.dart';
@@ -39,6 +43,11 @@ class _BackupScreenState extends State<BackupScreen> {
   late final BackupController _controller;
   late final bool _ownsController;
   final _manualPath = TextEditingController();
+  final _autoCustomDays = TextEditingController(text: '7');
+  final _retentionValue = TextEditingController(text: '5');
+  AutoBackupMode _autoMode = AutoBackupMode.off;
+  BackupRetentionMode _retentionMode = BackupRetentionMode.off;
+  bool _automationLoaded = false;
   bool _busy = false;
   String? _busyMessage;
   String? _error;
@@ -60,7 +69,24 @@ class _BackupScreenState extends State<BackupScreen> {
       _ownsController = false;
     }
     _controller.addListener(_onChanged);
-    _controller.refresh();
+    _loadAutomation();
+  }
+
+  Future<void> _loadAutomation() async {
+    await _controller.refresh();
+    if (!mounted) {
+      return;
+    }
+    final automation = _controller.automation;
+    setState(() {
+      if (automation != null) {
+        _autoMode = automation.autoBackup.mode;
+        _autoCustomDays.text = '${automation.autoBackup.customDays}';
+        _retentionMode = automation.retention.mode;
+        _retentionValue.text = '${automation.retention.value}';
+      }
+      _automationLoaded = true;
+    });
   }
 
   @override
@@ -70,6 +96,8 @@ class _BackupScreenState extends State<BackupScreen> {
       _controller.dispose();
     }
     _manualPath.dispose();
+    _autoCustomDays.dispose();
+    _retentionValue.dispose();
     super.dispose();
   }
 
@@ -119,6 +147,137 @@ class _BackupScreenState extends State<BackupScreen> {
           ),
         ],
       ),
+    );
+  }
+
+  void _showSnack(String message) {
+    if (!mounted) {
+      return;
+    }
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _saveAutoBackup() async {
+    final customDays = int.tryParse(_autoCustomDays.text.trim());
+    if (_autoMode == AutoBackupMode.custom &&
+        (customDays == null ||
+            customDays < kAutoBackupMinCustomDays ||
+            customDays > kAutoBackupMaxCustomDays)) {
+      _showSnack('Jumlah hari custom harus 1-365.');
+      return;
+    }
+    final saved = await _controller.saveAutoBackupConfig(
+      AutoBackupConfig(
+        mode: _autoMode,
+        customDays: customDays ?? kAutoBackupMaxCustomDays,
+      ),
+    );
+    if (!mounted) {
+      return;
+    }
+    final error = _controller.error;
+    _showSnack(
+      saved
+          ? 'Jadwal cadangan otomatis disimpan.'
+          : error ?? 'Jadwal cadangan otomatis gagal disimpan.',
+    );
+  }
+
+  /// Memastikan aksi retensi disetujui admin (PIN bila sudah diatur).
+  Future<bool> _verifyAdmin() async {
+    StaffPinStatus status;
+    try {
+      status = await _controller.readAdminPinStatus();
+    } on Object {
+      _showSnack('Status PIN admin tidak dapat dibaca. Coba lagi.');
+      return false;
+    }
+    if (!mounted) {
+      return false;
+    }
+    if (status.hasPin) {
+      return showStaffPinDialog(
+        context,
+        staffName: 'Admin',
+        onVerify: _controller.verifyAdminPin,
+      );
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        title: const Text('Konfirmasi Admin'),
+        content: const Text(
+          'PIN admin belum diatur. Sebagai admin, saya menyetujui '
+          'perubahan aturan pembersihan berkas cadangan lama.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            key: const Key('retention-admin-confirm'),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Saya Admin, Lanjutkan'),
+          ),
+        ],
+      ),
+    );
+    return confirmed ?? false;
+  }
+
+  BackupRetentionConfig? _retentionForm() {
+    if (_retentionMode == BackupRetentionMode.off) {
+      return const BackupRetentionConfig();
+    }
+    final value = int.tryParse(_retentionValue.text.trim());
+    if (value == null || value < 1) {
+      _showSnack('Nilai pembersihan cadangan minimal 1.');
+      return null;
+    }
+    return BackupRetentionConfig(mode: _retentionMode, value: value);
+  }
+
+  Future<void> _saveRetention() async {
+    final config = _retentionForm();
+    if (config == null) {
+      return;
+    }
+    if (!await _verifyAdmin() || !mounted) {
+      return;
+    }
+    final saved = await _controller.saveRetention(config, adminApproved: true);
+    if (!mounted) {
+      return;
+    }
+    final error = _controller.error;
+    _showSnack(
+      saved
+          ? 'Aturan pembersihan cadangan disimpan.'
+          : error ?? 'Aturan pembersihan cadangan gagal disimpan.',
+    );
+  }
+
+  Future<void> _runRetention() async {
+    if (!await _verifyAdmin() || !mounted) {
+      return;
+    }
+    final result = await _controller.applyRetention(adminApproved: true);
+    if (!mounted) {
+      return;
+    }
+    if (result == null) {
+      _showSnack(_controller.error ?? 'Pembersihan cadangan gagal.');
+      return;
+    }
+    _showSnack(
+      result.deletedCount > 0
+          ? '${result.deletedCount} cadangan lama dibersihkan. '
+                '${result.keptCount} berkas disisakan.'
+          : 'Tidak ada cadangan lama yang perlu dibersihkan.',
     );
   }
 
@@ -321,6 +480,155 @@ class _BackupScreenState extends State<BackupScreen> {
     widget.onRestoreComplete();
   }
 
+  Widget _buildAutomationCard(BuildContext context, ThemeData theme) {
+    final automation = _controller.automation;
+    final customDays = int.tryParse(_autoCustomDays.text.trim());
+    final intervalDays =
+        (_autoMode == AutoBackupMode.custom
+            ? customDays
+            : _autoMode.fixedIntervalDays) ??
+        0;
+    final lastRun = automation?.lastAutoBackupAt ?? automation?.lastBackupAt;
+    final timezone =
+        _controller.profile?.storeTimezone ?? widget.session.storeTimezone;
+    final String scheduleText;
+    if (_autoMode == AutoBackupMode.off) {
+      scheduleText = 'Cadangan otomatis sedang mati.';
+    } else if (lastRun == null) {
+      scheduleText =
+          'Cadangan pertama akan dibuat saat aplikasi dibuka kembali.';
+    } else {
+      final next = lastRun.add(Duration(days: intervalDays));
+      scheduleText =
+          'Perkiraan jadwal berikutnya: ${formatStoreDateTime(next.toUtc(), timezone)}.';
+    }
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('Cadangan Otomatis', style: theme.textTheme.titleMedium),
+            const SizedBox(height: 6),
+            Text(
+              'Aplikasi membuat cadangan `.enc` sendiri saat dibuka, tanpa '
+              'internet. Berkas memakai awalan `auto_`.',
+              style: theme.textTheme.bodySmall,
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<AutoBackupMode>(
+              key: const Key('auto-backup-mode'),
+              initialValue: _autoMode,
+              decoration: const InputDecoration(
+                labelText: 'Jadwal',
+                border: OutlineInputBorder(),
+              ),
+              items: [
+                for (final mode in AutoBackupMode.values)
+                  DropdownMenuItem(value: mode, child: Text(mode.label)),
+              ],
+              onChanged: (value) =>
+                  setState(() => _autoMode = value ?? AutoBackupMode.off),
+            ),
+            if (_autoMode == AutoBackupMode.custom) ...[
+              const SizedBox(height: 8),
+              TextFormField(
+                key: const Key('auto-backup-custom-days'),
+                controller: _autoCustomDays,
+                keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                onChanged: (_) => setState(() {}),
+                decoration: const InputDecoration(
+                  labelText: 'Setiap berapa hari (1-365)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
+            const SizedBox(height: 8),
+            Text(scheduleText, style: theme.textTheme.bodySmall),
+            const SizedBox(height: 8),
+            FilledButton.icon(
+              key: const Key('auto-backup-save'),
+              onPressed: _busy ? null : _saveAutoBackup,
+              icon: const Icon(Icons.schedule),
+              label: const Text('Simpan Jadwal'),
+            ),
+            const Divider(height: 32),
+            Text('Bersihkan Cadangan Lama', style: theme.textTheme.titleMedium),
+            const SizedBox(height: 6),
+            Text(
+              'Hanya berkas `.enc` di folder cadangan aplikasi yang disentuh. '
+              'Cadangan terbaru selalu disisakan, dan perubahan butuh izin '
+              'admin.',
+              style: theme.textTheme.bodySmall,
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<BackupRetentionMode>(
+              key: const Key('retention-mode'),
+              initialValue: _retentionMode,
+              decoration: const InputDecoration(
+                labelText: 'Aturan pembersihan',
+                border: OutlineInputBorder(),
+              ),
+              items: [
+                for (final mode in BackupRetentionMode.values)
+                  DropdownMenuItem(value: mode, child: Text(mode.label)),
+              ],
+              onChanged: (value) => setState(
+                () => _retentionMode = value ?? BackupRetentionMode.off,
+              ),
+            ),
+            if (_retentionMode != BackupRetentionMode.off) ...[
+              const SizedBox(height: 8),
+              TextFormField(
+                key: const Key('retention-value'),
+                controller: _retentionValue,
+                keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                decoration: InputDecoration(
+                  labelText: _retentionMode == BackupRetentionMode.count
+                      ? 'Jumlah cadangan yang disimpan'
+                      : 'Hapus cadangan lebih tua dari (hari)',
+                  border: const OutlineInputBorder(),
+                ),
+              ),
+            ],
+            if (automation?.retention.isEnabled == true &&
+                !automation!.retentionAuthorized) ...[
+              const SizedBox(height: 6),
+              Text(
+                'Aturan tersimpan belum disetujui admin. Simpan ulang dengan '
+                'izin admin sebelum pembersihan berjalan otomatis.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.error,
+                ),
+              ),
+            ],
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  key: const Key('retention-save'),
+                  onPressed: _busy ? null : _saveRetention,
+                  icon: const Icon(Icons.admin_panel_settings_outlined),
+                  label: const Text('Simpan dengan Izin Admin'),
+                ),
+                TextButton.icon(
+                  key: const Key('retention-run'),
+                  onPressed: _busy ? null : _runRetention,
+                  icon: const Icon(Icons.cleaning_services_outlined),
+                  label: const Text('Jalankan Sekarang'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -409,6 +717,16 @@ class _BackupScreenState extends State<BackupScreen> {
                 ),
               ),
             ),
+            const SizedBox(height: 16),
+            if (_automationLoaded)
+              _buildAutomationCard(context, theme)
+            else
+              const Card(
+                child: Padding(
+                  padding: EdgeInsets.all(16),
+                  child: Text('Memuat pengaturan cadangan otomatis...'),
+                ),
+              ),
             const SizedBox(height: 16),
             Text('Pulihkan Cadangan', style: theme.textTheme.titleMedium),
             const SizedBox(height: 6),

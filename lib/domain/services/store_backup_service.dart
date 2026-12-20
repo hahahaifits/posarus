@@ -31,6 +31,42 @@ const String kPreRestorePrefix = 'pre_restore_';
 /// Prefix berkas cadangan biasa.
 const String kRegularBackupPrefix = 'posarus_';
 
+/// Prefix berkas cadangan otomatis terjadwal.
+const String kAutoBackupPrefix = 'auto_';
+
+/// Prefix berkas cadangan yang boleh dihapus oleh retensi.
+const List<String> kManagedBackupPrefixes = <String>[
+  kRegularBackupPrefix,
+  kAutoBackupPrefix,
+  kPreRestorePrefix,
+];
+
+/// True bila [fileName] adalah berkas `.enc` milik folder cadangan aplikasi.
+bool isManagedBackupFileName(String fileName) =>
+    fileName.endsWith(kBackupFileExtension) &&
+    kManagedBackupPrefixes.any(fileName.startsWith);
+
+/// True bila cadangan otomatis sudah jatuh tempo.
+///
+/// [lastRunAt] boleh berasal dari `auto_backup_last_run_at` atau
+/// `last_backup_at`. Bila belum pernah ada cadangan, jadwal dianggap jatuh
+/// tempo supaya cadangan pertama langsung dibuat.
+bool isAutoBackupDue({
+  required AutoBackupConfig config,
+  required DateTime nowUtc,
+  DateTime? lastRunAt,
+}) {
+  final intervalDays = config.intervalDays;
+  if (intervalDays == null || intervalDays < 1) {
+    return false;
+  }
+  if (lastRunAt == null) {
+    return true;
+  }
+  final elapsed = nowUtc.toUtc().difference(lastRunAt.toUtc());
+  return elapsed >= Duration(days: intervalDays);
+}
+
 /// Batas atas berkas paket cadangan yang dibaca saat pratinjau (128 MiB).
 ///
 /// Berkas di atas batas ini ditolak sebelum `readAsBytes()` agar aplikasi tidak
@@ -78,6 +114,60 @@ final class StoreBackupOutcome {
 
   /// True bila `last_backup_at`/`last_backup_file` diperbarui.
   final bool updatedLastBackup;
+}
+
+/// Hasil pembersihan berkas cadangan lama.
+final class BackupRetentionResult {
+  const BackupRetentionResult({
+    required this.deletedCount,
+    required this.keptCount,
+    required this.failedCount,
+    required this.mode,
+  });
+
+  /// Jumlah berkas yang berhasil dihapus.
+  final int deletedCount;
+
+  /// Jumlah berkas yang disisakan.
+  final int keptCount;
+
+  /// Jumlah berkas yang gagal dihapus.
+  final int failedCount;
+
+  /// Mode retensi yang dipakai saat pembersihan.
+  final BackupRetentionMode mode;
+
+  /// True bila ada berkas yang gagal dihapus.
+  bool get hasFailures => failedCount > 0;
+}
+
+/// Hasil pemeriksaan cadangan otomatis saat sesi admin dibuka.
+final class AutoBackupRunResult {
+  const AutoBackupRunResult({
+    required this.ran,
+    this.outcome,
+    this.retention,
+    this.errorMessage,
+  });
+
+  /// True bila cadangan otomatis baru saja dibuat.
+  final bool ran;
+
+  /// Hasil cadangan bila [ran] true.
+  final StoreBackupOutcome? outcome;
+
+  /// Hasil pembersihan retensi pada kesempatan yang sama, bila ada.
+  final BackupRetentionResult? retention;
+
+  /// Pesan ramah bila cadangan otomatis gagal; tidak pernah memuat path.
+  final String? errorMessage;
+
+  /// True bila ada sesuatu yang perlu diberitahukan ke pengguna.
+  bool get hasNotice =>
+      ran ||
+      errorMessage != null ||
+      (retention?.deletedCount ?? 0) > 0 ||
+      (retention?.hasFailures ?? false);
 }
 
 /// Paket yang sudah diverifikasi dan siap dipulihkan.
@@ -249,6 +339,7 @@ class StoreBackupService {
     required AppSession session,
     required AppDataPaths paths,
     bool preRestore = false,
+    String? prefix,
   }) async {
     if (!session.isOpen) {
       throw const StoreBackupException(
@@ -265,7 +356,11 @@ class StoreBackupService {
         DiagnosticErrorCode.ioFailed,
       );
     }
-    final outputPath = _backupPath(directory, preRestore: preRestore);
+    final outputPath = _backupPath(
+      directory,
+      preRestore: preRestore,
+      prefix: prefix,
+    );
     final schemaVersion = session.database.userVersion;
     final stopwatch = Stopwatch()..start();
     final BackupResult result;
@@ -395,6 +490,223 @@ class StoreBackupService {
         modifiedAt: file.modified,
       ),
       updatedLastBackup: updated,
+    );
+  }
+
+  /// Memeriksa jadwal dan menjalankan cadangan otomatis bila sudah jatuh tempo.
+  ///
+  /// Dipanggil dengan aman setelah sesi admin terbuka (mis. dari `HomeShell`).
+  /// Kegagalan tidak pernah melempar exception ke UI: hasilnya membawa pesan
+  /// ramah tanpa path/nama toko. Bila retensi sudah disetujui admin, pembersihan
+  /// berkas lama ikut dijalankan pada kesempatan yang sama.
+  Future<AutoBackupRunResult> runAutoBackupIfDue({
+    required AppSession session,
+    required AppDataPaths paths,
+  }) async {
+    if (!session.isOpen) {
+      return const AutoBackupRunResult(ran: false);
+    }
+    final BackupAutomationSettings automation;
+    try {
+      automation = await settings.readBackupAutomation(session: session);
+    } on Object {
+      return const AutoBackupRunResult(
+        ran: false,
+        errorMessage:
+            'Jadwal cadangan otomatis tidak dapat dibaca. Buka menu Cadangan '
+            'untuk memeriksa pengaturan.',
+      );
+    }
+
+    final config = automation.autoBackup;
+    var ran = false;
+    StoreBackupOutcome? outcome;
+    String? errorMessage;
+    if (config.isEnabled) {
+      final now = clock.nowUtc();
+      final lastRun = automation.lastAutoBackupAt ?? automation.lastBackupAt;
+      if (isAutoBackupDue(config: config, nowUtc: now, lastRunAt: lastRun)) {
+        try {
+          outcome = await createBackup(
+            session: session,
+            paths: paths,
+            prefix: kAutoBackupPrefix,
+          );
+          ran = true;
+        } on StoreBackupException catch (error) {
+          errorMessage = error.message;
+        } on Object {
+          errorMessage =
+              'Cadangan otomatis belum berhasil. Buat cadangan manual dari '
+              'menu Cadangan.';
+        }
+        if (ran) {
+          try {
+            await settings.recordAutoBackupRun(
+              session: session,
+              atUtc: clock.nowUtc(),
+            );
+          } on Object {
+            // Status `last_backup_at` sudah tercatat oleh `createBackup`.
+          }
+        }
+      }
+    }
+
+    BackupRetentionResult? retention;
+    if (errorMessage == null &&
+        automation.retentionAuthorized &&
+        automation.retention.isEnabled) {
+      try {
+        retention = await applyRetention(
+          session: session,
+          paths: paths,
+          adminApproved: true,
+        );
+      } on Object {
+        // Pembersihan opsional tidak boleh menggagalkan cadangan otomatis.
+      }
+    }
+
+    return AutoBackupRunResult(
+      ran: ran,
+      outcome: outcome,
+      retention: retention,
+      errorMessage: errorMessage,
+    );
+  }
+
+  /// Membersihkan berkas cadangan lama sesuai aturan retensi tersimpan.
+  ///
+  /// Keamanan:
+  /// * wajib [adminApproved] (UI meminta PIN/konfirmasi admin lebih dulu),
+  /// * hanya berkas `.enc` di folder cadangan aplikasi dengan prefiks standar,
+  /// * selalu menyisakan minimal satu cadangan terbaru,
+  /// * berkas `last_backup_file` dan berkas terbaru tidak pernah dihapus,
+  /// * kegagalan per berkas dihitung, bukan melempar exception.
+  Future<BackupRetentionResult> applyRetention({
+    required AppSession session,
+    required AppDataPaths paths,
+    required bool adminApproved,
+  }) async {
+    if (!adminApproved) {
+      throw const StoreBackupException(
+        'Membersihkan cadangan lama butuh izin admin.',
+        DiagnosticErrorCode.unknown,
+      );
+    }
+    if (!session.isOpen) {
+      throw const StoreBackupException(
+        'Sesi sudah dikunci. Masuk kembali untuk membersihkan cadangan.',
+        DiagnosticErrorCode.unknown,
+      );
+    }
+    final automation = await settings.readBackupAutomation(session: session);
+    final config = automation.retention;
+    if (!config.isEnabled) {
+      return BackupRetentionResult(
+        deletedCount: 0,
+        keptCount: 0,
+        failedCount: 0,
+        mode: config.mode,
+      );
+    }
+
+    final stopwatch = Stopwatch()..start();
+    final schemaVersion = session.database.userVersion;
+    final List<BackupFileInfo> files;
+    try {
+      files = await listBackupFiles(paths);
+    } on StoreBackupException {
+      await _record(
+        paths: paths,
+        eventCode: 'retention_fail',
+        schemaVersion: schemaVersion,
+        durationMs: stopwatch.elapsedMilliseconds,
+        errorCode: DiagnosticErrorCode.ioFailed,
+      );
+      rethrow;
+    }
+    if (files.isEmpty) {
+      return BackupRetentionResult(
+        deletedCount: 0,
+        keptCount: 0,
+        failedCount: 0,
+        mode: config.mode,
+      );
+    }
+
+    final now = clock.nowUtc();
+    final managed = files
+        .where((file) => isManagedBackupFileName(file.name))
+        .toList();
+    if (managed.isEmpty) {
+      return BackupRetentionResult(
+        deletedCount: 0,
+        keptCount: files.length,
+        failedCount: 0,
+        mode: config.mode,
+      );
+    }
+    final protectedNames = <String>{
+      managed.first.name,
+      if (automation.lastBackupFile != null) automation.lastBackupFile!,
+    };
+    final candidates = <BackupFileInfo>[];
+    switch (config.mode) {
+      case BackupRetentionMode.off:
+        break;
+      case BackupRetentionMode.count:
+        final keep = config.value < 1 ? 1 : config.value;
+        for (var index = keep; index < managed.length; index++) {
+          final file = managed[index];
+          if (!protectedNames.contains(file.name)) {
+            candidates.add(file);
+          }
+        }
+        break;
+      case BackupRetentionMode.days:
+        final days = config.value < 1 ? 1 : config.value;
+        final cutoff = now.subtract(Duration(days: days));
+        for (var index = 1; index < managed.length; index++) {
+          final file = managed[index];
+          if (!protectedNames.contains(file.name) &&
+              file.modifiedAt.toUtc().isBefore(cutoff)) {
+            candidates.add(file);
+          }
+        }
+        break;
+    }
+
+    // Jaring pengaman terakhir: jangan pernah menghapus semua cadangan aplikasi.
+    final maxDeletable = managed.length - 1;
+    final selected = maxDeletable <= 0
+        ? const <BackupFileInfo>[]
+        : candidates.take(maxDeletable).toList();
+
+    var deleted = 0;
+    var failed = 0;
+    for (final file in selected) {
+      try {
+        await File(file.path).delete();
+        deleted++;
+      } on FileSystemException {
+        failed++;
+      }
+    }
+    final kept = files.length - deleted;
+    await _record(
+      paths: paths,
+      eventCode: failed > 0 ? 'retention_fail' : 'retention_ok',
+      schemaVersion: schemaVersion,
+      durationMs: stopwatch.elapsedMilliseconds,
+      errorCode: failed > 0 ? DiagnosticErrorCode.ioFailed : null,
+    );
+    return BackupRetentionResult(
+      deletedCount: deleted,
+      keptCount: kept,
+      failedCount: failed,
+      mode: config.mode,
     );
   }
 
@@ -813,22 +1125,27 @@ class StoreBackupService {
     }
   }
 
-  String _backupPath(Directory directory, {required bool preRestore}) {
+  String _backupPath(
+    Directory directory, {
+    required bool preRestore,
+    String? prefix,
+  }) {
     final stamp = clock
         .nowIso8601()
         .replaceAll(RegExp(r'[^0-9]'), '')
         .padRight(17, '0')
         .substring(0, 17);
-    final prefix = preRestore ? kPreRestorePrefix : kRegularBackupPrefix;
+    final effectivePrefix =
+        prefix ?? (preRestore ? kPreRestorePrefix : kRegularBackupPrefix);
     var candidate = File(
       '${directory.path}${Platform.pathSeparator}'
-      '$prefix${stamp}_${randomToken()}$kBackupFileExtension',
+      '$effectivePrefix${stamp}_${randomToken()}$kBackupFileExtension',
     );
     var counter = 1;
     while (candidate.existsSync()) {
       candidate = File(
         '${directory.path}${Platform.pathSeparator}'
-        '$prefix${stamp}_${randomToken()}-${counter++}$kBackupFileExtension',
+        '$effectivePrefix${stamp}_${randomToken()}-${counter++}$kBackupFileExtension',
       );
     }
     return candidate.path;

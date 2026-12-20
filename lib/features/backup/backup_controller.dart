@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/utils/clock.dart';
 import '../../core/utils/invoice_gen.dart';
 import '../../domain/services/app_bootstrap.dart';
+import '../../domain/services/staff_pin_service.dart';
 import '../../domain/services/store_backup_service.dart';
 import '../../domain/services/store_settings_service.dart';
 
@@ -35,6 +36,7 @@ class BackupController extends ChangeNotifier {
   final String appVersion;
 
   StoreProfile? _profile;
+  BackupAutomationSettings? _automation;
   List<BackupFileInfo> _files = const <BackupFileInfo>[];
   StoreBackupOutcome? _lastOutcome;
   bool _busy = false;
@@ -43,6 +45,7 @@ class BackupController extends ChangeNotifier {
   String? _notice;
 
   StoreProfile? get profile => _profile;
+  BackupAutomationSettings? get automation => _automation;
   List<BackupFileInfo> get files => _files;
   StoreBackupOutcome? get lastOutcome => _lastOutcome;
   bool get busy => _busy;
@@ -63,6 +66,7 @@ class BackupController extends ChangeNotifier {
   Future<void> refresh() async {
     try {
       _profile = await settings.readProfile(session: session, paths: paths);
+      _automation = await settings.readBackupAutomation(session: session);
       _files = await service.listBackupFiles(paths);
       _error = null;
     } on StoreBackupException catch (error) {
@@ -106,7 +110,117 @@ class BackupController extends ChangeNotifier {
     }
   }
 
-  /// Memverifikasi paket lalu menyiapkan pratinjau manifest.
+  /// Menyimpan jadwal cadangan otomatis lalu memuat ulang status.
+  Future<bool> saveAutoBackupConfig(AutoBackupConfig config) async {
+    if (_busy) {
+      return false;
+    }
+    _busy = true;
+    _error = null;
+    _notice = null;
+    _notify();
+    try {
+      await settings.saveAutoBackupConfig(
+        session: session,
+        paths: paths,
+        config: config,
+      );
+      _automation = await settings.readBackupAutomation(session: session);
+      _notice = config.isEnabled
+          ? 'Jadwal cadangan otomatis disimpan: ${config.mode.label}.'
+          : 'Cadangan otomatis dimatikan.';
+      return true;
+    } on SettingsException catch (error) {
+      _error = error.message;
+      return false;
+    } on Object {
+      _error = 'Jadwal cadangan otomatis gagal disimpan. Coba lagi.';
+      return false;
+    } finally {
+      _busy = false;
+      _notify();
+    }
+  }
+
+  /// Menyimpan aturan retensi. [adminApproved] harus true.
+  Future<bool> saveRetention(
+    BackupRetentionConfig config, {
+    required bool adminApproved,
+  }) async {
+    if (_busy) {
+      return false;
+    }
+    _busy = true;
+    _error = null;
+    _notice = null;
+    _notify();
+    try {
+      await settings.saveBackupRetention(
+        session: session,
+        paths: paths,
+        config: config,
+        adminApproved: adminApproved,
+      );
+      _automation = await settings.readBackupAutomation(session: session);
+      _notice = config.isEnabled
+          ? 'Aturan pembersihan cadangan disimpan.'
+          : 'Pembersihan cadangan otomatis dimatikan.';
+      return true;
+    } on SettingsException catch (error) {
+      _error = error.message;
+      return false;
+    } on Object {
+      _error = 'Aturan pembersihan cadangan gagal disimpan. Coba lagi.';
+      return false;
+    } finally {
+      _busy = false;
+      _notify();
+    }
+  }
+
+  /// Menjalankan pembersihan berkas cadangan lama. Butuh izin admin.
+  Future<BackupRetentionResult?> applyRetention({
+    required bool adminApproved,
+  }) async {
+    if (_busy) {
+      return null;
+    }
+    _busy = true;
+    _error = null;
+    _notice = null;
+    _notify();
+    try {
+      final result = await service.applyRetention(
+        session: session,
+        paths: paths,
+        adminApproved: adminApproved,
+      );
+      _files = await service.listBackupFiles(paths);
+      _notice = result.deletedCount > 0
+          ? '${result.deletedCount} cadangan lama dibersihkan. '
+                '${result.keptCount} berkas disisakan.'
+          : 'Tidak ada cadangan lama yang perlu dibersihkan.';
+      return result;
+    } on StoreBackupException catch (error) {
+      _error = error.message;
+      return null;
+    } on Object {
+      _error = 'Pembersihan cadangan lama gagal. Coba lagi.';
+      return null;
+    } finally {
+      _busy = false;
+      _notify();
+    }
+  }
+
+  /// Status PIN admin untuk menentukan cara verifikasi yang tepat.
+  Future<StaffPinStatus> readAdminPinStatus() =>
+      settings.readAdminPinStatus(session: session);
+
+  /// Verifikasi PIN admin untuk aksi retensi.
+  Future<StaffPinCheck> verifyAdminPin(String pin) =>
+      settings.verifyAdminPin(session: session, pin: pin);
+
   Future<RestorePreparation> prepareRestore({
     required String packagePath,
     String? adminPassword,

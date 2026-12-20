@@ -33,6 +33,8 @@ const Set<String> kDiagnosticEventCodes = <String>{
   'kdf_pin_timing',
   'settings_updated',
   'pin_unlocked',
+  'retention_ok',
+  'retention_fail',
   'diagnostic_export',
 };
 

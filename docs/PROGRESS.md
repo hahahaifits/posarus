@@ -567,6 +567,51 @@ perubahan skema, `pubspec.yaml`, `lib/core/`, maupun `lib/domain/backup/`.
   seluruh tes fitur yang disentuh lulus; build/test penuh dikerjakan di Tahap 3
   dan **✅** (lihat catatan Tahap 3 di `## Catatan`).
 
+### Gelombang 1 `0.8-alpha`: input qty, cadangan otomatis, retensi (✅ 20 Des 2026)
+Lingkup: tiga fitur pengguna baru tanpa perubahan skema, tanpa paket baru, dan
+tanpa menyentuh `lib/core/db/`, `lib/core/crypto/`, `lib/domain/backup/`,
+atau `lib/features/common/loading_texts.dart`.
+- **Input qty langsung (Kasir):** angka qty di baris keranjang kini tombol yang
+  membuka dialog `line-qty-input` (`TextInputType.number` +
+  `FilteringTextInputFormatter.digitsOnly`). Isian `0`/kosong menghapus baris
+  (sama seperti tombol `-` pada qty 1), isian di atas batas dijepit ke
+  `kPosMaxLineQty = 999999`, dan `FocusScope.of(context).unfocus()` dipanggil
+  setelah simpan. `PosController.setQty` ikut menjepit qty dan tetap memakai
+  jalur `_invalidateDraft()` + `notifyListeners()` sehingga subtotal/kembalian
+  dihitung ulang dalam satu perubahan state.
+- **Cadangan otomatis:** key `settings` baru `auto_backup_mode`
+  (`off|daily|weekly|monthly|custom`, default `off`),
+  `auto_backup_custom_days` (1-365), dan `auto_backup_last_run_at` (UTC
+  ISO-8601). `StoreBackupService.runAutoBackupIfDue` memeriksa jadwal dari
+  `auto_backup_last_run_at` atau `last_backup_at` (jatuh tempo: harian 1 hari,
+  mingguan 7, bulanan 30, custom N), membuat paket berawalan `auto_`, lalu
+  mencatat `last_backup_at`/`last_backup_file` + `auto_backup_last_run_at`.
+  Panggilan dipasang di post-frame `HomeShell.initState` sehingga tidak menahan
+  login; kegagalan hanya menjadi `SnackBar` ringan. Log memakai `backup_ok`/
+  `backup_fail` dengan `duration_ms` tanpa path/nama toko. UI di
+  `backup_screen.dart`: pilihan mode (`Mati`, `Harian`, `Mingguan`, `Bulanan`,
+  `Custom`), isian hari custom, dan perkiraan jadwal berikutnya.
+- **Retensi cadangan:** key `settings` baru `backup_retention_mode`
+  (`off|count|days`), `backup_retention_value` (>= 1), dan penanda
+  `backup_retention_authorized`. `StoreBackupService.applyRetention` menolak
+  tanpa izin admin, hanya mempertimbangkan `.enc` di folder cadangan aplikasi
+  dengan prefiks `posarus_`, `auto_`, atau `pre_restore_`, selalu menyisakan
+  minimal satu berkas terbaru plus `last_backup_file`, dan tidak pernah
+  menyentuh path manual di luar folder tersebut. Kegagalan hapus dihitung
+  (`failedCount`) dan log memakai `retention_ok`/`retention_fail` tanpa path.
+  UI menyimpan aturan lewat `showStaffPinDialog` bila PIN sudah diatur, atau
+  dialog konfirmasi admin eksplisit bila PIN belum diatur; tombol
+  **Jalankan Sekarang** memakai verifikasi yang sama.
+- **Tes baru:** `test/features/backup_automation_test.dart` (7: jatuh tempo
+  semua mode, awalan `auto_` + pencatatan waktu jalan, tidak jalan saat belum
+  jatuh tempo, penolakan retensi tanpa izin admin, retensi `count` hanya
+  menghapus `.enc` aplikasi, retensi `days` menyisakan terbaru, satu-satunya
+  cadangan tidak dihapus) dan `test/features/pos_screen_test.dart` +4 (qty 25
+  -> subtotal `Rp 125.000`, qty 0 menghapus baris, qty di atas batas dijepit
+  ke `999999`, non-digit diabaikan).
+  `test/features/backup_screen_test.dart` disesuaikan dengan parameter
+  `prefix` pada `createBackup`.
+
 ### PR `schema_v3`: kategori produk bertingkat (belum dikerjakan)
 - Form produk masih memakai kategori datar (satu `TextField`), karena skema v2
   hanya punya `products.category TEXT`. Kebutuhan dropdown induk ->
@@ -1244,3 +1289,20 @@ int divRoundHalfUp(int a, int b) {
   - Temuan: `kCreateBackupText` masih belum dirujuk `backup_screen.dart` (layar
     memakai `kWorkingText`); dibiarkan karena Tahap 3 tidak mengubah produksi,
     dicatat untuk polish berikutnya.
+- 20 Desember 2026: **Gelombang 1 `0.8-alpha`** (input qty langsung, cadangan
+  otomatis terjadwal, retensi cadangan berizin admin) selesai tanpa perubahan
+  skema/paket baru. Verifikasi berurutan:
+  - `dart format --output=none --set-exit-if-changed` pada 11 file `.dart`
+    yang dibuat/diubah = **Formatted 11 files (0 changed)**.
+  - `flutter analyze` = **No issues found!**
+  - `flutter test test/features --timeout 120s` = **149/149 lulus**
+    (`+149: All tests passed!`).
+  - `flutter test test/features/backup_automation_test.dart --timeout 120s` =
+    **7/7 lulus** saat verifikasi terarah.
+  - `flutter test test/features/pos_screen_test.dart
+    test/features/backup_screen_test.dart test/features/home_shell_test.dart
+    --timeout 120s` = **16/16 lulus** (`+16: All tests passed!`).
+  - Berkas terlarang (`docs/schema_v2.*`, `docs/architecture.md`,
+    `docs/rules.md`, `docs/acceptance_tests.md`, `lib/core/db/`,
+    `lib/core/crypto/`, `lib/domain/backup/`,
+    `lib/features/common/loading_texts.dart`, `pubspec.yaml`) tidak berubah.
