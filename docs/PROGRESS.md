@@ -31,7 +31,7 @@ Legenda: ✅ selesai | ▶ sedang dikerjakan | ⏭ berikutnya | ⬜ nanti | ⛔ 
 | 5 | `lib/domain/services/`: `costing.dart`, `post_sale`, `post_purchase`, `post_void`, `post_adjustment`, `post_transfer` | ✅ | `test/domain/` lolos (invarian nilai persediaan) |
 | 6 | `lib/domain/backup/`: audit cache, snapshot `VACUUM INTO`, `.enc`, manifest, restore | ✅ | `test/backup/` lolos (backup, restore, integrity_check) |
 | 7 | Fitur UI `lib/features/`: setup, auth, products, pos, stock, reports, backup, settings | ✅ | Tiap fitur: tes penerimaan terkait lolos |
-| 8 | Tes integrasi (5 kriteria) dan build APK + exe | ▶ | 5 kriteria lolos di Android dan Windows |
+| 8 | Tes integrasi (5 kriteria) dan build APK + exe | ✅ | 5 kriteria lolos di Android dan Windows |
 
 ## Bagian 0: Scaffold proyek, folder, dependensi ✅
 - Proyek Flutter `kasir_app`: folder `docs/ spike/ lib/core lib/domain lib/features test/`.
@@ -200,13 +200,19 @@ termasuk cross-header transplant test).
 ## Bagian 7: Fitur UI `lib/features/` ✅
 **DITUTUP ✅ (20 Des 2026): Gelombang 1-4 selesai dan sudah ter-commit —
 `setup`, `auth`, `products`, `pos`, `stock`, `reports`, `backup`, `settings`
-semua berfungsi di `HomeShell` — ditambah polish pra-v0.8 (batas baca berkas
-cadangan 128 MiB di `prepareRestore` dan anotasi `@internal` pada
-`AppSession.withDekHex()`). Pintu keluar Bagian 7 (tiap fitur: tes penerimaan
-terkait lolos) terpenuhi: `flutter analyze` bersih dan seluruh
-`flutter test test/features` lulus. Backlog `### Polish pra-v0.8` (mapping
-`BackupException` I/O ke `formatInvalid`) **sengaja tetap terbuka** dan wajib
-dikerjakan sebelum build APK/EXE Bagian 8.**
+semua berfungsi di `HomeShell`, dan audit read-only Gelombang 4 berstatus
+**SIAP COMMIT** — ditambah polish pra-v0.8 (batas baca berkas cadangan 128 MiB
+di `prepareRestore` dan anotasi `@internal` pada `AppSession.withDekHex()`).
+Verifikasi: suite penuh pra-polish **342/342** (`--timeout 120s`); pasca-polish
+`dart format` **0 changed**, `flutter analyze` bersih,
+`store_backup_service_test` **8/8**, dan `backup_screen_test` **4/4**. Pintu
+keluar Bagian 7 (tiap fitur: tes penerimaan terkait lolos) terpenuhi. Backlog
+`### Polish pra-v0.8` (mapping `BackupException` I/O ke `formatInvalid` saat
+itu masih terbuka) **ditutup ✅ pada 20 Des 2026** — lihat catatan Bagian 8.**
+
+**Catatan penutupan 20 Des 2026:** setelah polish `createBackup` selesai,
+`store_backup_service_test` menjadi **10/10**, tes integrasi Bagian 8 ditambah
+**1**, dan suite penuh menjadi **346/346** dengan `--timeout 120s`.
 
 **Syarat masuk TERPENUHI (19 Des 2026): kedua gerbang tertunda Bagian 1 sudah ✅
 — `1c-app-windows` (`flutter run -d windows`, build debug 11,4 dtk) dan
@@ -421,9 +427,52 @@ pada saat itu; status akhirnya ✅ lihat catatan penutupan di atas.**
     disentuh (0 changed), `flutter analyze` (No issues), `flutter test
     test/features/store_backup_service_test.dart --timeout 120s` (8/8).
 
-## Bagian 8: Tes integrasi dan build ⬜
+## Bagian 8: Tes integrasi dan build ✅
 Pintu keluar: 5 kriteria `acceptance_tests.md` lolos di Android dan Windows,
-APK + exe terbangun.
+APK + exe terbangun. **Terpenuhi.**
+
+**Progres 20 Des 2026 (otomatis, saat itu Bagian 8 belum ditutup):**
+- `test/integration/one_device_acceptance_test.dart` — 1 tes end-to-end
+  Acceptance A+B: setup + recovery key, produk + stok awal atomik (cache =
+  buku besar), restok idempoten, jual multi-satuan, double-submit tidak
+  menggandakan baris/mutasi (AT-01), payload bentrok ditolak
+  `IdempotencyConflictException`, void lewat PIN admin (PIN salah ditolak,
+  backoff 1; PIN benar lolos; void ulang ditolak), batas hari WIB (16:59Z vs
+  17:01Z) pada nomor invoice + laporan, hapus permanen produk berriwayat
+  ditolak `ProductInUseException`, backup `.enc`, mutasi data pasca-backup,
+  restore negatif (password salah & paket rusak tidak menyentuh DB/sesi),
+  restore valid + cadangan pengaman pra-restore, login ulang, lalu seluruh
+  state kanonik kembali ke titik backup dengan `PRAGMA cipher_version` aktif,
+  `integrity_check` ok, tanpa pelanggaran FK, dan audit cache bersih (AT-04,
+  AT-DB). Log diagnostik diperiksa hanya berisi allowlist dan tanpa
+  password/nama toko.
+- Verifikasi: `dart format --output=none --set-exit-if-changed` pada 3 file
+  yang disentuh (0 changed), `flutter analyze` (No issues found!),
+  `flutter test --timeout 120s` = **346/346 lulus**, `dart run
+  spike/sqlcipher_check.dart` = **LULUS** (25 pemeriksaan),
+  `flutter build windows` = **sukses** (76,5 dtk;
+  `build\windows\x64\runner\Release\kasir_app.exe`, total folder 32,9 MB,
+  `sqlcipher.dll` 4,64 MB), dan `flutter build apk --debug` = **sukses**
+  (180,2 dtk; `build\app\outputs\flutter-apk\app-debug.apk`, 185,12 MB).
+- **Uji manual fisik (20 Des 2026) — gerbang terakhir ✅:**
+  - **Android — Infinix X6528B, `app-debug.apk` (185,12 MB):** cold start
+    ~8 dtk (bias build debug; harus diukur ulang di build release), login
+    PBKDF2 ~6 dtk (> 3 dtk sesuai catatan `os_keystore` yang ditunda ke branch
+    terpisah), backup **997 ms**, backup pengaman pra-restore **286 ms**,
+    restore **949 ms**. Ekspor diagnostik tersanitasi bersih
+    (`diagnostics.json`, schema v2).
+  - **Windows — `kasir_app.exe` Release (total folder 32,9 MB):** cold start
+    < 6 dtk, login PBKDF2 ~4 dtk, backup **53 ms**, backup pengaman pra-restore
+    **87 ms**, restore **286 ms**. Ekspor diagnostik tersanitasi bersih
+    (`diagnostics_20261220014332213.json`, schema v2).
+  - **Seluruh skenario manual A+B dikonfirmasi lolos oleh pemilik:** mode
+    pesawat, idempotensi double-tap, void/PIN salah, restore negatif, serta cek
+    header DB non-plain dan tanpa `-wal` sisa.
+- Bagian 8 **ditutup ✅ (20 Des 2026)** setelah uji manual fisik di kedua
+  platform di atas selesai dan dikonfirmasi pemilik. Catatan jujur: angka cold
+  start Android masih dari build debug, dan durasi KDF Android ~6 dtk melewati
+  target 3 dtk karena `os_keystore` masih ditunda (lihat Backlog
+  pasca-Bagian 8 dan `docs/architecture.md` §10).
 
 ## Backlog Lanjutan (di luar alur aktif Bagian 0–8)
 
@@ -438,15 +487,36 @@ APK + exe terbangun.
   Tag `54` integer rupiah, hitung ulang CRC16-CCITT; wajib validasi CRC16 saat
   simpan `qris_static_payload` di `settings`; konfirmasi tetap manual oleh kasir).
 
-### Polish pra-v0.8 (TERBUKA; wajib sebelum build APK/EXE Bagian 8)
-- Status 20 Des 2026: belum dikerjakan, sengaja dibiarkan terbuka saat Bagian 7
-  ditutup. Tidak menahan masuk Bagian 8, tetapi wajib ✅ sebelum build APK/EXE.
-- Perbaiki pemetaan kode log `BackupException` di
-  `StoreBackupService.createBackup`: error I/O saat snapshot/paket saat ini jatuh
-  ke `DiagnosticErrorCode.formatInvalid` (`on BackupException`), padahal
-  seharusnya `ioFailed`. Perlu memisahkan kegagalan I/O dari kegagalan format
-  (mis. turunan exception khusus atau pengecekan kode) tanpa mengubah pesan
-  ramah yang tampil ke UI.
+### Polish pra-v0.8 (✅ 20 Des 2026)
+- Status 20 Des 2026: **selesai**. `StoreBackupService.createBackup` kini
+  memetakan `BackupFormatException` ke `formatInvalid`, sedangkan
+  `BackupException` generik (kegagalan snapshot `VACUUM INTO`, paket,
+  `auth_meta`, atau penulisan berkas) ke `ioFailed` dengan pesan UI tetap
+  tersanitasi; pesan mentah exception tidak lagi diteruskan ke UI maupun log.
+  Dua tes baru di `test/features/store_backup_service_test.dart` mengunci
+  perilaku ini (termasuk log `backup_fail`/`io_failed` tanpa path/password).
+- Temuan sisa (belum diubah, di luar lingkup polish; kandidat v0.8.x): di
+  `executeRestore`, `BackupException`/`BackupWriteException` yang dilempar
+  `restoreService.restore` (mis. `writeBytesAtomically`/`replaceFile` gagal)
+  bukan turunan `RestoreException`, sehingga jatuh ke `on Object` ->
+  `unknown`, bukan `ioFailed`. Pesan yang tampil tetap generik/tersanitasi.
+  `_errorCodeForRestore` juga memilih `versionNewer` lewat pencocokan substring
+  pesan Indonesia ('lebih baru'/'lebih besar') — rapuh bila teks pesan diubah.
+
+### Polish pasca-Bagian 8 (`0.8-alpha`)
+- `executeRestore`: petakan `BackupException`/`BackupWriteException` yang
+  dilempar `restoreService.restore` (mis. `writeBytesAtomically`/`replaceFile`
+  gagal) ke `ioFailed`, bukan jatuh ke `on Object` -> `unknown`, agar jalur I/O
+  restore setara dengan `createBackup`.
+- `_errorCodeForRestore`: ganti pencocokan substring pesan Indonesia
+  ('lebih baru'/'lebih besar') untuk `versionNewer` dengan penanda terstruktur
+  (tipe/kode exception) supaya tidak rapuh saat teks pesan diubah.
+- Catat `kdf_pwd_timing` juga di alur login `unlockWithPassword`
+  (`app_bootstrap.dart`), bukan hanya di ganti kata sandi
+  (`store_settings_service.dart`), agar durasi PBKDF2 pada login selalu terekam
+  di Diagnostik.
+- Ukur ulang cold start pada `apk --release` (signed) sebelum pilot 1–3 toko;
+  angka ~8 dtk saat ini berasal dari `app-debug.apk` dan bias build debug.
 
 ### Pasca-v1.0
 - **Bagian 8.5:** Cetak struk thermal fisik (ESC/POS Bluetooth Android / USB
@@ -840,8 +910,9 @@ int divRoundHalfUp(int a, int b) {
   kriteria + build APK/EXE) ditandai ▶ sesuai aturan transisi bagian.
   - Rekap: Gelombang 1 (setup + auth + shell), Gelombang 2 (`products` + `pos`),
     Gelombang 3 (`stock` + `reports`), dan Gelombang 4 (`backup` + `settings`)
-    selesai dan sudah ter-commit (commit terakhir `a5b7e8e`), keenam menu
-    `HomeShell` aktif, dan `lib/features/` tetap nol impor `core/db/`.
+    selesai dan sudah ter-commit (commit terakhir `a5b7e8e`), audit read-only
+    Gelombang 4 **SIAP COMMIT**, keenam menu `HomeShell` aktif, dan
+    `lib/features/` tetap nol impor `core/db/`.
   - Polish pra-v0.8 ter-commit di commit yang sama: batas baca berkas cadangan
     128 MiB (`kMaxBackupFileBytes` + cek `file.length()` sebelum
     `readAsBytes()` di `prepareRestore`, log `restore_fail`/`format_invalid`)
@@ -858,3 +929,62 @@ int divRoundHalfUp(int a, int b) {
     Bagian 8, tetapi wajib ✅ sebelum build APK/EXE.
   - Tidak ada file kode yang diubah pada langkah penutupan ini; tidak ada
     `git add`/`git commit`/`git push`.
+- 20 Desember 2026: **Bagian 8 tahap otomatis** (tes integrasi + polish +
+  build); saat itu Bagian 8 tetap ▶ karena uji manual perangkat belum
+  dijalankan (kini ✅ — lihat catatan penutupan di bawah).
+  - `lib/domain/services/store_backup_service.dart`: `createBackup` memisahkan
+    `on BackupFormatException` -> `formatInvalid` dari `on BackupException` ->
+    `ioFailed`; jalur I/O memakai pesan tetap "Cadangan gagal ditulis. Periksa
+    ruang penyimpanan lalu coba lagi." sehingga path/rollback/password tidak
+    bocor ke UI atau log. `BackupWriteException` dan `BackupAuditException`
+    tetap ditangani lebih dulu seperti sebelumnya.
+  - `test/features/store_backup_service_test.dart`: +2 tes memakai fake
+    `_ThrowingBackupService`; memastikan `ioFailed` + log
+    `backup_fail`/`io_failed` tanpa rahasia, dan `BackupFormatException` tetap
+    `formatInvalid` (10/10 lulus untuk berkas ini).
+  - `test/integration/one_device_acceptance_test.dart` (baru): 1 tes
+    end-to-end Acceptance A+B seperti dirinci di bagian Bagian 8 di atas.
+    Jam UTC dapat dimajukan untuk membuktikan batas hari WIB, KDF memakai 20
+    iterasi, dan helper `_coreState()` membandingkan tabel inti sebelum backup
+    vs sesudah restore. Satu ekspektasi biaya diperbaiki saat penulisan:
+    `lastCost` disimpan per satuan dasar (`100.000/24 -> 4.167`), bukan per dus.
+  - Verifikasi lengkap: `dart format --output=none --set-exit-if-changed`
+    (0 changed), `flutter analyze` (No issues found!), `flutter test
+    --timeout 120s` = **346/346 lulus** (342 pra-polish + 1 tes batas ukuran
+    + 2 tes mapping + 1 tes integrasi), `dart run spike/sqlcipher_check.dart` =
+    **LULUS: 25 pemeriksaan** (4 log `hmac check failed` adalah tes negatif),
+    `flutter build windows` = sukses 76,5 dtk, `flutter build apk --debug` =
+    sukses 180,2 dtk.
+  - Artefak: `build\windows\x64\runner\Release\kasir_app.exe` (90.624 byte;
+    total folder Release 32,9 MB, berisi `sqlcipher.dll` 4,64 MB dan
+    `flutter_windows.dll` 20,35 MB) serta
+    `build\app\outputs\flutter-apk\app-debug.apk` (194.115.668 byte /
+    185,12 MB, debug signing bawaan; konfigurasi signing rilis tidak diubah).
+  - Temuan sisa didokumentasikan di `### Polish pra-v0.8` (pemetaan
+    `executeRestore` untuk `BackupException` I/O -> `unknown`, dan
+    `_errorCodeForRestore` yang mencocokkan substring pesan).
+  - Tidak ada `git add`/`git commit`/`git push`; tidak ada perubahan pada
+    `docs/architecture.md`, `docs/rules.md`, `docs/schema_v2.*`,
+    `docs/acceptance_tests.md`, `pubspec.yaml`, `README.md`, `lib/core/db/`,
+    `lib/core/crypto/`, `lib/domain/backup/`, `lib/features/`, atau
+    `test/crypto/`.
+- 20 Desember 2026: **Bagian 8 DITUTUP (✅)** setelah uji manual fisik di
+  Android dan Windows dikonfirmasi pemilik.
+  - Android (Infinix X6528B, `app-debug.apk` 185,12 MB): cold start ~8 dtk
+    (bias debug), login PBKDF2 ~6 dtk, backup 997 ms, pra-restore 286 ms,
+    restore 949 ms; ekspor `diagnostics.json` (schema v2) bersih/tersanitasi.
+  - Windows (`kasir_app.exe` Release, folder 32,9 MB): cold start < 6 dtk,
+    login PBKDF2 ~4 dtk, backup 53 ms, pra-restore 87 ms, restore 286 ms;
+    ekspor `diagnostics_20261220014332213.json` (schema v2) bersih/tersanitasi.
+  - Skenario manual A+B (mode pesawat, idempotensi double-tap, void/PIN salah,
+    restore negatif, header DB non-plain & tanpa `-wal` sisa) semua lolos.
+  - Backlog baru `### Polish pasca-Bagian 8 (0.8-alpha)` mencatat 4 item sisa:
+    pemetaan `executeRestore` ke `ioFailed`, penggantian pencocokan substring
+    `_errorCodeForRestore`, pencatatan `kdf_pwd_timing` di `unlockWithPassword`,
+    dan pengukuran ulang cold start di `apk --release` signed sebelum pilot.
+  - Tidak ada bagian 9 aktif: seluruh sisa pekerjaan berada di Backlog Lanjutan
+    (`MVP ringan`, `Polish pasca-Bagian 8`, `Pasca-v1.0`), jadi tidak ada tanda
+    ▶ baru yang dipasang (aturan transisi bagian tidak berlaku untuk Bagian 8
+    sebagai bagian terakhir alur 0–8).
+  - Hanya `docs/PROGRESS.md` yang diubah; tidak ada file kode yang disentuh dan
+    tidak ada `git add`/`git commit`/`git push`.
