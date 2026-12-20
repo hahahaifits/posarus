@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kasir_app/features/common/pin_dot_field.dart';
 import 'package:material_ui/material_ui.dart';
@@ -142,6 +143,33 @@ void main() {
     expect(_filledDotCount(tester), 0);
     expect(_dotCount(tester), 4);
     expect(find.byKey(const Key('pin-dot-success')), findsNothing);
+  });
+
+  testWidgets('Enter mengirim PIN lewat onSubmitted di desktop', (
+    WidgetTester tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final controller = TextEditingController();
+    addTearDown(controller.dispose);
+    final submitted = <String>[];
+
+    await tester.pumpWidget(
+      _host(
+        PinDotField(
+          controller: controller,
+          fieldKey: const Key('pin-field'),
+          onSubmitted: submitted.add,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byKey(const Key('pin-field')), '1234');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+
+    expect(submitted, ['1234']);
   });
 
   testWidgets('status success menampilkan centang hijau', (

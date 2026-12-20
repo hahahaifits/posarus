@@ -255,304 +255,343 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Widget _buildBody(BuildContext context) {
     final theme = Theme.of(context);
-    final profile = _controller.profile;
-    final pinStatus = _controller.pinStatus;
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        if (_controller.busy) ...[
-          const LinearProgressIndicator(),
+    final wide = MediaQuery.sizeOf(context).width >= 900;
+    final leftColumn = <Widget>[
+      _profileCard(context),
+      const SizedBox(height: 12),
+      _receiptCard(context),
+    ];
+    final rightColumn = <Widget>[
+      _securityCard(context),
+      const SizedBox(height: 12),
+      _diagnosticsCard(context),
+    ];
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 960),
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            if (_controller.busy) ...[
+              const LinearProgressIndicator(),
+              const SizedBox(height: 4),
+              Text(
+                kSaveSettingsText,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall,
+              ),
+              const SizedBox(height: 12),
+            ],
+            if (_controller.error != null) ...[
+              RepaintBoundary(
+                child: Card(
+                  elevation: 0,
+                  color: theme.colorScheme.errorContainer,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Text(_controller.error!),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
+            if (wide)
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: Column(children: leftColumn)),
+                  const SizedBox(width: 16),
+                  Expanded(child: Column(children: rightColumn)),
+                ],
+              )
+            else ...[
+              ...leftColumn,
+              const SizedBox(height: 12),
+              ...rightColumn,
+            ],
+            const SizedBox(height: 12),
+            _systemInfoCard(context),
+            const SizedBox(height: 16),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _profileCard(BuildContext context) {
+    final theme = Theme.of(context);
+    return _card(
+      context,
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('Profil Toko', style: theme.textTheme.titleMedium),
+          const SizedBox(height: 10),
+          TextField(
+            key: const Key('settings-store-name'),
+            controller: _storeName,
+            maxLength: 80,
+            decoration: const InputDecoration(
+              labelText: 'Nama toko',
+              border: OutlineInputBorder(),
+            ),
+          ),
           const SizedBox(height: 4),
-          Text(
-            kSaveSettingsText,
-            textAlign: TextAlign.center,
-            style: theme.textTheme.bodySmall,
+          DropdownButtonFormField<String>(
+            key: const Key('settings-store-timezone'),
+            isExpanded: true,
+            initialValue: kTimezoneChoices.containsKey(_timezone)
+                ? _timezone
+                : kDefaultStoreTimezone,
+            decoration: const InputDecoration(
+              labelText: 'Zona waktu toko',
+              border: OutlineInputBorder(),
+            ),
+            items: [
+              for (final entry in kTimezoneChoices.entries)
+                DropdownMenuItem(value: entry.key, child: Text(entry.value)),
+            ],
+            onChanged: _controller.busy
+                ? null
+                : (value) {
+                    if (value != null) {
+                      setState(() => _timezone = value);
+                    }
+                  },
           ),
           const SizedBox(height: 12),
+          FilledButton.icon(
+            key: const Key('settings-save-store'),
+            onPressed: _controller.busy ? null : _saveStore,
+            icon: const Icon(Icons.save),
+            label: const Text('Simpan Profil Toko'),
+          ),
         ],
-        if (_controller.error != null) ...[
-          RepaintBoundary(
-            child: Card(
-              elevation: 0,
-              color: theme.colorScheme.errorContainer,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Text(_controller.error!),
-              ),
+      ),
+    );
+  }
+
+  Widget _receiptCard(BuildContext context) {
+    final theme = Theme.of(context);
+    return _card(
+      context,
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Identitas Struk (opsional)',
+            style: theme.textTheme.titleMedium,
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Dipakai di struk bila nanti dicetak. Nomor HP boleh '
+            'ditulis 08..., 628..., atau +628...',
+            style: theme.textTheme.bodySmall,
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            key: const Key('settings-store-phone'),
+            controller: _phone,
+            keyboardType: TextInputType.phone,
+            decoration: const InputDecoration(
+              labelText: 'Nomor HP toko (opsional)',
+              hintText: '0812xxxxxxx',
+              border: OutlineInputBorder(),
             ),
           ),
           const SizedBox(height: 12),
+          TextField(
+            key: const Key('settings-receipt-footer'),
+            controller: _footer,
+            maxLength: kReceiptFooterMaxLength,
+            maxLines: 3,
+            decoration: const InputDecoration(
+              labelText: 'Catatan kaki struk (opsional)',
+              hintText: 'Contoh: Terima kasih sudah berbelanja.',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          FilledButton.icon(
+            key: const Key('settings-save-receipt'),
+            onPressed: _controller.busy ? null : _saveReceipt,
+            icon: const Icon(Icons.save),
+            label: const Text('Simpan Identitas Struk'),
+          ),
         ],
-        _card(
-          context,
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text('Profil Toko', style: theme.textTheme.titleMedium),
-              const SizedBox(height: 10),
-              TextField(
-                key: const Key('settings-store-name'),
-                controller: _storeName,
-                maxLength: 80,
-                decoration: const InputDecoration(
-                  labelText: 'Nama toko',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 4),
-              DropdownButtonFormField<String>(
-                key: const Key('settings-store-timezone'),
-                initialValue: kTimezoneChoices.containsKey(_timezone)
-                    ? _timezone
-                    : kDefaultStoreTimezone,
-                decoration: const InputDecoration(
-                  labelText: 'Zona waktu toko',
-                  border: OutlineInputBorder(),
-                ),
-                items: [
-                  for (final entry in kTimezoneChoices.entries)
-                    DropdownMenuItem(
-                      value: entry.key,
-                      child: Text(entry.value),
-                    ),
-                ],
-                onChanged: _controller.busy
-                    ? null
-                    : (value) {
-                        if (value != null) {
-                          setState(() => _timezone = value);
-                        }
-                      },
-              ),
-              const SizedBox(height: 12),
-              FilledButton.icon(
-                key: const Key('settings-save-store'),
-                onPressed: _controller.busy ? null : _saveStore,
-                icon: const Icon(Icons.save),
-                label: const Text('Simpan Profil Toko'),
-              ),
-            ],
+      ),
+    );
+  }
+
+  Widget _securityCard(BuildContext context) {
+    final theme = Theme.of(context);
+    final pinStatus = _controller.pinStatus;
+    return _card(
+      context,
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('Keamanan Admin', style: theme.textTheme.titleMedium),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            key: const Key('settings-change-password'),
+            onPressed: _controller.busy ? null : _changePassword,
+            icon: const Icon(Icons.password),
+            label: const Text('Ganti Kata Sandi Admin'),
           ),
-        ),
-        const SizedBox(height: 12),
-        _card(
-          context,
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'Identitas Struk (opsional)',
-                style: theme.textTheme.titleMedium,
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'Dipakai di struk bila nanti dicetak. Nomor HP boleh '
-                'ditulis 08..., 628..., atau +628...',
-                style: theme.textTheme.bodySmall,
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                key: const Key('settings-store-phone'),
-                controller: _phone,
-                keyboardType: TextInputType.phone,
-                decoration: const InputDecoration(
-                  labelText: 'Nomor HP toko (opsional)',
-                  hintText: '0812xxxxxxx',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                key: const Key('settings-receipt-footer'),
-                controller: _footer,
-                maxLength: kReceiptFooterMaxLength,
-                maxLines: 3,
-                decoration: const InputDecoration(
-                  labelText: 'Catatan kaki struk (opsional)',
-                  hintText: 'Contoh: Terima kasih sudah berbelanja.',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              FilledButton.icon(
-                key: const Key('settings-save-receipt'),
-                onPressed: _controller.busy ? null : _saveReceipt,
-                icon: const Icon(Icons.save),
-                label: const Text('Simpan Identitas Struk'),
-              ),
-            ],
+          const Divider(height: 24),
+          Text('PIN Admin', style: theme.textTheme.titleSmall),
+          const SizedBox(height: 4),
+          Text(
+            pinStatus == null
+                ? 'Status PIN belum dibaca.'
+                : _pinStatusText(pinStatus),
+            key: const Key('settings-pin-status'),
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: _controller.isPinLocked ? theme.colorScheme.error : null,
+            ),
           ),
-        ),
-        const SizedBox(height: 12),
-        _card(
-          context,
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text('Keamanan Admin', style: theme.textTheme.titleMedium),
-              const SizedBox(height: 8),
-              OutlinedButton.icon(
-                key: const Key('settings-change-password'),
-                onPressed: _controller.busy ? null : _changePassword,
-                icon: const Icon(Icons.password),
-                label: const Text('Ganti Kata Sandi Admin'),
-              ),
-              const Divider(height: 24),
-              Text('PIN Admin', style: theme.textTheme.titleSmall),
-              const SizedBox(height: 4),
-              Text(
-                pinStatus == null
-                    ? 'Status PIN belum dibaca.'
-                    : _pinStatusText(pinStatus),
-                key: const Key('settings-pin-status'),
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: _controller.isPinLocked
-                      ? theme.colorScheme.error
-                      : null,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                pinStatus?.hasPin == false
-                    ? 'Atur PIN 4-6 angka'
-                    : 'PIN baru 4-6 angka',
-                style: theme.textTheme.bodySmall,
-              ),
-              const SizedBox(height: 4),
-              PinDotField(
-                key: const Key('settings-pin'),
-                controller: _pin,
-                fieldKey: const Key('settings-pin-field'),
-                status: _pinStatus,
-                enabled: !_controller.busy,
-              ),
-              const SizedBox(height: 4),
-              FilledButton.icon(
-                key: const Key('settings-save-pin'),
-                onPressed: _controller.busy ? null : _savePin,
-                icon: const Icon(Icons.pin),
-                label: Text(
-                  pinStatus?.hasPin == false
-                      ? 'Atur PIN Admin'
-                      : 'Simpan PIN Baru',
-                ),
-              ),
-              const SizedBox(height: 8),
-              OutlinedButton.icon(
-                key: const Key('settings-unlock-pin'),
-                onPressed:
-                    _controller.busy ||
-                        pinStatus == null ||
-                        (pinStatus.failedAttempts == 0 &&
-                            !_controller.isPinLocked)
-                    ? null
-                    : _unlockPin,
-                icon: const Icon(Icons.lock_open),
-                label: const Text('Buka Kunci PIN'),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'Buka Kunci PIN hanya mereset jumlah percobaan gagal '
-                'dan waktu kunci. PIN tetap sama. Hanya lakukan setelah '
-                'Anda yakin perangkat aman.',
-                style: theme.textTheme.bodySmall,
-              ),
-            ],
+          const SizedBox(height: 4),
+          Text(
+            pinStatus?.hasPin == false
+                ? 'Atur PIN 4-6 angka'
+                : 'PIN baru 4-6 angka',
+            style: theme.textTheme.bodySmall,
           ),
-        ),
-        const SizedBox(height: 12),
-        _card(
-          context,
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text('Diagnostik', style: theme.textTheme.titleMedium),
-              const SizedBox(height: 6),
-              Text(
-                'Berkas ini hanya berisi kode peristiwa, versi skema, '
-                'sistem operasi, dan durasi. Tanpa nama toko, produk, '
-                'transaksi, kata sandi, PIN, atau kunci.',
-                style: theme.textTheme.bodySmall,
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'Setelah ekspor, path lengkap berkas ditampilkan di '
-                'bawah. Salin path itu bila perlu dikirim ke dukungan.',
-                style: theme.textTheme.bodySmall,
-              ),
-              const SizedBox(height: 10),
-              OutlinedButton.icon(
-                key: const Key('settings-export-diagnostics'),
-                onPressed: _controller.busy ? null : _exportDiagnostics,
-                icon: const Icon(Icons.bug_report),
-                label: const Text('Ekspor Diagnostik'),
-              ),
-              if (_controller.exportPath != null) ...[
-                const SizedBox(height: 10),
-                Text(
-                  'Path lengkap berkas ekspor:',
-                  style: theme.textTheme.bodySmall,
-                ),
-                SelectableText(
-                  _controller.exportPath!,
-                  key: const Key('settings-export-path'),
-                  style: theme.textTheme.bodySmall,
-                ),
-                const SizedBox(height: 8),
-                OutlinedButton.icon(
-                  key: const Key('settings-copy-export-path'),
-                  onPressed: _copyExportPath,
-                  icon: const Icon(Icons.copy),
-                  label: const Text('Salin path'),
-                ),
-              ],
-            ],
+          const SizedBox(height: 4),
+          PinDotField(
+            key: const Key('settings-pin'),
+            controller: _pin,
+            fieldKey: const Key('settings-pin-field'),
+            status: _pinStatus,
+            enabled: !_controller.busy,
+            onSubmitted: (_) => _savePin(),
           ),
-        ),
-        const SizedBox(height: 12),
-        _card(
-          context,
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Info Sistem', style: theme.textTheme.titleMedium),
-              const SizedBox(height: 10),
-              _InfoRow(
-                label: 'Folder data',
-                value: _controller.dataDirectoryPath,
-              ),
-              _InfoRow(
-                label: 'Folder cadangan',
-                value: _controller.backupDirectoryPath,
-              ),
-              _InfoRow(
-                label: 'Versi skema data',
-                value: '${_controller.schemaVersion}',
-              ),
-              _InfoRow(
-                key: const Key('settings-app-version'),
-                label: 'Versi aplikasi',
-                value: widget.appVersion,
-              ),
-              const SizedBox(height: 8),
-              Text('ID perangkat', style: theme.textTheme.bodySmall),
-              Text(
-                profile?.deviceId ?? 'Belum terbaca',
-                key: const Key('settings-device-id'),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'ID ini tetap sama untuk perangkat ini dan dipakai untuk '
-                'diagnostik. Bukan kunci rahasia.',
-                style: theme.textTheme.bodySmall,
-              ),
-            ],
+          const SizedBox(height: 4),
+          FilledButton.icon(
+            key: const Key('settings-save-pin'),
+            onPressed: _controller.busy ? null : _savePin,
+            icon: const Icon(Icons.pin),
+            label: Text(
+              pinStatus?.hasPin == false ? 'Atur PIN Admin' : 'Simpan PIN Baru',
+            ),
           ),
-        ),
-        const SizedBox(height: 16),
-      ],
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            key: const Key('settings-unlock-pin'),
+            onPressed:
+                _controller.busy ||
+                    pinStatus == null ||
+                    (pinStatus.failedAttempts == 0 && !_controller.isPinLocked)
+                ? null
+                : _unlockPin,
+            icon: const Icon(Icons.lock_open),
+            label: const Text('Buka Kunci PIN'),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Buka Kunci PIN hanya mereset jumlah percobaan gagal '
+            'dan waktu kunci. PIN tetap sama. Hanya lakukan setelah '
+            'Anda yakin perangkat aman.',
+            style: theme.textTheme.bodySmall,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _diagnosticsCard(BuildContext context) {
+    final theme = Theme.of(context);
+    return _card(
+      context,
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('Diagnostik', style: theme.textTheme.titleMedium),
+          const SizedBox(height: 6),
+          Text(
+            'Berkas ini hanya berisi kode peristiwa, versi skema, '
+            'sistem operasi, dan durasi. Tanpa nama toko, produk, '
+            'transaksi, kata sandi, PIN, atau kunci.',
+            style: theme.textTheme.bodySmall,
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Setelah ekspor, path lengkap berkas ditampilkan di '
+            'bawah. Salin path itu bila perlu dikirim ke dukungan.',
+            style: theme.textTheme.bodySmall,
+          ),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            key: const Key('settings-export-diagnostics'),
+            onPressed: _controller.busy ? null : _exportDiagnostics,
+            icon: const Icon(Icons.bug_report),
+            label: const Text('Ekspor Diagnostik'),
+          ),
+          if (_controller.exportPath != null) ...[
+            const SizedBox(height: 10),
+            Text(
+              'Path lengkap berkas ekspor:',
+              style: theme.textTheme.bodySmall,
+            ),
+            SelectableText(
+              _controller.exportPath!,
+              key: const Key('settings-export-path'),
+              style: theme.textTheme.bodySmall,
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              key: const Key('settings-copy-export-path'),
+              onPressed: _copyExportPath,
+              icon: const Icon(Icons.copy),
+              label: const Text('Salin path'),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _systemInfoCard(BuildContext context) {
+    final theme = Theme.of(context);
+    final profile = _controller.profile;
+    return _card(
+      context,
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Info Sistem', style: theme.textTheme.titleMedium),
+          const SizedBox(height: 10),
+          _InfoRow(label: 'Folder data', value: _controller.dataDirectoryPath),
+          _InfoRow(
+            label: 'Folder cadangan',
+            value: _controller.backupDirectoryPath,
+          ),
+          _InfoRow(
+            label: 'Versi skema data',
+            value: '${_controller.schemaVersion}',
+          ),
+          _InfoRow(
+            key: const Key('settings-app-version'),
+            label: 'Versi aplikasi',
+            value: widget.appVersion,
+          ),
+          const SizedBox(height: 8),
+          Text('ID perangkat', style: theme.textTheme.bodySmall),
+          Text(
+            profile?.deviceId ?? 'Belum terbaca',
+            key: const Key('settings-device-id'),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'ID ini tetap sama untuk perangkat ini dan dipakai untuk '
+            'diagnostik. Bukan kunci rahasia.',
+            style: theme.textTheme.bodySmall,
+          ),
+        ],
+      ),
     );
   }
 

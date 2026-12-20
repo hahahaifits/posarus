@@ -142,6 +142,7 @@ class _StaffPinDialogState extends State<_StaffPinDialog> {
                 status: _pinStatus,
                 enabled: !_busy,
                 autofocus: true,
+                onSubmitted: (_) => _submit(),
               ),
               if (_error != null) ...[
                 const SizedBox(height: 8),

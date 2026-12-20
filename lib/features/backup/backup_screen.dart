@@ -502,128 +502,155 @@ class _BackupScreenState extends State<BackupScreen> {
       scheduleText =
           'Perkiraan jadwal berikutnya: ${formatStoreDateTime(next.toUtc(), timezone)}.';
     }
+    final scheduleColumn = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('Cadangan Otomatis', style: theme.textTheme.titleMedium),
+        const SizedBox(height: 6),
+        Text(
+          'Aplikasi membuat cadangan `.enc` sendiri saat dibuka, tanpa '
+          'internet. Berkas memakai awalan `auto_`.',
+          style: theme.textTheme.bodySmall,
+        ),
+        const SizedBox(height: 12),
+        DropdownButtonFormField<AutoBackupMode>(
+          key: const Key('auto-backup-mode'),
+          isExpanded: true,
+          initialValue: _autoMode,
+          decoration: const InputDecoration(
+            labelText: 'Jadwal',
+            border: OutlineInputBorder(),
+          ),
+          items: [
+            for (final mode in AutoBackupMode.values)
+              DropdownMenuItem(value: mode, child: Text(mode.label)),
+          ],
+          onChanged: (value) =>
+              setState(() => _autoMode = value ?? AutoBackupMode.off),
+        ),
+        if (_autoMode == AutoBackupMode.custom) ...[
+          const SizedBox(height: 8),
+          TextFormField(
+            key: const Key('auto-backup-custom-days'),
+            controller: _autoCustomDays,
+            keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            onChanged: (_) => setState(() {}),
+            decoration: const InputDecoration(
+              labelText: 'Setiap berapa hari (1-365)',
+              border: OutlineInputBorder(),
+            ),
+          ),
+        ],
+        const SizedBox(height: 8),
+        Text(scheduleText, style: theme.textTheme.bodySmall),
+        const SizedBox(height: 8),
+        FilledButton.icon(
+          key: const Key('auto-backup-save'),
+          onPressed: _busy ? null : _saveAutoBackup,
+          icon: const Icon(Icons.schedule),
+          label: const Text('Simpan Jadwal'),
+        ),
+      ],
+    );
+    final retentionColumn = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('Bersihkan Cadangan Lama', style: theme.textTheme.titleMedium),
+        const SizedBox(height: 6),
+        Text(
+          'Hanya berkas `.enc` di folder cadangan aplikasi yang disentuh. '
+          'Cadangan terbaru selalu disisakan, dan perubahan butuh izin '
+          'admin.',
+          style: theme.textTheme.bodySmall,
+        ),
+        const SizedBox(height: 12),
+        DropdownButtonFormField<BackupRetentionMode>(
+          key: const Key('retention-mode'),
+          isExpanded: true,
+          initialValue: _retentionMode,
+          decoration: const InputDecoration(
+            labelText: 'Aturan pembersihan',
+            border: OutlineInputBorder(),
+          ),
+          items: [
+            for (final mode in BackupRetentionMode.values)
+              DropdownMenuItem(value: mode, child: Text(mode.label)),
+          ],
+          onChanged: (value) =>
+              setState(() => _retentionMode = value ?? BackupRetentionMode.off),
+        ),
+        if (_retentionMode != BackupRetentionMode.off) ...[
+          const SizedBox(height: 8),
+          TextFormField(
+            key: const Key('retention-value'),
+            controller: _retentionValue,
+            keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            decoration: InputDecoration(
+              labelText: _retentionMode == BackupRetentionMode.count
+                  ? 'Jumlah cadangan yang disimpan'
+                  : 'Hapus cadangan lebih tua dari (hari)',
+              border: const OutlineInputBorder(),
+            ),
+          ),
+        ],
+        if (automation?.retention.isEnabled == true &&
+            !automation!.retentionAuthorized) ...[
+          const SizedBox(height: 6),
+          Text(
+            'Aturan tersimpan belum disetujui admin. Simpan ulang dengan '
+            'izin admin sebelum pembersihan berjalan otomatis.',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.error,
+            ),
+          ),
+        ],
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            OutlinedButton.icon(
+              key: const Key('retention-save'),
+              onPressed: _busy ? null : _saveRetention,
+              icon: const Icon(Icons.admin_panel_settings_outlined),
+              label: const Text('Simpan dengan Izin Admin'),
+            ),
+            TextButton.icon(
+              key: const Key('retention-run'),
+              onPressed: _busy ? null : _runRetention,
+              icon: const Icon(Icons.cleaning_services_outlined),
+              label: const Text('Jalankan Sekarang'),
+            ),
+          ],
+        ),
+      ],
+    );
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('Cadangan Otomatis', style: theme.textTheme.titleMedium),
-            const SizedBox(height: 6),
-            Text(
-              'Aplikasi membuat cadangan `.enc` sendiri saat dibuka, tanpa '
-              'internet. Berkas memakai awalan `auto_`.',
-              style: theme.textTheme.bodySmall,
-            ),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<AutoBackupMode>(
-              key: const Key('auto-backup-mode'),
-              initialValue: _autoMode,
-              decoration: const InputDecoration(
-                labelText: 'Jadwal',
-                border: OutlineInputBorder(),
-              ),
-              items: [
-                for (final mode in AutoBackupMode.values)
-                  DropdownMenuItem(value: mode, child: Text(mode.label)),
-              ],
-              onChanged: (value) =>
-                  setState(() => _autoMode = value ?? AutoBackupMode.off),
-            ),
-            if (_autoMode == AutoBackupMode.custom) ...[
-              const SizedBox(height: 8),
-              TextFormField(
-                key: const Key('auto-backup-custom-days'),
-                controller: _autoCustomDays,
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                onChanged: (_) => setState(() {}),
-                decoration: const InputDecoration(
-                  labelText: 'Setiap berapa hari (1-365)',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-            ],
-            const SizedBox(height: 8),
-            Text(scheduleText, style: theme.textTheme.bodySmall),
-            const SizedBox(height: 8),
-            FilledButton.icon(
-              key: const Key('auto-backup-save'),
-              onPressed: _busy ? null : _saveAutoBackup,
-              icon: const Icon(Icons.schedule),
-              label: const Text('Simpan Jadwal'),
-            ),
-            const Divider(height: 32),
-            Text('Bersihkan Cadangan Lama', style: theme.textTheme.titleMedium),
-            const SizedBox(height: 6),
-            Text(
-              'Hanya berkas `.enc` di folder cadangan aplikasi yang disentuh. '
-              'Cadangan terbaru selalu disisakan, dan perubahan butuh izin '
-              'admin.',
-              style: theme.textTheme.bodySmall,
-            ),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<BackupRetentionMode>(
-              key: const Key('retention-mode'),
-              initialValue: _retentionMode,
-              decoration: const InputDecoration(
-                labelText: 'Aturan pembersihan',
-                border: OutlineInputBorder(),
-              ),
-              items: [
-                for (final mode in BackupRetentionMode.values)
-                  DropdownMenuItem(value: mode, child: Text(mode.label)),
-              ],
-              onChanged: (value) => setState(
-                () => _retentionMode = value ?? BackupRetentionMode.off,
-              ),
-            ),
-            if (_retentionMode != BackupRetentionMode.off) ...[
-              const SizedBox(height: 8),
-              TextFormField(
-                key: const Key('retention-value'),
-                controller: _retentionValue,
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                decoration: InputDecoration(
-                  labelText: _retentionMode == BackupRetentionMode.count
-                      ? 'Jumlah cadangan yang disimpan'
-                      : 'Hapus cadangan lebih tua dari (hari)',
-                  border: const OutlineInputBorder(),
-                ),
-              ),
-            ],
-            if (automation?.retention.isEnabled == true &&
-                !automation!.retentionAuthorized) ...[
-              const SizedBox(height: 6),
-              Text(
-                'Aturan tersimpan belum disetujui admin. Simpan ulang dengan '
-                'izin admin sebelum pembersihan berjalan otomatis.',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.error,
-                ),
-              ),
-            ],
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            if (constraints.maxWidth >= 720) {
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: scheduleColumn),
+                  const VerticalDivider(width: 32),
+                  Expanded(child: retentionColumn),
+                ],
+              );
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                OutlinedButton.icon(
-                  key: const Key('retention-save'),
-                  onPressed: _busy ? null : _saveRetention,
-                  icon: const Icon(Icons.admin_panel_settings_outlined),
-                  label: const Text('Simpan dengan Izin Admin'),
-                ),
-                TextButton.icon(
-                  key: const Key('retention-run'),
-                  onPressed: _busy ? null : _runRetention,
-                  icon: const Icon(Icons.cleaning_services_outlined),
-                  label: const Text('Jalankan Sekarang'),
-                ),
+                scheduleColumn,
+                const Divider(height: 32),
+                retentionColumn,
               ],
-            ),
-          ],
+            );
+          },
         ),
       ),
     );
@@ -645,163 +672,170 @@ class _BackupScreenState extends State<BackupScreen> {
         ],
       ),
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            if (_busy) ...[
-              const LinearProgressIndicator(),
-              const SizedBox(height: 8),
-              Text(
-                _busyMessage ?? kWorkingText,
-                textAlign: TextAlign.center,
-                style: theme.textTheme.bodySmall,
-              ),
-              const SizedBox(height: 12),
-            ],
-            if (_error != null) ...[
-              Card(
-                color: theme.colorScheme.errorContainer,
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Text(_error!),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 980),
+            child: ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                if (_busy) ...[
+                  const LinearProgressIndicator(),
+                  const SizedBox(height: 8),
+                  Text(
+                    _busyMessage ?? kWorkingText,
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                if (_error != null) ...[
+                  Card(
+                    color: theme.colorScheme.errorContainer,
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Text(_error!),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Cadangan Terakhir',
+                          style: theme.textTheme.titleMedium,
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          profile?.lastBackupAt == null
+                              ? 'Belum pernah membuat cadangan.'
+                              : 'Waktu: ${formatStoreDateTime(profile!.lastBackupAt, profile.storeTimezone)}',
+                        ),
+                        if (profile?.lastBackupFile != null) ...[
+                          const SizedBox(height: 4),
+                          Text('Berkas: ${profile!.lastBackupFile}'),
+                        ],
+                        if (_controller.needsBackupWarning) ...[
+                          const SizedBox(height: 10),
+                          Text(
+                            profile?.lastBackupAt == null
+                                ? 'Buat cadangan pertama supaya data warung aman '
+                                      'kalau perangkat rusak atau hilang.'
+                                : 'Cadangan terakhir sudah lebih dari 7 hari. '
+                                      'Sebaiknya buat cadangan baru sekarang.',
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: theme.colorScheme.error,
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 12),
+                        FilledButton.icon(
+                          key: const Key('backup-create'),
+                          onPressed: _busy ? null : _createBackup,
+                          icon: const Icon(Icons.backup),
+                          label: const Text('Buat Cadangan Sekarang'),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          'Folder cadangan: ${_controller.backupDirectoryPath}',
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 12),
-            ],
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Cadangan Terakhir',
-                      style: theme.textTheme.titleMedium,
+                const SizedBox(height: 16),
+                if (_automationLoaded)
+                  _buildAutomationCard(context, theme)
+                else
+                  const Card(
+                    child: Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Text('Memuat pengaturan cadangan otomatis...'),
                     ),
-                    const SizedBox(height: 8),
-                    Text(
-                      profile?.lastBackupAt == null
-                          ? 'Belum pernah membuat cadangan.'
-                          : 'Waktu: ${formatStoreDateTime(profile!.lastBackupAt, profile.storeTimezone)}',
-                    ),
-                    if (profile?.lastBackupFile != null) ...[
-                      const SizedBox(height: 4),
-                      Text('Berkas: ${profile!.lastBackupFile}'),
+                  ),
+                const SizedBox(height: 16),
+                Text('Pulihkan Cadangan', style: theme.textTheme.titleMedium),
+                const SizedBox(height: 6),
+                Text(
+                  'Pilih berkas `.enc` di folder cadangan, atau tempel path berkas '
+                  'yang Anda salin dari tempat lain.',
+                  style: theme.textTheme.bodySmall,
+                ),
+                const SizedBox(height: 8),
+                Card(
+                  child: Column(
+                    children: [
+                      if (_controller.files.isEmpty)
+                        const ListTile(
+                          title: Text(
+                            'Belum ada berkas cadangan di folder ini.',
+                          ),
+                        )
+                      else
+                        for (final file in _controller.files)
+                          ListTile(
+                            leading: Icon(
+                              file.isPreRestore ? Icons.shield : Icons.lock,
+                            ),
+                            title: Text(file.name),
+                            subtitle: Text(
+                              '${formatFileSize(file.sizeBytes)} • '
+                              '${formatStoreDateTime(file.modifiedAt.toUtc(), profile?.storeTimezone ?? widget.session.storeTimezone)}${file.isPreRestore ? ' • cadangan pengaman' : ''}',
+                            ),
+                            trailing: OutlinedButton(
+                              key: Key('backup-restore-${file.name}'),
+                              onPressed: _busy
+                                  ? null
+                                  : () => _restoreFlow(file.path),
+                              child: const Text('Pulihkan'),
+                            ),
+                          ),
                     ],
-                    if (_controller.needsBackupWarning) ...[
-                      const SizedBox(height: 10),
-                      Text(
-                        profile?.lastBackupAt == null
-                            ? 'Buat cadangan pertama supaya data warung aman '
-                                  'kalau perangkat rusak atau hilang.'
-                            : 'Cadangan terakhir sudah lebih dari 7 hari. '
-                                  'Sebaiknya buat cadangan baru sekarang.',
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: theme.colorScheme.error,
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 12),
-                    FilledButton.icon(
-                      key: const Key('backup-create'),
-                      onPressed: _busy ? null : _createBackup,
-                      icon: const Icon(Icons.backup),
-                      label: const Text('Buat Cadangan Sekarang'),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Folder cadangan: ${_controller.backupDirectoryPath}',
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  ],
+                  ),
                 ),
-              ),
-            ),
-            const SizedBox(height: 16),
-            if (_automationLoaded)
-              _buildAutomationCard(context, theme)
-            else
-              const Card(
-                child: Padding(
-                  padding: EdgeInsets.all(16),
-                  child: Text('Memuat pengaturan cadangan otomatis...'),
-                ),
-              ),
-            const SizedBox(height: 16),
-            Text('Pulihkan Cadangan', style: theme.textTheme.titleMedium),
-            const SizedBox(height: 6),
-            Text(
-              'Pilih berkas `.enc` di folder cadangan, atau tempel path berkas '
-              'yang Anda salin dari tempat lain.',
-              style: theme.textTheme.bodySmall,
-            ),
-            const SizedBox(height: 8),
-            Card(
-              child: Column(
-                children: [
-                  if (_controller.files.isEmpty)
-                    const ListTile(
-                      title: Text('Belum ada berkas cadangan di folder ini.'),
-                    )
-                  else
-                    for (final file in _controller.files)
-                      ListTile(
-                        leading: Icon(
-                          file.isPreRestore ? Icons.shield : Icons.lock,
+                const SizedBox(height: 12),
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        TextField(
+                          key: const Key('backup-manual-path'),
+                          controller: _manualPath,
+                          decoration: const InputDecoration(
+                            labelText: 'Path berkas cadangan manual',
+                            hintText: r'Contoh: D:\Cadangan\posarus_....enc',
+                            border: OutlineInputBorder(),
+                          ),
                         ),
-                        title: Text(file.name),
-                        subtitle: Text(
-                          '${formatFileSize(file.sizeBytes)} • '
-                          '${formatStoreDateTime(file.modifiedAt.toUtc(), profile?.storeTimezone ?? widget.session.storeTimezone)}${file.isPreRestore ? ' • cadangan pengaman' : ''}',
-                        ),
-                        trailing: OutlinedButton(
-                          key: Key('backup-restore-${file.name}'),
+                        const SizedBox(height: 8),
+                        OutlinedButton.icon(
+                          key: const Key('backup-manual-restore'),
                           onPressed: _busy
                               ? null
-                              : () => _restoreFlow(file.path),
-                          child: const Text('Pulihkan'),
+                              : () => _restoreFromPath(_manualPath.text),
+                          icon: const Icon(Icons.folder_open),
+                          label: const Text('Pulihkan dari Path Ini'),
                         ),
-                      ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    TextField(
-                      key: const Key('backup-manual-path'),
-                      controller: _manualPath,
-                      decoration: const InputDecoration(
-                        labelText: 'Path berkas cadangan manual',
-                        hintText: r'Contoh: D:\Cadangan\posarus_....enc',
-                        border: OutlineInputBorder(),
-                      ),
+                      ],
                     ),
-                    const SizedBox(height: 8),
-                    OutlinedButton.icon(
-                      key: const Key('backup-manual-restore'),
-                      onPressed: _busy
-                          ? null
-                          : () => _restoreFromPath(_manualPath.text),
-                      icon: const Icon(Icons.folder_open),
-                      label: const Text('Pulihkan dari Path Ini'),
-                    ),
-                  ],
+                  ),
                 ),
-              ),
+                const SizedBox(height: 12),
+                Text(
+                  'Pemulihan selalu menutup aplikasi lebih dulu, membuat cadangan '
+                  'pengaman, lalu mengganti data toko. Setelah selesai Anda masuk '
+                  'kembali dengan kata sandi admin dari cadangan tersebut.',
+                  style: theme.textTheme.bodySmall,
+                ),
+              ],
             ),
-            const SizedBox(height: 12),
-            Text(
-              'Pemulihan selalu menutup aplikasi lebih dulu, membuat cadangan '
-              'pengaman, lalu mengganti data toko. Setelah selesai Anda masuk '
-              'kembali dengan kata sandi admin dari cadangan tersebut.',
-              style: theme.textTheme.bodySmall,
-            ),
-          ],
+          ),
         ),
       ),
     );

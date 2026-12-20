@@ -2,6 +2,7 @@
 /// berganti, supaya papan angka tidak menutupi tombol simpan/bayar.
 library;
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Menutup keyboard saat pengguna menyentuh area di luar isian.
@@ -9,6 +10,11 @@ import 'package:material_ui/material_ui.dart';
 /// Dipasang di sekitar `Scaffold` root tiap layar (`setup`, `auth`, `products`,
 /// `pos`, `stock`, `settings`). `HitTestBehavior.translucent` membuat sentuhan
 /// tetap diteruskan ke tombol/anak di bawahnya.
+///
+/// Di desktop, fokus tidak dicabut saat area kosong diklik karena scanner USB
+/// dan keyboard fisik mengandalkan fokus yang tetap di kolom scan. Pengecualian:
+/// keyboard layar sedang terbuka (mis. tablet Windows), sehingga unfocus tetap
+/// berguna untuk menutupnya.
 class DismissKeyboard extends StatelessWidget {
   const DismissKeyboard({super.key, required this.child});
 
@@ -16,9 +22,15 @@ class DismissKeyboard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isMobile =
+        defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.iOS;
+    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
-      onTap: () => FocusScope.of(context).unfocus(),
+      onTap: isMobile || keyboardOpen
+          ? () => FocusScope.of(context).unfocus()
+          : null,
       child: child,
     );
   }

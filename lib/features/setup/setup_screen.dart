@@ -399,6 +399,7 @@ class _SetupScreenState extends State<SetupScreen> {
           fieldKey: const Key('setup-pin-field'),
           status: _pinStatus,
           enabled: !_pinSaving,
+          onSubmitted: (_) => _savePin(),
         ),
         if (_error != null) ...[
           const SizedBox(height: 8),

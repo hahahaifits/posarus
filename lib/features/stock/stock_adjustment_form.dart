@@ -174,164 +174,168 @@ class _StockAdjustmentFormState extends State<StockAdjustmentForm> {
       );
     }
     final product = _selectedProduct;
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        Card(
-          color: theme.colorScheme.primaryContainer,
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Text(
-              'Koreksi dipakai untuk barang rusak, hilang, atau salah hitung. '
-              'Riwayat lama tidak dihapus; sistem mencatat koreksi baru.',
-              style: theme.textTheme.bodyMedium,
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
-        DropdownButtonFormField<String>(
-          key: ValueKey('adjustment-product-${product?.id}'),
-          initialValue: product?.id,
-          isExpanded: true,
-          decoration: const InputDecoration(
-            labelText: 'Produk',
-            border: OutlineInputBorder(),
-          ),
-          items: [
-            for (final item in _products)
-              DropdownMenuItem(value: item.id, child: Text(item.name)),
-          ],
-          onChanged: widget.controller.isBusy
-              ? null
-              : (value) {
-                  setState(() => _productId = value);
-                  widget.controller.markPayloadChanged();
-                },
-        ),
-        const SizedBox(height: 12),
-        DropdownButtonFormField<String>(
-          key: ValueKey('adjustment-warehouse-$_warehouseId'),
-          initialValue: _warehouseId,
-          isExpanded: true,
-          decoration: const InputDecoration(
-            labelText: 'Gudang',
-            border: OutlineInputBorder(),
-          ),
-          items: [
-            for (final warehouse in _warehouses)
-              DropdownMenuItem(
-                value: warehouse.id,
-                child: Text(warehouse.name),
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 700),
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Card(
+              color: theme.colorScheme.primaryContainer,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Text(
+                  'Koreksi dipakai untuk barang rusak, hilang, atau salah hitung. '
+                  'Riwayat lama tidak dihapus; sistem mencatat koreksi baru.',
+                  style: theme.textTheme.bodyMedium,
+                ),
               ),
-          ],
-          onChanged: widget.controller.isBusy
-              ? null
-              : (value) {
-                  setState(() => _warehouseId = value);
-                  widget.controller.markPayloadChanged();
-                },
-        ),
-        const SizedBox(height: 12),
-        SegmentedButton<bool>(
-          key: const Key('adjustment-direction'),
-          segments: const [
-            ButtonSegment(value: true, label: Text('Tambah stok')),
-            ButtonSegment(value: false, label: Text('Kurangi stok')),
-          ],
-          selected: {_add},
-          onSelectionChanged: widget.controller.isBusy
-              ? null
-              : (selection) {
-                  setState(() => _add = selection.first);
-                  widget.controller.markPayloadChanged();
-                },
-        ),
-        const SizedBox(height: 12),
-        TextField(
-          key: const Key('adjustment-qty'),
-          controller: _qty,
-          enabled: !widget.controller.isBusy,
-          keyboardType: TextInputType.number,
-          onChanged: (_) {
-            widget.controller.markPayloadChanged();
-            setState(() {});
-          },
-          decoration: InputDecoration(
-            labelText: 'Jumlah koreksi (satuan dasar)',
-            helperText: product == null
-                ? null
-                : 'Satuan dasar: '
-                      '${product.baseUnit?.name ?? 'satuan'}. Stok sekarang '
-                      '${_productQty(product.id)}.',
-            border: const OutlineInputBorder(),
-            isDense: true,
-          ),
-        ),
-        const SizedBox(height: 12),
-        TextField(
-          key: const Key('adjustment-reason'),
-          controller: _reason,
-          enabled: !widget.controller.isBusy,
-          maxLength: 120,
-          onChanged: (_) => widget.controller.markPayloadChanged(),
-          decoration: const InputDecoration(
-            labelText: 'Alasan koreksi (wajib)',
-            hintText: 'Contoh: rusak kena air',
-            border: OutlineInputBorder(),
-            counterText: '',
-          ),
-        ),
-        if (_add) ...[
-          const SizedBox(height: 12),
-          TextField(
-            key: const Key('adjustment-unit-cost'),
-            controller: _unitCost,
-            enabled: !widget.controller.isBusy,
-            keyboardType: TextInputType.number,
-            inputFormatters: const [RupiahInputFormatter()],
-            onChanged: (_) => widget.controller.markPayloadChanged(),
-            decoration: const InputDecoration(
-              labelText: 'Modal per unit (opsional)',
-              prefixText: 'Rp ',
-              helperText:
-                  'Isi bila modal barang ini diketahui. Kosongkan bila belum.',
-              border: OutlineInputBorder(),
-              isDense: true,
             ),
-          ),
-        ],
-        if (_error != null) ...[
-          const SizedBox(height: 8),
-          Text(
-            _error!,
-            key: const Key('adjustment-error'),
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: theme.colorScheme.error,
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              key: ValueKey('adjustment-product-${product?.id}'),
+              initialValue: product?.id,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Produk',
+                border: OutlineInputBorder(),
+              ),
+              items: [
+                for (final item in _products)
+                  DropdownMenuItem(value: item.id, child: Text(item.name)),
+              ],
+              onChanged: widget.controller.isBusy
+                  ? null
+                  : (value) {
+                      setState(() => _productId = value);
+                      widget.controller.markPayloadChanged();
+                    },
             ),
-          ),
-        ],
-        const SizedBox(height: 16),
-        FilledButton.icon(
-          key: const Key('adjustment-save'),
-          onPressed: widget.controller.isBusy ? null : _save,
-          icon: widget.controller.isBusy
-              ? const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Icon(Icons.tune),
-          label: Text(
-            widget.controller.isBusy ? 'Menyimpan...' : 'Simpan Koreksi',
-          ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              key: ValueKey('adjustment-warehouse-$_warehouseId'),
+              initialValue: _warehouseId,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Gudang',
+                border: OutlineInputBorder(),
+              ),
+              items: [
+                for (final warehouse in _warehouses)
+                  DropdownMenuItem(
+                    value: warehouse.id,
+                    child: Text(warehouse.name),
+                  ),
+              ],
+              onChanged: widget.controller.isBusy
+                  ? null
+                  : (value) {
+                      setState(() => _warehouseId = value);
+                      widget.controller.markPayloadChanged();
+                    },
+            ),
+            const SizedBox(height: 12),
+            SegmentedButton<bool>(
+              key: const Key('adjustment-direction'),
+              segments: const [
+                ButtonSegment(value: true, label: Text('Tambah stok')),
+                ButtonSegment(value: false, label: Text('Kurangi stok')),
+              ],
+              selected: {_add},
+              onSelectionChanged: widget.controller.isBusy
+                  ? null
+                  : (selection) {
+                      setState(() => _add = selection.first);
+                      widget.controller.markPayloadChanged();
+                    },
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              key: const Key('adjustment-qty'),
+              controller: _qty,
+              enabled: !widget.controller.isBusy,
+              keyboardType: TextInputType.number,
+              onChanged: (_) {
+                widget.controller.markPayloadChanged();
+                setState(() {});
+              },
+              decoration: InputDecoration(
+                labelText: 'Jumlah koreksi (satuan dasar)',
+                helperText: product == null
+                    ? null
+                    : 'Satuan dasar: '
+                          '${product.baseUnit?.name ?? 'satuan'}. Stok sekarang '
+                          '${_productQty(product.id)}.',
+                border: const OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              key: const Key('adjustment-reason'),
+              controller: _reason,
+              enabled: !widget.controller.isBusy,
+              maxLength: 120,
+              onChanged: (_) => widget.controller.markPayloadChanged(),
+              decoration: const InputDecoration(
+                labelText: 'Alasan koreksi (wajib)',
+                hintText: 'Contoh: rusak kena air',
+                border: OutlineInputBorder(),
+                counterText: '',
+              ),
+            ),
+            if (_add) ...[
+              const SizedBox(height: 12),
+              TextField(
+                key: const Key('adjustment-unit-cost'),
+                controller: _unitCost,
+                enabled: !widget.controller.isBusy,
+                keyboardType: TextInputType.number,
+                inputFormatters: const [RupiahInputFormatter()],
+                onChanged: (_) => widget.controller.markPayloadChanged(),
+                decoration: const InputDecoration(
+                  labelText: 'Modal per unit (opsional)',
+                  prefixText: 'Rp ',
+                  helperText: 'Isi bila modal barang ini diketahui. Kosongkan bila belum.',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+            ],
+            if (_error != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                _error!,
+                key: const Key('adjustment-error'),
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.error,
+                ),
+              ),
+            ],
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              key: const Key('adjustment-save'),
+              onPressed: widget.controller.isBusy ? null : _save,
+              icon: widget.controller.isBusy
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.tune),
+              label: Text(
+                widget.controller.isBusy ? 'Menyimpan...' : 'Simpan Koreksi',
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Catatan: PIN admin hanya diminta untuk void penjualan, sesuai '
+              'aturan toko.',
+              style: theme.textTheme.bodySmall,
+            ),
+          ],
         ),
-        const SizedBox(height: 8),
-        Text(
-          'Catatan: PIN admin hanya diminta untuk void penjualan, sesuai '
-          'aturan toko.',
-          style: theme.textTheme.bodySmall,
-        ),
-      ],
+      ),
     );
   }
 

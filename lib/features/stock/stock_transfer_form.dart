@@ -150,35 +150,38 @@ class _StockTransferFormState extends State<StockTransferForm> {
     final theme = Theme.of(context);
     if (_warehouses.length < 2) {
       return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Card(
-            key: const Key('transfer-single-warehouse'),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.warehouse_outlined,
-                    size: 40,
-                    color: theme.colorScheme.primary,
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    'Toko ini baru punya satu gudang',
-                    style: theme.textTheme.titleMedium,
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Transfer antar gudang belum diperlukan. Semua stok masih '
-                    'tersimpan di satu tempat, jadi tidak ada yang perlu '
-                    'dipindahkan.',
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.bodyMedium,
-                  ),
-                ],
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Card(
+              key: const Key('transfer-single-warehouse'),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.warehouse_outlined,
+                      size: 40,
+                      color: theme.colorScheme.primary,
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      'Toko ini baru punya satu gudang',
+                      style: theme.textTheme.titleMedium,
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Transfer antar gudang belum diperlukan. Semua stok masih '
+                      'tersimpan di satu tempat, jadi tidak ada yang perlu '
+                      'dipindahkan.',
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodyMedium,
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -187,167 +190,175 @@ class _StockTransferFormState extends State<StockTransferForm> {
     }
     if (_products.isEmpty) {
       return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Text(
-            'Belum ada produk aktif. Tambah produk dulu di menu Produk.',
-            textAlign: TextAlign.center,
-            style: theme.textTheme.bodyLarge,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text(
+              'Belum ada produk aktif. Tambah produk dulu di menu Produk.',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyLarge,
+            ),
           ),
         ),
       );
     }
     final product = _selectedProduct;
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        Card(
-          color: theme.colorScheme.primaryContainer,
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Text(
-              'Pindahkan stok antar gudang. Stok total toko tidak berubah; '
-              'hanya lokasi barangnya yang berpindah.',
-              style: theme.textTheme.bodyMedium,
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
-        DropdownButtonFormField<String>(
-          key: ValueKey('transfer-from-$_fromId'),
-          initialValue: _fromId,
-          isExpanded: true,
-          decoration: const InputDecoration(
-            labelText: 'Gudang asal',
-            border: OutlineInputBorder(),
-          ),
-          items: [
-            for (final warehouse in _warehouses)
-              DropdownMenuItem(
-                value: warehouse.id,
-                child: Text(warehouse.name),
-              ),
-          ],
-          onChanged: widget.controller.isBusy
-              ? null
-              : (value) {
-                  setState(() => _fromId = value);
-                  widget.controller.markPayloadChanged();
-                },
-        ),
-        const SizedBox(height: 12),
-        DropdownButtonFormField<String>(
-          key: ValueKey('transfer-to-$_toId'),
-          initialValue: _toId,
-          isExpanded: true,
-          decoration: const InputDecoration(
-            labelText: 'Gudang tujuan',
-            border: OutlineInputBorder(),
-          ),
-          items: [
-            for (final warehouse in _warehouses)
-              DropdownMenuItem(
-                value: warehouse.id,
-                child: Text(warehouse.name),
-              ),
-          ],
-          onChanged: widget.controller.isBusy
-              ? null
-              : (value) {
-                  setState(() => _toId = value);
-                  widget.controller.markPayloadChanged();
-                },
-        ),
-        const SizedBox(height: 12),
-        DropdownButtonFormField<String>(
-          key: ValueKey('transfer-product-${product?.id}'),
-          initialValue: product?.id,
-          isExpanded: true,
-          decoration: const InputDecoration(
-            labelText: 'Produk',
-            border: OutlineInputBorder(),
-          ),
-          items: [
-            for (final item in _products)
-              DropdownMenuItem(value: item.id, child: Text(item.name)),
-          ],
-          onChanged: widget.controller.isBusy
-              ? null
-              : (value) {
-                  final selected = _findProduct(value);
-                  setState(() {
-                    _productId = value;
-                    _unitId = selected?.baseUnit?.id;
-                  });
-                  widget.controller.markPayloadChanged();
-                },
-        ),
-        const SizedBox(height: 12),
-        DropdownButtonFormField<String>(
-          key: ValueKey('transfer-unit-${product?.id}-$_unitId'),
-          initialValue: _unitId,
-          isExpanded: true,
-          decoration: const InputDecoration(
-            labelText: 'Satuan',
-            border: OutlineInputBorder(),
-          ),
-          items: [
-            for (final unit in product?.units ?? const <ProductUnitRow>[])
-              DropdownMenuItem(
-                value: unit.id,
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 700),
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Card(
+              color: theme.colorScheme.primaryContainer,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
                 child: Text(
-                  unit.conversionFactor == 1
-                      ? unit.name
-                      : '${unit.name} (isi ${unit.conversionFactor})',
+                  'Pindahkan stok antar gudang. Stok total toko tidak berubah; '
+                  'hanya lokasi barangnya yang berpindah.',
+                  style: theme.textTheme.bodyMedium,
                 ),
               ),
-          ],
-          onChanged: widget.controller.isBusy
-              ? null
-              : (value) {
-                  setState(() => _unitId = value);
-                  widget.controller.markPayloadChanged();
-                },
-        ),
-        const SizedBox(height: 12),
-        TextField(
-          key: const Key('transfer-qty'),
-          controller: _qty,
-          enabled: !widget.controller.isBusy,
-          keyboardType: TextInputType.number,
-          onChanged: (_) => widget.controller.markPayloadChanged(),
-          decoration: const InputDecoration(
-            labelText: 'Jumlah dipindahkan',
-            border: OutlineInputBorder(),
-            isDense: true,
-          ),
-        ),
-        if (_error != null) ...[
-          const SizedBox(height: 8),
-          Text(
-            _error!,
-            key: const Key('transfer-error'),
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: theme.colorScheme.error,
             ),
-          ),
-        ],
-        const SizedBox(height: 16),
-        FilledButton.icon(
-          key: const Key('transfer-save'),
-          onPressed: widget.controller.isBusy ? null : _save,
-          icon: widget.controller.isBusy
-              ? const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Icon(Icons.swap_horiz),
-          label: Text(
-            widget.controller.isBusy ? 'Menyimpan...' : 'Simpan Transfer',
-          ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              key: ValueKey('transfer-from-$_fromId'),
+              initialValue: _fromId,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Gudang asal',
+                border: OutlineInputBorder(),
+              ),
+              items: [
+                for (final warehouse in _warehouses)
+                  DropdownMenuItem(
+                    value: warehouse.id,
+                    child: Text(warehouse.name),
+                  ),
+              ],
+              onChanged: widget.controller.isBusy
+                  ? null
+                  : (value) {
+                      setState(() => _fromId = value);
+                      widget.controller.markPayloadChanged();
+                    },
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              key: ValueKey('transfer-to-$_toId'),
+              initialValue: _toId,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Gudang tujuan',
+                border: OutlineInputBorder(),
+              ),
+              items: [
+                for (final warehouse in _warehouses)
+                  DropdownMenuItem(
+                    value: warehouse.id,
+                    child: Text(warehouse.name),
+                  ),
+              ],
+              onChanged: widget.controller.isBusy
+                  ? null
+                  : (value) {
+                      setState(() => _toId = value);
+                      widget.controller.markPayloadChanged();
+                    },
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              key: ValueKey('transfer-product-${product?.id}'),
+              initialValue: product?.id,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Produk',
+                border: OutlineInputBorder(),
+              ),
+              items: [
+                for (final item in _products)
+                  DropdownMenuItem(value: item.id, child: Text(item.name)),
+              ],
+              onChanged: widget.controller.isBusy
+                  ? null
+                  : (value) {
+                      final selected = _findProduct(value);
+                      setState(() {
+                        _productId = value;
+                        _unitId = selected?.baseUnit?.id;
+                      });
+                      widget.controller.markPayloadChanged();
+                    },
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              key: ValueKey('transfer-unit-${product?.id}-$_unitId'),
+              initialValue: _unitId,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Satuan',
+                border: OutlineInputBorder(),
+              ),
+              items: [
+                for (final unit in product?.units ?? const <ProductUnitRow>[])
+                  DropdownMenuItem(
+                    value: unit.id,
+                    child: Text(
+                      unit.conversionFactor == 1
+                          ? unit.name
+                          : '${unit.name} (isi ${unit.conversionFactor})',
+                    ),
+                  ),
+              ],
+              onChanged: widget.controller.isBusy
+                  ? null
+                  : (value) {
+                      setState(() => _unitId = value);
+                      widget.controller.markPayloadChanged();
+                    },
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              key: const Key('transfer-qty'),
+              controller: _qty,
+              enabled: !widget.controller.isBusy,
+              keyboardType: TextInputType.number,
+              onChanged: (_) => widget.controller.markPayloadChanged(),
+              decoration: const InputDecoration(
+                labelText: 'Jumlah dipindahkan',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                _error!,
+                key: const Key('transfer-error'),
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.error,
+                ),
+              ),
+            ],
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              key: const Key('transfer-save'),
+              onPressed: widget.controller.isBusy ? null : _save,
+              icon: widget.controller.isBusy
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.swap_horiz),
+              label: Text(
+                widget.controller.isBusy ? 'Menyimpan...' : 'Simpan Transfer',
+              ),
+            ),
+          ],
         ),
-      ],
+      ),
     );
   }
 }

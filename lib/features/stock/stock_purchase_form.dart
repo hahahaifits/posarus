@@ -169,171 +169,176 @@ class _StockPurchaseFormState extends State<StockPurchaseForm> {
       );
     }
     final product = _selectedProduct;
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        Card(
-          color: theme.colorScheme.primaryContainer,
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Text(
-              'Catat barang masuk dari supplier. Stok dan nilai modal '
-              'persediaan dihitung otomatis.',
-              style: theme.textTheme.bodyMedium,
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
-        DropdownButtonFormField<String>(
-          key: ValueKey('purchase-product-${product?.id}'),
-          initialValue: product?.id,
-          isExpanded: true,
-          decoration: const InputDecoration(
-            labelText: 'Produk',
-            border: OutlineInputBorder(),
-          ),
-          items: [
-            for (final item in _products)
-              DropdownMenuItem(value: item.id, child: Text(item.name)),
-          ],
-          onChanged: widget.controller.isBusy
-              ? null
-              : (value) {
-                  final selected = _findProduct(value);
-                  setState(() {
-                    _productId = value;
-                    _unitId = selected?.baseUnit?.id;
-                  });
-                  widget.controller.markPayloadChanged();
-                },
-        ),
-        const SizedBox(height: 12),
-        DropdownButtonFormField<String>(
-          key: ValueKey('purchase-unit-${product?.id}-$_unitId'),
-          initialValue: _unitId,
-          isExpanded: true,
-          decoration: const InputDecoration(
-            labelText: 'Satuan beli',
-            border: OutlineInputBorder(),
-          ),
-          items: [
-            for (final unit in product?.units ?? const <ProductUnitRow>[])
-              DropdownMenuItem(
-                value: unit.id,
-                child: Text(
-                  unit.conversionFactor == 1
-                      ? unit.name
-                      : '${unit.name} (isi ${unit.conversionFactor})',
-                ),
-              ),
-          ],
-          onChanged: widget.controller.isBusy
-              ? null
-              : (value) {
-                  setState(() => _unitId = value);
-                  widget.controller.markPayloadChanged();
-                },
-        ),
-        const SizedBox(height: 12),
-        DropdownButtonFormField<String>(
-          key: ValueKey('purchase-warehouse-$_warehouseId'),
-          initialValue: _warehouseId,
-          isExpanded: true,
-          decoration: const InputDecoration(
-            labelText: 'Gudang tujuan',
-            border: OutlineInputBorder(),
-          ),
-          items: [
-            for (final warehouse in _warehouses)
-              DropdownMenuItem(
-                value: warehouse.id,
-                child: Text(warehouse.name),
-              ),
-          ],
-          onChanged: widget.controller.isBusy
-              ? null
-              : (value) {
-                  setState(() => _warehouseId = value);
-                  widget.controller.markPayloadChanged();
-                },
-        ),
-        const SizedBox(height: 12),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 700),
+        child: ListView(
+          padding: const EdgeInsets.all(16),
           children: [
-            Expanded(
-              child: TextField(
-                key: const Key('purchase-qty'),
-                controller: _qty,
-                enabled: !widget.controller.isBusy,
-                keyboardType: TextInputType.number,
-                onChanged: (_) {
-                  widget.controller.markPayloadChanged();
-                  setState(() {});
-                },
-                decoration: const InputDecoration(
-                  labelText: 'Jumlah beli',
-                  border: OutlineInputBorder(),
-                  isDense: true,
+            Card(
+              color: theme.colorScheme.primaryContainer,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Text(
+                  'Catat barang masuk dari supplier. Stok dan nilai modal '
+                  'persediaan dihitung otomatis.',
+                  style: theme.textTheme.bodyMedium,
                 ),
               ),
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: TextField(
-                key: const Key('purchase-total'),
-                controller: _total,
-                enabled: !widget.controller.isBusy,
-                keyboardType: TextInputType.number,
-                inputFormatters: const [RupiahInputFormatter()],
-                onChanged: (_) {
-                  widget.controller.markPayloadChanged();
-                  setState(() {});
-                },
-                decoration: const InputDecoration(
-                  labelText: 'Total bayar',
-                  prefixText: 'Rp ',
-                  border: OutlineInputBorder(),
-                  isDense: true,
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              key: ValueKey('purchase-product-${product?.id}'),
+              initialValue: product?.id,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Produk',
+                border: OutlineInputBorder(),
+              ),
+              items: [
+                for (final item in _products)
+                  DropdownMenuItem(value: item.id, child: Text(item.name)),
+              ],
+              onChanged: widget.controller.isBusy
+                  ? null
+                  : (value) {
+                      final selected = _findProduct(value);
+                      setState(() {
+                        _productId = value;
+                        _unitId = selected?.baseUnit?.id;
+                      });
+                      widget.controller.markPayloadChanged();
+                    },
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              key: ValueKey('purchase-unit-${product?.id}-$_unitId'),
+              initialValue: _unitId,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Satuan beli',
+                border: OutlineInputBorder(),
+              ),
+              items: [
+                for (final unit in product?.units ?? const <ProductUnitRow>[])
+                  DropdownMenuItem(
+                    value: unit.id,
+                    child: Text(
+                      unit.conversionFactor == 1
+                          ? unit.name
+                          : '${unit.name} (isi ${unit.conversionFactor})',
+                    ),
+                  ),
+              ],
+              onChanged: widget.controller.isBusy
+                  ? null
+                  : (value) {
+                      setState(() => _unitId = value);
+                      widget.controller.markPayloadChanged();
+                    },
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              key: ValueKey('purchase-warehouse-$_warehouseId'),
+              initialValue: _warehouseId,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Gudang tujuan',
+                border: OutlineInputBorder(),
+              ),
+              items: [
+                for (final warehouse in _warehouses)
+                  DropdownMenuItem(
+                    value: warehouse.id,
+                    child: Text(warehouse.name),
+                  ),
+              ],
+              onChanged: widget.controller.isBusy
+                  ? null
+                  : (value) {
+                      setState(() => _warehouseId = value);
+                      widget.controller.markPayloadChanged();
+                    },
+            ),
+            const SizedBox(height: 12),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: TextField(
+                    key: const Key('purchase-qty'),
+                    controller: _qty,
+                    enabled: !widget.controller.isBusy,
+                    keyboardType: TextInputType.number,
+                    onChanged: (_) {
+                      widget.controller.markPayloadChanged();
+                      setState(() {});
+                    },
+                    decoration: const InputDecoration(
+                      labelText: 'Jumlah beli',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
                 ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: TextField(
+                    key: const Key('purchase-total'),
+                    controller: _total,
+                    enabled: !widget.controller.isBusy,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: const [RupiahInputFormatter()],
+                    onChanged: (_) {
+                      widget.controller.markPayloadChanged();
+                      setState(() {});
+                    },
+                    decoration: const InputDecoration(
+                      labelText: 'Total bayar',
+                      prefixText: 'Rp ',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            if (product != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                'Stok sekarang ${_productQty(product.id)}. '
+                '${_conversionNote(product)}',
+                style: theme.textTheme.bodySmall,
+              ),
+            ],
+            if (_error != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                _error!,
+                key: const Key('purchase-error'),
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.error,
+                ),
+              ),
+            ],
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              key: const Key('purchase-save'),
+              onPressed: widget.controller.isBusy ? null : _save,
+              icon: widget.controller.isBusy
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.add_box_outlined),
+              label: Text(
+                widget.controller.isBusy ? 'Menyimpan...' : 'Simpan Restok',
               ),
             ),
           ],
         ),
-        if (product != null) ...[
-          const SizedBox(height: 8),
-          Text(
-            'Stok sekarang ${_productQty(product.id)}. '
-            '${_conversionNote(product)}',
-            style: theme.textTheme.bodySmall,
-          ),
-        ],
-        if (_error != null) ...[
-          const SizedBox(height: 8),
-          Text(
-            _error!,
-            key: const Key('purchase-error'),
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: theme.colorScheme.error,
-            ),
-          ),
-        ],
-        const SizedBox(height: 16),
-        FilledButton.icon(
-          key: const Key('purchase-save'),
-          onPressed: widget.controller.isBusy ? null : _save,
-          icon: widget.controller.isBusy
-              ? const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Icon(Icons.add_box_outlined),
-          label: Text(
-            widget.controller.isBusy ? 'Menyimpan...' : 'Simpan Restok',
-          ),
-        ),
-      ],
+      ),
     );
   }
 
