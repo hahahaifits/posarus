@@ -31,6 +31,12 @@ const String kPreRestorePrefix = 'pre_restore_';
 /// Prefix berkas cadangan biasa.
 const String kRegularBackupPrefix = 'posarus_';
 
+/// Batas atas berkas paket cadangan yang dibaca saat pratinjau (128 MiB).
+///
+/// Berkas di atas batas ini ditolak sebelum `readAsBytes()` agar aplikasi tidak
+/// kehabisan memori karena berkas `.enc` yang salah pilih/rusak.
+const int kMaxBackupFileBytes = 128 * 1024 * 1024;
+
 /// Info satu berkas cadangan di folder cadangan.
 final class BackupFileInfo {
   const BackupFileInfo({
@@ -159,6 +165,7 @@ class StoreBackupService {
     this.appVersion = '1.0.0',
     this.codec = const BackupPackageCodec(),
     this.authMetaService = const AuthMetaService(),
+    this.maxBackupFileBytes = kMaxBackupFileBytes,
   }) : clock = clock ?? Clock(),
        backupService = backupService ?? BackupService(clock: clock),
        restoreService = restoreService ?? RestoreService(clock: clock);
@@ -186,6 +193,12 @@ class StoreBackupService {
 
   /// Layanan unwrap DEK recovery dari header paket.
   final AuthMetaService authMetaService;
+
+  /// Batas ukuran berkas paket yang dibaca saat pratinjau.
+  ///
+  /// Default [kMaxBackupFileBytes]; tes boleh menginjeksi nilai kecil agar
+  /// jalur penolakan dapat diuji tanpa membuat berkas raksasa.
+  final int maxBackupFileBytes;
 
   /// Daftar berkas `.enc` di folder cadangan, terbaru lebih dulu.
   Future<List<BackupFileInfo>> listBackupFiles(AppDataPaths paths) async {
@@ -369,10 +382,14 @@ class StoreBackupService {
   }
 
   /// Memverifikasi paket + password/kunci pemulihan dan menyiapkan pratinjau.
+  ///
+  /// [paths] opsional: bila diisi, penolakan berkas yang terlalu besar ikut
+  /// dicatat ke log diagnostik tersanitasi.
   Future<RestorePreparation> prepareRestore({
     required String packagePath,
     String? adminPassword,
     String? recoveryKey,
+    AppDataPaths? paths,
   }) async {
     final hasPassword = adminPassword != null && adminPassword.isNotEmpty;
     final hasRecovery = recoveryKey != null && recoveryKey.trim().isNotEmpty;
@@ -386,6 +403,29 @@ class StoreBackupService {
     if (!await file.exists()) {
       throw const StoreBackupException(
         'Berkas cadangan tidak ditemukan. Periksa path-nya.',
+        DiagnosticErrorCode.formatInvalid,
+      );
+    }
+    final int length;
+    try {
+      length = await file.length();
+    } on FileSystemException {
+      throw const StoreBackupException(
+        'Berkas cadangan tidak dapat dibaca.',
+        DiagnosticErrorCode.ioFailed,
+      );
+    }
+    if (length > maxBackupFileBytes) {
+      if (paths != null) {
+        await _record(
+          paths: paths,
+          eventCode: 'restore_fail',
+          schemaVersion: currentSchemaVersion,
+          errorCode: DiagnosticErrorCode.formatInvalid,
+        );
+      }
+      throw const StoreBackupException(
+        'Ukuran berkas cadangan melebihi batas 128 MiB. Pilih berkas lain.',
         DiagnosticErrorCode.formatInvalid,
       );
     }

@@ -115,6 +115,7 @@ class BackupController extends ChangeNotifier {
     packagePath: packagePath,
     adminPassword: adminPassword,
     recoveryKey: recoveryKey,
+    paths: paths,
   );
 
   /// Menjalankan restore (sesi akan ditutup).

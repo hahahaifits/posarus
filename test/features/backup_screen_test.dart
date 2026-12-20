@@ -58,6 +58,7 @@ class _FakeStoreBackupService extends StoreBackupService {
     required String packagePath,
     String? adminPassword,
     String? recoveryKey,
+    AppDataPaths? paths,
   }) async {
     final error = prepareError;
     if (error != null) {

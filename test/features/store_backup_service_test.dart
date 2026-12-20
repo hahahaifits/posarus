@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -245,6 +246,62 @@ void main() {
           DiagnosticErrorCode.authFailed,
         ),
       ),
+    );
+  });
+
+  test('berkas melebihi batas ukuran ditolak tanpa dibaca penuh', () async {
+    final backup = await service.createBackup(
+      session: setup.session,
+      paths: paths,
+    );
+    // Berkas nyata jauh di bawah batas bawaan, jadi tidak ada berkas raksasa.
+    expect(backup.file.sizeBytes, lessThanOrEqualTo(kMaxBackupFileBytes));
+    expect(kMaxBackupFileBytes, 128 * 1024 * 1024);
+
+    // Batas diinjeksi kecil agar jalur penolakan teruji tanpa disk besar.
+    final limited = StoreBackupService(
+      settings: settings,
+      clock: clock,
+      maxBackupFileBytes: 16,
+    );
+
+    await expectLater(
+      limited.prepareRestore(
+        packagePath: backup.file.path,
+        adminPassword: 'password-uji-123',
+        paths: paths,
+      ),
+      throwsA(
+        isA<StoreBackupException>()
+            .having(
+              (error) => error.code,
+              'code',
+              DiagnosticErrorCode.formatInvalid,
+            )
+            .having(
+              (error) => error.message,
+              'message',
+              contains('melebihi batas 128 MiB'),
+            )
+            .having(
+              (error) => error.message,
+              'message',
+              isNot(contains(backup.file.path)),
+            ),
+      ),
+    );
+
+    // Berkas tetap ada (tidak dihapus) dan log diagnostik tersanitasi tercatat.
+    expect(File(backup.file.path).existsSync(), isTrue);
+    final log = await DiagnosticLogService(directory: directory).read();
+    final failure = log.entries.where(
+      (entry) => entry.eventCode == 'restore_fail',
+    );
+    expect(failure, hasLength(1));
+    expect(failure.single.errorCode, DiagnosticErrorCode.formatInvalid.code);
+    expect(
+      jsonEncode(failure.single.toJson()),
+      isNot(contains('password-uji-123')),
     );
   });
 
