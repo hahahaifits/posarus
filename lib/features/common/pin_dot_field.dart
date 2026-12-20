@@ -9,6 +9,7 @@ library;
 
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -150,6 +151,9 @@ class _PinDotFieldState extends State<PinDotField>
     }
   }
 
+  FocusNode get _effectiveFocusNode =>
+      widget.focusNode ?? (_fallbackFocusNode ??= FocusNode());
+
   double get _shakeOffset {
     if (!_shake.isAnimating) {
       return 0;
@@ -172,54 +176,73 @@ class _PinDotFieldState extends State<PinDotField>
       color: scheme.onSurfaceVariant.withValues(alpha: 0.45),
       width: 1.2,
     );
+    final focusNode = _effectiveFocusNode;
+    final isDesktop =
+        defaultTargetPlatform != TargetPlatform.android &&
+        defaultTargetPlatform != TargetPlatform.iOS;
 
     return AnimatedBuilder(
       animation: _shake,
       builder: (context, child) =>
           Transform.translate(offset: Offset(_shakeOffset, 0), child: child),
-      child: SizedBox(
-        height: 64,
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            Positioned.fill(child: _buildHiddenField()),
-            IgnorePointer(
-              child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 180),
-                child: success
-                    ? const Icon(
-                        Icons.check_circle_rounded,
-                        key: Key('pin-dot-success'),
-                        size: 44,
-                        color: kPinSuccessColor,
-                      )
-                    : Row(
-                        key: const Key('pin-dot-row'),
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          for (var index = 0; index < dotCount; index++)
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
+      child: ListenableBuilder(
+        listenable: focusNode,
+        builder: (context, child) => AnimatedContainer(
+          duration: const Duration(milliseconds: 120),
+          decoration: focusNode.hasFocus && isDesktop
+              ? BoxDecoration(
+                  border: Border.all(
+                    color: scheme.primary.withValues(alpha: 0.5),
+                  ),
+                  borderRadius: BorderRadius.circular(12),
+                )
+              : null,
+          child: child,
+        ),
+        child: SizedBox(
+          height: 64,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              Positioned.fill(child: _buildHiddenField()),
+              IgnorePointer(
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 180),
+                  child: success
+                      ? const Icon(
+                          Icons.check_circle_rounded,
+                          key: Key('pin-dot-success'),
+                          size: 44,
+                          color: kPinSuccessColor,
+                        )
+                      : Row(
+                          key: const Key('pin-dot-row'),
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            for (var index = 0; index < dotCount; index++)
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                ),
+                                child: _PinDot(
+                                  filled: index < text.length,
+                                  color: filledColor,
+                                  emptyBorder: emptyBorder,
+                                ),
                               ),
-                              child: _PinDot(
-                                filled: index < text.length,
-                                color: filledColor,
-                                emptyBorder: emptyBorder,
-                              ),
-                            ),
-                        ],
-                      ),
+                          ],
+                        ),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
   }
 
   Widget _buildHiddenField() {
-    final focusNode = widget.focusNode ?? (_fallbackFocusNode ??= FocusNode());
+    final focusNode = _effectiveFocusNode;
     return TextField(
       key: widget.fieldKey,
       controller: widget.controller,

@@ -1,10 +1,12 @@
 /// Halaman Riwayat transaksi kasir (dibuka dari ikon di AppBar Kasir).
 ///
-/// Daftar transaksi memakai `RepaintBoundary`, dan setiap kartu bisa digeser
-/// (swipe) dua arah: satu arah membuka rincian, arah lain meminta void. Ketuk
-/// kartu juga membuka rincian (jalur utama di Windows/desktop).
+/// Daftar transaksi memakai `RepaintBoundary`. Di perangkat sentuh, kartu bisa
+/// digeser (swipe) dua arah: satu arah membuka rincian, arah lain meminta void.
+/// Di desktop tersedia tombol **Rincian** eksplisit dan menu klik kanan; swipe
+/// hanya pelengkap sentuh dan tidak dipasang di desktop.
 library;
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/queries/pos_queries.dart';
@@ -30,6 +32,11 @@ class _PosHistoryScreenState extends State<PosHistoryScreen> {
   List<PosTransactionRow> _history = const [];
   String? _historyError;
   bool _voidBusy = false;
+
+  /// Swipe hanya untuk platform sentuh; desktop memakai tombol/menu eksplisit.
+  bool get _isTouchPlatform =>
+      defaultTargetPlatform == TargetPlatform.android ||
+      defaultTargetPlatform == TargetPlatform.iOS;
 
   @override
   void initState() {
@@ -61,14 +68,73 @@ class _PosHistoryScreenState extends State<PosHistoryScreen> {
   }
 
   /// Rincian transaksi: item, total, dibayar, kembalian, status.
+  ///
+  /// Layar lebar menampilkan dialog terpusat (maks. 600 px), bukan bottom sheet
+  /// selebar penuh.
   Future<void> _openDetails(PosTransactionRow row) async {
     FocusScope.of(context).unfocus();
+    if (MediaQuery.sizeOf(context).width >= 700) {
+      await showDialog<void>(
+        context: context,
+        builder: (context) => Dialog(
+          clipBehavior: Clip.antiAlias,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 600),
+            child: _HistoryDetailsSheet(service: _service, row: row),
+          ),
+        ),
+      );
+      return;
+    }
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
       builder: (context) => _HistoryDetailsSheet(service: _service, row: row),
     );
+  }
+
+  /// Menu klik kanan kartu riwayat.
+  Future<void> _showRowMenu(
+    PosTransactionRow row,
+    Offset globalPosition,
+  ) async {
+    final overlay = Overlay.of(context).context.findRenderObject();
+    if (overlay is! RenderBox) return;
+    final selected = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromRect(
+        globalPosition & const Size(1, 1),
+        Offset.zero & overlay.size,
+      ),
+      items: [
+        const PopupMenuItem<String>(
+          key: Key('history-menu-details'),
+          value: 'details',
+          child: ListTile(
+            dense: true,
+            leading: Icon(Icons.receipt_long),
+            title: Text('Rincian'),
+          ),
+        ),
+        if (row.status == 'completed')
+          const PopupMenuItem<String>(
+            key: Key('history-menu-void'),
+            value: 'void',
+            child: ListTile(
+              dense: true,
+              leading: Icon(Icons.undo),
+              title: Text('Void'),
+            ),
+          ),
+      ],
+    );
+    if (!mounted || selected == null) return;
+    if (selected == 'void') {
+      await _voidTransaction(row);
+    } else {
+      await _openDetails(row);
+    }
   }
 
   Future<void> _voidTransaction(PosTransactionRow row) async {
@@ -206,75 +272,106 @@ class _PosHistoryScreenState extends State<PosHistoryScreen> {
         ),
       );
     }
-    return RefreshIndicator(
-      onRefresh: () async => _loadHistory(),
-      child: RepaintBoundary(
-        child: ListView.separated(
-          padding: const EdgeInsets.all(16),
-          itemCount: _history.length,
-          separatorBuilder: (_, _) => const SizedBox(height: 8),
-          itemBuilder: (context, index) {
-            final row = _history[index];
-            final canVoid = row.status == 'completed';
-            return Dismissible(
-              key: ValueKey('history-swipe-${row.transactionId}'),
-              direction: DismissDirection.horizontal,
-              // Sengaja `false`: kartu tidak hilang dari daftar, hanya membuka
-              // rincian atau dialog void.
-              confirmDismiss: (direction) async {
-                if (direction == DismissDirection.startToEnd) {
-                  await _openDetails(row);
-                } else if (canVoid) {
-                  await _voidTransaction(row);
-                } else {
-                  await _openDetails(row);
-                }
-                return false;
-              },
-              background: _SwipeHint(
-                icon: Icons.receipt_long,
-                label: 'Cek Rincian Riwayat',
-                alignment: Alignment.centerLeft,
-                color: Theme.of(context).colorScheme.primaryContainer,
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 980),
+        child: RefreshIndicator(
+          onRefresh: () async => _loadHistory(),
+          child: RepaintBoundary(
+            child: ListView.separated(
+              padding: const EdgeInsets.all(16),
+              itemCount: _history.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 8),
+              itemBuilder: (context, index) =>
+                  _buildHistoryItem(context, _history[index]),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHistoryItem(BuildContext context, PosTransactionRow row) {
+    final theme = Theme.of(context);
+    final canVoid = row.status == 'completed';
+    final card = _buildHistoryCard(context, row);
+    if (!_isTouchPlatform) {
+      return card;
+    }
+    return Dismissible(
+      key: ValueKey('history-swipe-${row.transactionId}'),
+      direction: DismissDirection.horizontal,
+      // Sengaja `false`: kartu tidak hilang dari daftar, hanya membuka
+      // rincian atau dialog void.
+      confirmDismiss: (direction) async {
+        if (direction == DismissDirection.startToEnd) {
+          await _openDetails(row);
+        } else if (canVoid) {
+          await _voidTransaction(row);
+        } else {
+          await _openDetails(row);
+        }
+        return false;
+      },
+      background: _SwipeHint(
+        icon: Icons.receipt_long,
+        label: 'Cek Rincian Riwayat',
+        alignment: Alignment.centerLeft,
+        color: theme.colorScheme.primaryContainer,
+      ),
+      secondaryBackground: _SwipeHint(
+        icon: Icons.undo,
+        label: canVoid ? 'Void' : 'Cek Rincian Riwayat',
+        alignment: Alignment.centerRight,
+        color: canVoid
+            ? theme.colorScheme.errorContainer
+            : theme.colorScheme.primaryContainer,
+      ),
+      child: card,
+    );
+  }
+
+  Widget _buildHistoryCard(BuildContext context, PosTransactionRow row) {
+    final theme = Theme.of(context);
+    return GestureDetector(
+      onSecondaryTapDown: (details) =>
+          _showRowMenu(row, details.globalPosition),
+      child: Card(
+        child: ListTile(
+          leading: CircleAvatar(
+            backgroundColor: row.isVoided
+                ? theme.colorScheme.errorContainer
+                : theme.colorScheme.primaryContainer,
+            child: Icon(row.isVoided ? Icons.undo : Icons.receipt_long),
+          ),
+          title: Text(row.invoiceNumber),
+          subtitle: Text(
+            '${_timeLabel(row.createdAt)} • ${row.itemCount} item • '
+            '${formatRupiah(row.totalAmount)}',
+          ),
+          onTap: () => _openDetails(row),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton(
+                key: Key('details-${row.transactionId}'),
+                tooltip: 'Rincian',
+                onPressed: () => _openDetails(row),
+                icon: const Icon(Icons.receipt_long),
               ),
-              secondaryBackground: _SwipeHint(
-                icon: Icons.undo,
-                label: canVoid ? 'Void' : 'Cek Rincian Riwayat',
-                alignment: Alignment.centerRight,
-                color: canVoid
-                    ? Theme.of(context).colorScheme.errorContainer
-                    : Theme.of(context).colorScheme.primaryContainer,
-              ),
-              child: Card(
-                child: ListTile(
-                  leading: CircleAvatar(
-                    backgroundColor: row.isVoided
-                        ? theme.colorScheme.errorContainer
-                        : theme.colorScheme.primaryContainer,
-                    child: Icon(row.isVoided ? Icons.undo : Icons.receipt_long),
-                  ),
-                  title: Text(row.invoiceNumber),
-                  subtitle: Text(
-                    '${_timeLabel(row.createdAt)} • ${row.itemCount} item • '
-                    '${formatRupiah(row.totalAmount)}',
-                  ),
-                  onTap: () => _openDetails(row),
-                  trailing: row.isVoided
-                      ? const Chip(
-                          label: Text('Void'),
-                          visualDensity: VisualDensity.compact,
-                        )
-                      : TextButton(
-                          key: Key('void-${row.transactionId}'),
-                          onPressed: _voidBusy
-                              ? null
-                              : () => _voidTransaction(row),
-                          child: const Text('Void'),
-                        ),
+              if (row.isVoided)
+                const Chip(
+                  label: Text('Void'),
+                  visualDensity: VisualDensity.compact,
+                )
+              else
+                TextButton(
+                  key: Key('void-${row.transactionId}'),
+                  onPressed: _voidBusy ? null : () => _voidTransaction(row),
+                  child: const Text('Void'),
                 ),
-              ),
-            );
-          },
+            ],
+          ),
         ),
       ),
     );
