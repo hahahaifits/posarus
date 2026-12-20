@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kasir_app/core/crypto/recovery_key.dart';
 import 'package:kasir_app/domain/services/app_bootstrap.dart';
+import 'package:kasir_app/domain/services/diagnostic_log_service.dart';
 
 import '_support.dart';
 
@@ -94,6 +95,41 @@ void main() {
       session.lock();
     },
   );
+
+  test('login mencatat kdf_pwd_timing di log diagnostik allowlist', () async {
+    final setup = await fastSetup(paths);
+    setup.session.lock();
+
+    await expectLater(
+      bootstrap.unlockWithPassword(paths: paths, password: 'salah-sekali'),
+      throwsA(isA<BootstrapAuthException>()),
+    );
+    final session = await bootstrap.unlockWithPassword(
+      paths: paths,
+      password: 'password-uji-123',
+    );
+    session.lock();
+
+    final snapshot = await DiagnosticLogService(directory: directory).read();
+    final timings = snapshot.entries
+        .where((entry) => entry.eventCode == 'kdf_pwd_timing')
+        .toList();
+    expect(timings, hasLength(2));
+    expect(timings.first.errorCode, DiagnosticErrorCode.authFailed.code);
+    expect(timings.last.errorCode, isNull);
+    expect(
+      timings.every(
+        (entry) => entry.durationMs != null && entry.durationMs! >= 0,
+      ),
+      isTrue,
+    );
+    final encoded = timings
+        .map((entry) => entry.toJson().toString())
+        .join('\n');
+    expect(encoded, isNot(contains('salah-sekali')));
+    expect(encoded, isNot(contains('password-uji-123')));
+    expect(encoded, isNot(contains('Warung Tes')));
+  });
 
   test('ganti kata sandi tidak mengenkripsi ulang database', () async {
     final setup = await fastSetup(paths);

@@ -90,6 +90,7 @@ class _StockAdjustmentFormState extends State<StockAdjustmentForm> {
   ProductCatalogRow? get _selectedProduct => _findProduct(_productId);
 
   Future<void> _save() async {
+    FocusScope.of(context).unfocus();
     if (widget.controller.isBusy) return;
     final product = _selectedProduct;
     final qty = int.tryParse(_qty.text.trim());
@@ -287,6 +288,7 @@ class _StockAdjustmentFormState extends State<StockAdjustmentForm> {
             controller: _unitCost,
             enabled: !widget.controller.isBusy,
             keyboardType: TextInputType.number,
+            inputFormatters: const [RupiahInputFormatter()],
             onChanged: (_) => widget.controller.markPayloadChanged(),
             decoration: const InputDecoration(
               labelText: 'Modal per unit (opsional)',

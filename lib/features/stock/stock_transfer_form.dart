@@ -90,6 +90,7 @@ class _StockTransferFormState extends State<StockTransferForm> {
   ProductCatalogRow? get _selectedProduct => _findProduct(_productId);
 
   Future<void> _save() async {
+    FocusScope.of(context).unfocus();
     if (widget.controller.isBusy) return;
     final product = _selectedProduct;
     final qty = int.tryParse(_qty.text.trim());

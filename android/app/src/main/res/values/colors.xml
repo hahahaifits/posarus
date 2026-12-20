@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Warna splash native: hijau tua yang sama dengan seed `Color(0xFF00695C)`
+         di `lib/main.dart`, supaya transisi ke layar awal Flutter mulus. -->
+    <color name="launch_background">#FF00695C</color>
+</resources>

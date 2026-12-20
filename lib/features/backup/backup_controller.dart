@@ -16,7 +16,7 @@ class BackupController extends ChangeNotifier {
     StoreBackupService? service,
     StoreSettingsService? settings,
     Clock? clock,
-    this.appVersion = '1.0.0',
+    this.appVersion = kAppVersion,
   }) : clock = clock ?? Clock(),
        settings = settings ?? const StoreSettingsService(),
        service =

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ikon splash sederhana: etalase toko putih di atas hijau tua. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="96dp"
+    android:height="96dp"
+    android:viewportWidth="96"
+    android:viewportHeight="96">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M22,40 L74,40 L84,28 L12,28 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M24,46 L72,46 L72,78 L24,78 Z" />
+    <path
+        android:fillColor="#FF00695C"
+        android:pathData="M42,60 L54,60 L54,78 L42,78 Z" />
+</vector>

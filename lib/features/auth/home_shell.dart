@@ -25,6 +25,7 @@ class HomeShell extends StatefulWidget {
     required this.onLock,
     required this.onChangePassword,
     required this.onRestoreComplete,
+    this.showReadyBanner = false,
   });
 
   final AppSession session;
@@ -33,6 +34,10 @@ class HomeShell extends StatefulWidget {
   final Future<void> Function(String oldPassword, String newPassword)
   onChangePassword;
   final VoidCallback onRestoreComplete;
+
+  /// True tepat setelah toko baru selesai dibuat: tampilkan banner
+  /// `Aplikasi siap digunakan` sekali saja (3 detik) lalu hilang.
+  final bool showReadyBanner;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -43,6 +48,27 @@ class _HomeShellState extends State<HomeShell> {
 
   String get _timezoneLabel =>
       kTimezoneChoices[session.storeTimezone] ?? session.storeTimezone;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!widget.showReadyBanner) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        return;
+      }
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('Aplikasi siap digunakan'),
+            duration: Duration(seconds: 3),
+          ),
+        );
+    });
+  }
 
   Future<void> _changePassword(BuildContext context) async {
     final changed = await showChangePasswordDialog(
@@ -128,30 +154,11 @@ class _HomeShellState extends State<HomeShell> {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            Card(
-              color: theme.colorScheme.primaryContainer,
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Toko siap digunakan',
-                      style: theme.textTheme.titleLarge,
-                    ),
-                    const SizedBox(height: 6),
-                    Text('Zona waktu: $_timezoneLabel'),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Data tersimpan terkunci di perangkat ini. Tekan '
-                      '"Kunci / Keluar" bila meninggalkan perangkat.',
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  ],
-                ),
-              ),
+            Text(
+              'Zona waktu: $_timezoneLabel',
+              style: theme.textTheme.bodySmall,
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 8),
             Text('Menu Utama', style: theme.textTheme.titleMedium),
             const SizedBox(height: 8),
             Card(

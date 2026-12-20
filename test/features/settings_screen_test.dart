@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kasir_app/core/crypto/kdf.dart';
 import 'package:kasir_app/core/crypto/pin_service.dart';
@@ -36,6 +37,7 @@ class _FastPinService extends PinService {
 void main() {
   final fixedNow = DateTime.utc(2026, 12, 20, 10);
   late Directory directory;
+  late Directory exportDirectory;
   late AppDataPaths paths;
   late SetupResult setup;
   late DiagnosticLogService diagnostics;
@@ -43,11 +45,15 @@ void main() {
 
   setUp(() async {
     directory = createTestDirectory('posarus_settings_screen');
+    exportDirectory = Directory(
+      '${directory.path}${Platform.pathSeparator}unduhan',
+    );
     paths = testPaths(directory);
     setup = await fastSetup(paths);
     diagnostics = DiagnosticLogService(
       directory: paths.directory,
       clock: Clock.fixed(fixedNow),
+      exportDirectory: exportDirectory,
     );
     service = StoreSettingsService(
       staffPinService: const StaffPinService(pinService: _FastPinService()),
@@ -103,7 +109,7 @@ void main() {
         return false;
       }
       final widget = found.single.widget;
-      return widget is SelectableText && widget.data != 'Belum terbaca';
+      return widget is Text && widget.data != 'Belum terbaca';
     });
 
     final nameField = tester.widget<TextField>(
@@ -120,7 +126,7 @@ void main() {
       paths: paths,
     );
     expect(isUuidV7(profile.deviceId), isTrue);
-    final deviceId = tester.widget<SelectableText>(
+    final deviceId = tester.widget<Text>(
       find.byKey(const Key('settings-device-id')),
     );
     expect(deviceId.data, profile.deviceId);
@@ -281,14 +287,10 @@ void main() {
     await tester.tap(find.byKey(const Key('settings-export-diagnostics')));
     await pumpUntilIo(
       tester,
-      () => find.textContaining('Tersimpan:').evaluate().isNotEmpty,
+      () => find.byKey(const Key('settings-export-path')).evaluate().isNotEmpty,
     );
 
-    expect(find.textContaining('Tersimpan:'), findsOneWidget);
-    final diagnosticsDir = Directory(
-      '${paths.backupDirectoryPath}${Platform.pathSeparator}diagnostics',
-    );
-    final files = diagnosticsDir
+    final files = exportDirectory
         .listSync()
         .whereType<File>()
         .where((file) => file.path.endsWith('.json'))
@@ -300,6 +302,57 @@ void main() {
     expect(content, isNot(contains('Warung Tes')));
     expect(content, isNot(contains('password-uji-123')));
     expect(content, isNot(contains('auth_meta')));
+
+    // Path yang tampil persis sama dengan berkas yang benar-benar ditulis.
+    final shownPath = tester.widget<SelectableText>(
+      find.byKey(const Key('settings-export-path')),
+    );
+    expect(shownPath.data, files.last.path);
+
+    final clipboardCalls = <MethodCall>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          clipboardCalls.add(call);
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+
+    await tester.tap(find.byKey(const Key('settings-copy-export-path')));
+    await pumpUntilIo(
+      tester,
+      () => find.text('Path disalin ke papan klip.').evaluate().isNotEmpty,
+    );
+
+    expect(find.text('Path disalin ke papan klip.'), findsOneWidget);
+    expect(clipboardCalls.single.arguments['text'], files.last.path);
+  });
+
+  testWidgets('info sistem menampilkan versi aplikasi 0.8.2', (
+    WidgetTester tester,
+  ) async {
+    useTallViewport(tester);
+    await tester.pumpWidget(screen());
+    await pumpUntilIo(
+      tester,
+      () => find.byKey(const Key('settings-app-version')).evaluate().isNotEmpty,
+    );
+
+    final version = tester.widget<Text>(
+      find.descendant(
+        of: find.byKey(const Key('settings-app-version')),
+        matching: find.text(kAppVersion),
+      ),
+    );
+    expect(version.data, '0.8.2');
   });
 
   testWidgets('ganti kata sandi salah tampil ramah, yang benar berhasil', (

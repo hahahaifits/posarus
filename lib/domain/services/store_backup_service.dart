@@ -162,7 +162,7 @@ class StoreBackupService {
     this.settings = const StoreSettingsService(),
     this.diagnostics,
     Clock? clock,
-    this.appVersion = '1.0.0',
+    this.appVersion = kAppVersion,
     this.codec = const BackupPackageCodec(),
     this.authMetaService = const AuthMetaService(),
     this.maxBackupFileBytes = kMaxBackupFileBytes,
@@ -616,6 +616,37 @@ class StoreBackupService {
         _messageForRestore(error),
         _errorCodeForRestore(error),
       );
+    } on BackupWriteException {
+      // `restoreService.restore` menulis snapshot/rollback lewat
+      // `writeBytesAtomically`/`replaceFile`; kegagalan tulis di sana adalah
+      // I/O, bukan kesalahan format paket.
+      await _record(
+        paths: paths,
+        eventCode: 'restore_fail',
+        schemaVersion: schemaVersion,
+        durationMs: stopwatch.elapsedMilliseconds,
+        errorCode: DiagnosticErrorCode.ioFailed,
+      );
+      throw const StoreBackupException(
+        'Pemulihan gagal menulis data. Berkas rollback dipertahankan; '
+        'buka aplikasi lalu coba lagi.',
+        DiagnosticErrorCode.ioFailed,
+      );
+    } on BackupException {
+      // BackupException generik dari jalur restore juga berasal dari I/O
+      // (snapshot/paket/auth_meta), bukan dari validasi paket masukan.
+      await _record(
+        paths: paths,
+        eventCode: 'restore_fail',
+        schemaVersion: schemaVersion,
+        durationMs: stopwatch.elapsedMilliseconds,
+        errorCode: DiagnosticErrorCode.ioFailed,
+      );
+      throw const StoreBackupException(
+        'Pemulihan gagal menulis data. Berkas rollback dipertahankan; '
+        'buka aplikasi lalu coba lagi.',
+        DiagnosticErrorCode.ioFailed,
+      );
     } on FileSystemException {
       await _record(
         paths: paths,
@@ -643,6 +674,141 @@ class StoreBackupService {
         DiagnosticErrorCode.unknown,
       );
     } finally {
+      preparation.dispose();
+    }
+  }
+
+  /// Menjalankan restore saat belum ada sesi terbuka (mis. dari layar awal).
+  ///
+  /// Dipakai bila pengguna memulihkan cadangan `.enc` sebelum sempat masuk
+  /// atau saat database sudah ada tetapi masih terkunci. Bila database aktif
+  /// ada, [activeAdminPassword] wajib diisi supaya cadangan pengaman data lama
+  /// bisa dibuat dengan kunci yang benar; tanpa itu pemulihan dibatalkan agar
+  /// data toko tidak tergantikan tanpa salinan.
+  Future<StoreRestoreOutcome> executeRestoreWithoutSession({
+    required AppDataPaths paths,
+    required RestorePreparation preparation,
+    String? activeAdminPassword,
+  }) async {
+    if (preparation.isDisposed) {
+      throw const StoreBackupException(
+        'Pratinjau cadangan sudah kedaluwarsa. Pilih berkas lagi.',
+        DiagnosticErrorCode.unknown,
+      );
+    }
+    final activeDbFile = File(paths.databasePath);
+    final activeDbExists =
+        await activeDbFile.exists() && await activeDbFile.length() > 0;
+    final stopwatch = Stopwatch()..start();
+    Uint8List? activeDek;
+    try {
+      String? activeDekHex;
+      if (activeDbExists) {
+        final password = activeAdminPassword?.trim() ?? '';
+        if (password.isEmpty) {
+          throw const StoreBackupException(
+            'Isi kata sandi admin data saat ini dulu supaya cadangan pengaman '
+            'bisa dibuat sebelum data diganti.',
+            DiagnosticErrorCode.authFailed,
+          );
+        }
+        try {
+          final meta = await loadAuthMeta(paths.authMetaPath);
+          activeDek = await authMetaService.unwrapDek(
+            meta: meta,
+            slot: kSlotAdmin,
+            secret: password,
+          );
+        } on Object {
+          throw const StoreBackupException(
+            'Kata sandi admin data saat ini salah.',
+            DiagnosticErrorCode.authFailed,
+          );
+        }
+        activeDekHex = bytesToHex(activeDek);
+      }
+
+      final result = await restoreService.restore(
+        packagePath: preparation.packagePath,
+        databasePath: paths.databasePath,
+        authMetaPath: paths.authMetaPath,
+        packageDekHex: bytesToHex(preparation._dek),
+        activeDbDekHex: activeDekHex,
+        tempRoot: paths.backupDirectory,
+      );
+      await _record(
+        paths: paths,
+        eventCode: 'restore_ok',
+        schemaVersion: currentSchemaVersion,
+        durationMs: stopwatch.elapsedMilliseconds,
+      );
+      return StoreRestoreOutcome(
+        result: result,
+        safetyBackupPath: result.autoBackupPath,
+        durationMs: stopwatch.elapsedMilliseconds,
+      );
+    } on StoreBackupException catch (error) {
+      await _record(
+        paths: paths,
+        eventCode: 'restore_fail',
+        schemaVersion: currentSchemaVersion,
+        durationMs: stopwatch.elapsedMilliseconds,
+        errorCode: error.code,
+      );
+      rethrow;
+    } on RestoreException catch (error) {
+      await _record(
+        paths: paths,
+        eventCode: 'restore_fail',
+        schemaVersion: currentSchemaVersion,
+        durationMs: stopwatch.elapsedMilliseconds,
+        errorCode: _errorCodeForRestore(error),
+      );
+      throw StoreBackupException(
+        _messageForRestore(error),
+        _errorCodeForRestore(error),
+      );
+    } on BackupException {
+      await _record(
+        paths: paths,
+        eventCode: 'restore_fail',
+        schemaVersion: currentSchemaVersion,
+        durationMs: stopwatch.elapsedMilliseconds,
+        errorCode: DiagnosticErrorCode.ioFailed,
+      );
+      throw const StoreBackupException(
+        'Pemulihan gagal menulis data. Berkas rollback dipertahankan; '
+        'buka aplikasi lalu coba lagi.',
+        DiagnosticErrorCode.ioFailed,
+      );
+    } on FileSystemException {
+      await _record(
+        paths: paths,
+        eventCode: 'restore_fail',
+        schemaVersion: currentSchemaVersion,
+        durationMs: stopwatch.elapsedMilliseconds,
+        errorCode: DiagnosticErrorCode.ioFailed,
+      );
+      throw const StoreBackupException(
+        'Pemulihan gagal menulis data. Berkas rollback dipertahankan; '
+        'buka aplikasi lalu coba lagi.',
+        DiagnosticErrorCode.ioFailed,
+      );
+    } on Object {
+      await _record(
+        paths: paths,
+        eventCode: 'restore_fail',
+        schemaVersion: currentSchemaVersion,
+        durationMs: stopwatch.elapsedMilliseconds,
+        errorCode: DiagnosticErrorCode.unknown,
+      );
+      throw const StoreBackupException(
+        'Pemulihan gagal. Data lama dipertahankan bila memungkinkan; '
+        'buka aplikasi lalu coba lagi.',
+        DiagnosticErrorCode.unknown,
+      );
+    } finally {
+      zeroBytes(activeDek);
       preparation.dispose();
     }
   }
@@ -750,8 +916,9 @@ class StoreBackupService {
   }
 
   DiagnosticErrorCode _errorCodeForRestore(RestoreException error) {
-    if (error.message.contains('lebih baru') ||
-        error.message.contains('lebih besar')) {
+    // Klasifikasi memakai tipe exception, bukan potongan teks pesan, sehingga
+    // perubahan kalimat UI tidak mengubah kode log.
+    if (error is RestoreVersionNewerException) {
       return DiagnosticErrorCode.versionNewer;
     }
     if (error is RestoreAuthenticationException) {

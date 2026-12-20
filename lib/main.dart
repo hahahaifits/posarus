@@ -1,8 +1,8 @@
 /// Entry point posarus (`kasir_app`).
 ///
 /// Routing dasar:
-/// * belum ada `auth_meta.json` -> layar setup,
-/// * sudah ada -> layar masuk admin,
+/// * belum ada `auth_meta.json` -> layar awal (buat toko atau pulihkan),
+/// * sudah ada -> layar masuk admin (dengan tautan pulihkan cadangan),
 /// * sesi terbuka -> shell menu utama sementara.
 library;
 
@@ -12,8 +12,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'domain/services/app_bootstrap.dart';
+import 'domain/services/store_settings_service.dart';
 import 'features/auth/auth_screen.dart';
 import 'features/auth/home_shell.dart';
+import 'features/backup/restore_from_backup_screen.dart';
+import 'features/landing/landing_screen.dart';
 import 'features/setup/setup_screen.dart';
 
 void main() {
@@ -52,7 +55,7 @@ class PosarusApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Posarus',
+      title: 'posarus',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF00695C)),
@@ -68,7 +71,7 @@ class PosarusApp extends StatelessWidget {
   }
 }
 
-enum _GateStage { loading, setup, auth, home, error }
+enum _GateStage { loading, landing, setup, auth, home, error }
 
 /// Penentu layar awal berdasarkan keberadaan `auth_meta.json`.
 class AppGate extends StatefulWidget {
@@ -94,6 +97,7 @@ class _AppGateState extends State<AppGate> {
   AppDataPaths? _paths;
   AppSession? _session;
   String? _error;
+  bool _showReadyBanner = false;
 
   @override
   void initState() {
@@ -123,7 +127,7 @@ class _AppGateState extends State<AppGate> {
       }
       setState(() {
         _paths = paths;
-        _stage = hasAuthMeta ? _GateStage.auth : _GateStage.setup;
+        _stage = hasAuthMeta ? _GateStage.auth : _GateStage.landing;
       });
     } catch (error) {
       if (!mounted) {
@@ -181,10 +185,24 @@ class _AppGateState extends State<AppGate> {
     );
   }
 
+  /// Menyimpan PIN admin pertama kali setelah database terenkripsi.
+  Future<void> _setAdminPin(AppSession session, String pin) {
+    final paths = _paths;
+    if (paths == null) {
+      throw const BootstrapStateException('Folder data belum siap.');
+    }
+    return StoreSettingsService().setAdminPin(
+      session: session,
+      paths: paths,
+      pin: pin,
+    );
+  }
+
   void _onSetupDone(AppSession session) {
     setState(() {
       _session = session;
       _stage = _GateStage.home;
+      _showReadyBanner = true;
     });
   }
 
@@ -192,13 +210,50 @@ class _AppGateState extends State<AppGate> {
     setState(() {
       _session = session;
       _stage = _GateStage.home;
+      _showReadyBanner = false;
     });
+  }
+
+  /// Membangun `HomeShell` sebagai halaman rute saat login sukses.
+  ///
+  /// `AuthScreen` mendorong rute ini lewat `PageRouteBuilder` + `FadeTransition`
+  /// setelah animasi gembok selesai. Kunci/keluar menutup sesi lalu menutup rute
+  /// sehingga layar masuk tampil lagi tanpa membuka ulang aplikasi.
+  Widget _buildHome(BuildContext context, AppSession session) {
+    final paths = _paths;
+    if (paths == null) {
+      return const _LoadingScreen();
+    }
+    return HomeShell(
+      session: session,
+      paths: paths,
+      onLock: () {
+        session.lock();
+        if (mounted) {
+          setState(() {
+            _session = null;
+            _showReadyBanner = false;
+          });
+        }
+        Navigator.of(context).maybePop();
+      },
+      onChangePassword: _changePassword,
+      onRestoreComplete: () {
+        if (mounted) {
+          setState(() {
+            _session = null;
+            _showReadyBanner = false;
+          });
+        }
+      },
+    );
   }
 
   void _lock() {
     _session?.lock();
     setState(() {
       _session = null;
+      _showReadyBanner = false;
       _stage = _GateStage.auth;
     });
   }
@@ -212,18 +267,51 @@ class _AppGateState extends State<AppGate> {
     });
   }
 
+  /// Membuka layar pulihkan `.enc`; setelah sukses gate membaca ulang data.
+  Future<void> _openRestore() async {
+    final paths = _paths;
+    if (paths == null) {
+      return;
+    }
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => RestoreFromBackupScreen(
+          paths: paths,
+          onRestored: () {
+            if (mounted) {
+              _prepare();
+            }
+          },
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     switch (_stage) {
       case _GateStage.loading:
         return const _LoadingScreen();
+      case _GateStage.landing:
+        return LandingScreen(
+          onCreateStore: () => setState(() => _stage = _GateStage.setup),
+          onRestore: _openRestore,
+        );
       case _GateStage.setup:
-        return SetupScreen(onSetup: _createStore, onDone: _onSetupDone);
+        return SetupScreen(
+          onSetup: _createStore,
+          onDone: _onSetupDone,
+          onSetPin: _setAdminPin,
+          paths: _paths,
+          onBack: () => setState(() => _stage = _GateStage.landing),
+        );
       case _GateStage.auth:
         return AuthScreen(
           onLogin: _login,
           onResetPassword: _resetPassword,
           onUnlocked: _onUnlocked,
+          onRestore: _openRestore,
+          homeBuilder: _buildHome,
         );
       case _GateStage.home:
         final session = _session;
@@ -233,6 +321,7 @@ class _AppGateState extends State<AppGate> {
             onLogin: _login,
             onResetPassword: _resetPassword,
             onUnlocked: _onUnlocked,
+            onRestore: _openRestore,
           );
         }
         return HomeShell(
@@ -241,6 +330,7 @@ class _AppGateState extends State<AppGate> {
           onLock: _lock,
           onChangePassword: _changePassword,
           onRestoreComplete: _onRestoreComplete,
+          showReadyBanner: _showReadyBanner,
         );
       case _GateStage.error:
         return _ErrorScreen(

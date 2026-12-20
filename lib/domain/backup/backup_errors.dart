@@ -52,6 +52,27 @@ class RestoreAuthenticationException extends RestoreException {
     : super('Restore dibatalkan: autentikasi paket backup gagal.');
 }
 
+/// Paket restore berasal dari aplikasi dengan skema lebih baru.
+///
+/// Tipe ini menjadi penanda terstruktur untuk pemetaan kode log
+/// `version_newer`, sehingga pemetaan tidak bergantung pada teks pesan.
+final class RestoreVersionNewerException extends RestoreException {
+  const RestoreVersionNewerException({
+    required this.packageUserVersion,
+    required this.appUserVersion,
+  }) : super(
+         'Restore dibatalkan: versi skema backup '
+         '($packageUserVersion) lebih baru dari versi aplikasi '
+         '($appUserVersion).',
+       );
+
+  /// `user_version` DB di dalam paket restore.
+  final int packageUserVersion;
+
+  /// `user_version` aplikasi yang sedang berjalan.
+  final int appUserVersion;
+}
+
 /// Format paket restore tidak valid atau tidak lengkap.
 class RestoreFormatException extends RestoreException {
   const RestoreFormatException(super.message);
