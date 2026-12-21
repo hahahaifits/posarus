@@ -108,8 +108,19 @@ class _BackupScreenState extends State<BackupScreen> {
   }
 
   Future<void> _createBackup() async {
+    setState(() {
+      _busy = true;
+      _busyMessage = kCreateBackupText;
+    });
     final outcome = await _controller.createBackup();
-    if (!mounted || outcome == null) {
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _busy = false;
+      _busyMessage = null;
+    });
+    if (outcome == null) {
       return;
     }
     final summary = outcome.result.manifest;

@@ -9,6 +9,7 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/crypto/pin_service.dart';
 import '../../domain/services/app_bootstrap.dart';
 import '../../domain/services/store_settings_service.dart';
 import '../common/keyboard_dismiss.dart';
@@ -157,7 +158,7 @@ class _SetupScreenState extends State<SetupScreen> {
     }
     FocusScope.of(context).unfocus();
     final pin = _adminPin.text.trim();
-    if (!RegExp(r'^[0-9]{4,6}$').hasMatch(pin)) {
+    if (!const PinService().isValidPinFormat(pin)) {
       setState(() {
         _pinStatus = PinDotFieldStatus.error;
         _error = 'PIN admin harus 4-6 angka.';

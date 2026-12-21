@@ -7,6 +7,7 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/crypto/pin_service.dart';
 import '../../domain/services/staff_pin_service.dart';
 import '../common/loading_texts.dart';
 import '../common/pin_dot_field.dart';
@@ -56,7 +57,7 @@ class _StaffPinDialogState extends State<_StaffPinDialog> {
       return;
     }
     final pin = _pin.text.trim();
-    if (!RegExp(r'^[0-9]{4,6}$').hasMatch(pin)) {
+    if (!const PinService().isValidPinFormat(pin)) {
       setState(() {
         _pinStatus = PinDotFieldStatus.error;
         _error = 'PIN harus 4-6 angka.';
