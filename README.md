@@ -1,19 +1,160 @@
 # Posarus
 
-Posarus adalah aplikasi kasir & inventaris untuk UMKM yang berjalan 100%
-offline di Android dan Windows. Data disimpan lokal dalam database SQLite
-terenkripsi (SQLCipher) — tanpa server, tanpa koneksi internet.
+![Version](https://img.shields.io/badge/version-0.9.1--alpha%2B8-blue)
+![Stage](https://img.shields.io/badge/stage-alpha-orange)
+![Platform](https://img.shields.io/badge/platform-Android%20%7C%20Windows-lightgrey)
+![Framework](https://img.shields.io/badge/built%20with-Flutter-02569B)
 
-## Getting Started
+**Posarus** is an offline-first, encrypted point-of-sale and inventory app for small shops. Its name pairs **“POS”** with a subtle nod to *arus*—Indonesian for a current or flow—evoking the everyday rhythm of retail and a more independent, privacy-conscious approach to shop tools.
 
-This project is a starting point for a Flutter application.
+Built with Flutter for **Android and Windows**, Posarus keeps shop data on the device in an encrypted database. Core point-of-sale features do not require an account, server, or internet connection.
 
-A few resources to get you started if this is your first Flutter project:
+> **Current version:** `0.9.1-alpha+8`  
+> Posarus is currently in the **alpha** stage, so features and interfaces may change.
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+---
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+## Features
+
+- **Point of sale:** create transactions, select products, record cash payments, and calculate change.
+- **Products and inventory:** manage products, prices, units, and stock.
+- **Product scanning:** use the Android camera to scan products and add them to the cart.
+- **Purchases and stock:** record restocking, stock adjustments, and transfers between warehouses.
+- **Transaction history:** view transaction details and void transactions with admin authorization.
+- **Reports:** monitor sales and stock. Gross profit calculations include only items with known costs; total revenue is still shown in full.
+- **Backup and restore:** create and restore encrypted `.enc` backup files on Android and Windows.
+- **Automatic backups:** configure backup schedules and retention with admin authorization.
+- **Store settings:** manage store settings and staff PINs.
+- **Diagnostics:** export sanitized diagnostic logs to help investigate issues.
+
+---
+
+## Core Principles
+
+- **Local data:** shop data stays on the device. This version does not provide cloud synchronization or multi-device support.
+- **Integer-based money and quantities:** rupiah values and stock quantities are not stored as fractional numbers.
+- **Ledger-based inventory:** every stock change is recorded as a new movement. The movement history is append-only; corrections are recorded as new movements rather than edits or deletions.
+- **Atomic transactions:** each business event, such as a sale or restock, is written in a single database transaction.
+- **UTC timestamps:** timestamps are stored in UTC.
+
+---
+
+## Security and Backups
+
+- The local database is encrypted with **SQLCipher** through `package:sqlite3` and build hooks.
+- When opening the database, the app checks that SQLCipher is available. If encryption is unavailable, the app stops instead of silently falling back to plain SQLite.
+- The database key is randomly generated and wrapped using key material derived from the admin password. The password is not stored as plain text.
+- The recovery key is shown during store setup. Keep it somewhere safe outside the app; a lost recovery key cannot be recovered.
+- Staff PINs are used for app-level authorization and audit records. **A staff PIN is not an additional layer of database encryption.**
+- Backups use a consistent database snapshot, packaged as an encrypted `.enc` file. Do not copy the raw database file as a substitute for using the backup feature.
+- Restore validates the backup before replacing the active database. The app also creates a safety backup of the existing database before replacement.
+
+> **Security note:** Encryption protects the database file while the app is closed. While the database is in use, its data is present in the process memory. Protection against malware or rooted devices is outside the app’s security guarantees.
+
+---
+
+## Technology
+
+| Component | Stack |
+| :--- | :--- |
+| **App and UI** | Flutter, Dart |
+| **Database** | SQLite with SQLCipher 4, through `package:sqlite3` 3.x and build hooks |
+| **Cryptography** | PBKDF2-HMAC-SHA256, HKDF-SHA256, and AES-256-GCM |
+| **Camera scanning** | `mobile_scanner` |
+| **Backup file picker** | `file_selector` (Android Storage Access Framework and Windows file dialog) |
+| **Target platforms** | Android and Windows |
+
+---
+
+## Architecture Overview
+
+```text
+lib/
+├── core/
+│   ├── crypto/       # KDF, encryption, key slots, and recovery keys
+│   └── db/           # Connections, SQL, migrations, and database audits
+├── domain/
+│   ├── backup/       # Snapshots, backup packages, and restore
+│   └── services/     # Costing and transaction domain services
+└── features/         # UI organized by feature
+```
+
+The UI calls domain services; features do not access the database directly. Write SQL belongs in the database layer, while report read queries belong in the query layer defined by the architecture. For details about layers, dependency boundaries, the schema, and technical rules, see:
+
+- `docs/architecture.md`
+- `docs/rules.md`
+- `docs/schema_v2.md`
+
+---
+
+## Running the Project
+
+### Requirements
+
+- **Flutter SDK** with a Dart SDK version that satisfies the constraints in `pubspec.yaml`
+- **Android SDK** to run or build the Android app
+- **Windows** and the Flutter Windows toolchain to run or build the Windows app
+
+### Install Dependencies
+
+```bash
+flutter pub get
+```
+
+### Run the App
+
+Make sure a device or emulator is available in `flutter devices`, then run one of the following:
+
+```bash
+flutter run -d android
+flutter run -d windows
+```
+
+> Android device names may vary. If needed, replace `android` with the device ID shown by Flutter.
+
+### Run Analysis and Tests
+
+```bash
+flutter analyze
+flutter test --timeout 120s
+```
+
+### Build Debug Versions
+
+```bash
+flutter build apk --debug
+flutter build windows --debug
+```
+
+> Android release builds require the appropriate signing configuration.
+
+---
+
+## Project Documentation
+
+| Document | Description |
+| :--- | :--- |
+| **Architecture** (`docs/architecture.md`) | Application layers and data flow. |
+| **Project rules** (`docs/rules.md`) | Business, security, and implementation rules. |
+| **Database schema** (`docs/schema_v2.md`) | Primary source for the schema definition. |
+| **Schema overview** | Explanation of the database schema. |
+| **Acceptance tests** | Criteria for important workflows. |
+| **Progress** (`docs/PROGRESS.md`) | Implementation status and verification notes. |
+| **Roadmap** (`ROADMAP.md`) | Planned direction and quality gates. |
+
+---
+
+## Status and Limitations
+
+Posarus is still in **alpha** and is not yet presented as production-ready. See `docs/PROGRESS.md` for the latest implementation status and verification results, and `ROADMAP.md` for planned work.
+
+The following capabilities are **not included** in the current release:
+
+- Cloud synchronization and multi-device support.
+- LAN mode for multiple devices.
+- Customer debt and returns workflows.
+- Direct thermal receipt printing.
+- QRIS integration with a payment provider.
+- FIFO costing by batch.
+
+Roadmap features may change based on testing, shop needs, and project decisions.
