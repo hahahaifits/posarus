@@ -26,6 +26,11 @@ constexpr const wchar_t kGetPreferredBrightnessRegKey[] =
   L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize";
 constexpr const wchar_t kGetPreferredBrightnessRegValue[] = L"AppsUseLightTheme";
 
+// Minimum logical size of the top level window. The desktop layouts use 900 px
+// breakpoints, so a smaller window would overflow the UI.
+constexpr int kMinWindowWidth = 1024;
+constexpr int kMinWindowHeight = 640;
+
 // The number of Win32Window objects that currently exist.
 static int g_active_window_count = 0;
 
@@ -197,6 +202,37 @@ Win32Window::MessageHandler(HWND hwnd,
 
       return 0;
     }
+    case WM_GETMINMAXINFO: {
+      // Enforce a minimum window size so the desktop layouts keep their
+      // breakpoints when the window is shrunk. The size is expressed in
+      // logical pixels and scaled by the DPI of the monitor the window is
+      // currently on. It is clamped to that monitor's work area so the window
+      // still fits on small screens (for example 1366x768 at 125%).
+      auto* min_max_info = reinterpret_cast<MINMAXINFO*>(lparam);
+      HMONITOR monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+      const double scale_factor =
+          FlutterDesktopGetDpiForMonitor(monitor) / 96.0;
+
+      RECT work_area{0, 0, 0, 0};
+      MONITORINFO monitor_info{};
+      monitor_info.cbSize = sizeof(monitor_info);
+      if (monitor != nullptr && GetMonitorInfo(monitor, &monitor_info)) {
+        work_area = monitor_info.rcWork;
+      }
+
+      const LONG work_width = work_area.right - work_area.left;
+      const LONG work_height = work_area.bottom - work_area.top;
+      const LONG min_width = Scale(kMinWindowWidth, scale_factor);
+      const LONG min_height = Scale(kMinWindowHeight, scale_factor);
+
+      min_max_info->ptMinTrackSize.x =
+          (work_width > 0 && work_width < min_width) ? work_width : min_width;
+      min_max_info->ptMinTrackSize.y =
+          (work_height > 0 && work_height < min_height) ? work_height
+                                                       : min_height;
+      return 0;
+    }
+
     case WM_SIZE: {
       RECT rect = GetClientArea();
       if (child_content_ != nullptr) {
