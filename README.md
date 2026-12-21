@@ -1,6 +1,6 @@
-# posarus
+# Posarus
 
-posarus adalah aplikasi kasir & inventaris untuk UMKM yang berjalan 100%
+Posarus adalah aplikasi kasir & inventaris untuk UMKM yang berjalan 100%
 offline di Android dan Windows. Data disimpan lokal dalam database SQLite
 terenkripsi (SQLCipher) — tanpa server, tanpa koneksi internet.
 

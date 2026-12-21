@@ -1,4 +1,4 @@
-package com.example.kasir_app
+package com.posarus.app
 
 import io.flutter.embedding.android.FlutterActivity
 

@@ -54,7 +54,7 @@ class LandingScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 20),
                     Text(
-                      'posarus',
+                      'Posarus',
                       textAlign: TextAlign.center,
                       style: theme.textTheme.headlineMedium?.copyWith(
                         fontWeight: FontWeight.bold,

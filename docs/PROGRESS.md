@@ -474,6 +474,80 @@ APK + exe terbangun. **Terpenuhi.**
   target 3 dtk karena `os_keystore` masih ditunda (lihat Backlog
   pasca-Bagian 8 dan `docs/architecture.md` §10).
 
+## ▶ 0.9.0-alpha — Pondasi Rilis (Signed & Offline-Strict)
+
+Status 21 Des 2026: **▶ sedang dikerjakan** di branch `feat/release-foundation`
+(belum di-commit). Seluruh perubahan diverifikasi di Windows 10.
+
+- **Identitas rilis:** `namespace` & `applicationId` Android menjadi
+  `com.posarus.app`; `MainActivity.kt` dipindah ke
+  `android/app/src/main/kotlin/com/posarus/app/MainActivity.kt` (`package
+  com.posarus.app`), direktori lama `com/example/kasir_app` dihapus. Grep
+  `com.example.kasir_app` di `android/`, `lib/`, `test/` bersih.
+- **Signing rilis:** `android/app/build.gradle.kts` memuat `android/key.properties`
+  (di-ignore, tidak dibaca/dicetak/di-commit) ke `signingConfigs.create("release")`
+  dan `buildTypes.release` memakai `signingConfigs.getByName("release")` tanpa
+  fallback ke debug. `storeFile` mendukung path absolut di luar repo
+  (`C:/posarus-keys/posarus-release.jks`); bila `key.properties` atau file
+  keystore tidak ada saat task rilis (`assembleRelease`/`bundleRelease`)
+  dijalankan, Gradle melempar `GradleException` yang jelas. Root `.gitignore`
+  ditambah `*.jks` dan `*.keystore` (selain `key.properties` yang sudah ada).
+- **Manifest offline-strict:** `android/app/src/release/AndroidManifest.xml`
+  dibuat dengan `tools:node="remove"` untuk `android.permission.INTERNET` dan
+  `android.permission.ACCESS_NETWORK_STATE`; manifest `main/` tetap bersih
+  (`CAMERA` + `uses-feature required="false"`), sehingga debug/hot-reload tetap
+  berjalan. `aapt dump badging` APK arm64: `name='com.posarus.app'`,
+  `versionCode='6'`, `versionName='0.9.0-alpha'`, `application-label:'Posarus'`,
+  `uses-permission` hanya `android.permission.CAMERA` plus izin internal
+  signature `com.posarus.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` dari
+  AndroidX; nol `INTERNET`, nol `ACCESS_NETWORK_STATE`.
+- **Versi:** `pubspec.yaml` `0.9.0-alpha+6`; `kAppVersion = '0.9.0-alpha'` di
+  `app_bootstrap.dart`; ekspektasi `0.9.0-alpha` di `settings_screen_test.dart`.
+- **Branding `Posarus`:** label Android `Posarus`; `windows/runner/Runner.rc`
+  (`CompanyName`, `LegalCopyright`, `FileDescription`, `InternalName`,
+  `ProductName` = `Posarus`; `OriginalFilename` tetap `posarus.exe`);
+  `windows/runner/main.cpp` judul jendela `L"Posarus"`; `MaterialApp.title`;
+  teks landing screen; pesan izin kamera (`barcode_scan_sheet.dart`,
+  `continuous_scan_screen.dart`); `README.md`; `description:` di `pubspec.yaml`.
+  Identifier teknis dipertahankan: `name: kasir_app`, `com.posarus.app`,
+  `BINARY_NAME posarus`/`posarus.exe`, prefiks cadangan `posarus_`, format
+  diagnostik `posarus.diagnostic.export`, folder data lokal `posarus`, dan
+  alias keystore.
+- **Ikon:** dibuat dari `C:\posarus-keys\posarus_icon_1024.png` memakai
+  Python 3.14.6 + Pillow 13.0.0 (master 1772x1771, center-crop 1771x1771).
+  Android: 5 `ic_launcher.png` 48/72/96/144/192 px (4.512 / 7.293 / 10.194 /
+  16.071 / 21.964 byte). Windows: `app_icon.ico` multi-size 7 entri
+  16/24/32/48/64/128/256 px, 61.385 byte (SHA-256
+  `0B87DEDFE54F40C998CE6CC0F9AD2DF9B2E892A19FD94F6EB679307BE2D39463`).
+  Seluruh hash/ukuran berubah dari ikon template Flutter.
+- **Verifikasi:** `dart format --output=none --set-exit-if-changed .` =
+  **Formatted 148 files (0 changed)**; `flutter analyze` = **No issues
+  found!**; `flutter test --timeout 120s` = **420/420 lulus**.
+- **APK release signed:** `build\app\outputs\flutter-apk\app-armeabi-v7a-release.apk`
+  **25.885.488 byte (24,69 MB)**;
+  `app-arm64-v8a-release.apk` **30.752.958 byte (29,33 MB)**;
+  `app-x86_64-release.apk` **33.931.449 byte (32,36 MB)**.
+  `apksigner verify --print-certs` arm64: ditandatangani sertifikat rilis
+  (bukan `Android Debug`), DN `CN=Posarus, OU=Development, O=Posarus,
+  L=SouthEast Aceh Regency, ST=Aceh, C=ID`, SHA-256
+  `165825910530adddb0021b6f81a29094b69ee0a08a9da50b5c5ca6f7fe0b283d`.
+  Catatan build: percobaan pertama OOM pada Gradle daemon (`-Xmx8G` gagal mmap
+  karena RAM bebas mesin ~4 GB); build berhasil setelah heap sementara
+  diturunkan ke `-Xmx3G`, lalu `android/gradle.properties` dikembalikan ke
+  nilai semula. Karena `--split-per-abi` bawaan Flutter menambah offset
+  1000×ABI (arm64 menjadi `2006`), `versionCode='6'` dipenuhi dengan flag
+  terdokumentasi `--android-project-arg=force-version-code-ignoring-abi=true`.
+- **Windows Release:** `flutter build windows --release` sukses **75,9 dtk**;
+  `build\windows\x64\runner\Release\posarus.exe` **118.784 byte**; folder
+  `Release` **15 file, 34.855.732 byte (33,24 MB)**. `VersionInfo`:
+  `ProductName`/`FileDescription`/`CompanyName`/`InternalName` = `Posarus`,
+  `OriginalFilename` = `posarus.exe`, `FileVersion`/`ProductVersion` =
+  `0.9.0-alpha+6`, `LegalCopyright` = `Copyright (C) 2026 Posarus. All rights
+  reserved.`.
+- **Batas sesi:** tidak ada `git add`/`git commit`/`git push`;
+  `android/key.properties` maupun file `.jks`/`.keystore` tidak muncul di
+  `git status`. Status bagian tetap ▶ menunggu commit dan verifikasi pemilik.
+
 ## Backlog Lanjutan (di luar alur aktif Bagian 0–8)
 
 ### MVP ringan (rencana Bagian 5 & 7)
@@ -1659,3 +1733,16 @@ int divRoundHalfUp(int a, int b) {
     dependensi ML Kit (`com.google.android.datatransport`), bukan manifest
     sumber; `applicationId com.example.kasir_app` dan signing rilis tetap
     ditunda ke PR tersendiri.
+- 21 Desember 2026: **Fondasi Rilis `0.9.0-alpha+6`** (`▶ 0.9.0-alpha — Pondasi
+  Rilis (Signed & Offline-Strict)`) dikerjakan di branch
+  `feat/release-foundation`: `applicationId`/`namespace` `com.posarus.app`,
+  signing rilis dari `android/key.properties` (tanpa fallback debug), manifest
+  release tanpa `INTERNET`/`ACCESS_NETWORK_STATE`, branding `Posarus`, ikon
+  Android + Windows dari `posarus_icon_1024.png`, dan versi `0.9.0-alpha+6`.
+  Verifikasi: `dart format` 0 changed, `flutter analyze` bersih, `flutter test
+  --timeout 120s` 420/420, APK release signed per-ABI (arm64 30.752.958 byte,
+  `versionCode='6'`, `application-label:'Posarus'`, tanpa izin jaringan), dan
+  Windows Release `posarus.exe` (118.784 byte, folder 33,24 MB, metadata
+  `Posarus`/`0.9.0-alpha+6`). Tidak ada `git add`/`git commit`/`git push`.
+  Rincian di bagian **▶ 0.9.0-alpha — Pondasi Rilis (Signed &
+  Offline-Strict)**.

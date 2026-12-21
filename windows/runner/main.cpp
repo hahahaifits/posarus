@@ -71,7 +71,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                             static_cast<unsigned int>(top));
   Win32Window::Size size(static_cast<unsigned int>(width),
                          static_cast<unsigned int>(height));
-  if (!window.Create(L"posarus", origin, size)) {
+  if (!window.Create(L"Posarus", origin, size)) {
     return EXIT_FAILURE;
   }
   window.SetQuitOnClose(true);
