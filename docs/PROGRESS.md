@@ -808,6 +808,68 @@ tanpa menyentuh `lib/core/db/`, `lib/core/crypto/`, `lib/domain/backup/`,
   cakupan tes memakai kamera palsu. Cooldown tetap berbasis `DateTime` per
   barcode (bukan `noDuplicates`) sesuai perilaku sebelumnya.
 
+### P2 `0.8.5-alpha+5`: identitas & native Windows (✅ 21 Des 2026)
+Lingkup: nama biner Windows menjadi `posarus.exe`, metadata versi produksi,
+ukuran minimum jendela, dan posisi awal jendela. Tanpa perubahan skema, tanpa
+paket baru, tanpa `MethodChannel`/NDK kustom, dan tanpa menyentuh
+`lib/core/db/`, `lib/core/crypto/`, `lib/domain/backup/`, maupun `android/`.
+**Versi:** `pubspec.yaml` `0.8.4-alpha+4` -> **`0.8.5-alpha+5`**;
+`kAppVersion` -> **`'0.8.5-alpha'`** (`settings_screen_test.dart` ikut diperbarui).
+
+- **Rename biner:** `windows/CMakeLists.txt` `project(kasir_app ...)` ->
+  `project(posarus ...)` dan `set(BINARY_NAME "kasir_app")` ->
+  `set(BINARY_NAME "posarus")`.
+- **Metadata `Runner.rc`:** `OriginalFilename` -> `posarus.exe`, `CompanyName`
+  `com.example` -> `posarus`, `LegalCopyright` -> `Copyright (C) 2026 posarus.
+  All rights reserved.`. `FileDescription`, `InternalName`, dan `ProductName`
+  tetap `posarus`.
+- **Temuan `app_icon.ico`:** `windows/runner/resources/app_icon.ico` masih ikon
+  bawaan Flutter (logo Flutter biru; SHA-256
+  `C098D3FC85CACFF98B8E69811B48E9F0D852FCEE278132D794411D978869CBF8`,
+  33.772 byte, 10 entri 16-256 px) dan belum pernah diganti sejak commit awal
+  `b65678e`. **Tidak ditimpa** sesuai instruksi; ikon `posarus` perlu dibuat
+  terpisah sebelum rilis.
+- **Ukuran minimum jendela (`win32_window.cpp`):** `WM_GETMINMAXINFO` baru
+  menetapkan `ptMinTrackSize` **1024x640** piksel logis, dikalikan skala DPI
+  monitor tempat jendela berada (`FlutterDesktopGetDpiForMonitor`) dan dijepit
+  ke area kerja monitor agar jendela tetap muat di layar kecil (mis. 1366x768
+  skala 125%).
+- **Posisi awal jendela (`main.cpp`):** ukuran default 1280x720 diklem ke area
+  kerja monitor utama (dalam piksel logis), lalu jendela dipusatkan; `origin`
+  tidak lagi hardcoded `10, 10`. `runner.exe.manifest` (PerMonitorV2) tidak
+  disentuh.
+- **Verifikasi:** `dart format --output=none --set-exit-if-changed` pada 2 file
+  `.dart` yang diubah = **Formatted 2 files (0 changed)**; `flutter analyze` =
+  **No issues found!** (47,1 dtk); `flutter test
+  test/features/settings_screen_test.dart --timeout 120s` = **7/7 lulus**;
+  `flutter test --timeout 120s` = **420/420 lulus**. Grep `lib/`, `windows/`,
+  dan `test/` tidak menyisakan literal `'0.8.4-alpha'`.
+- **Build & artefak:** `flutter build windows --debug` = **sukses 61,7 dtk**
+  (build bersih) dan **12,1 dtk** (rebuild inkremental setelah perapian kode);
+  `build\windows\x64\runner\Debug\posarus.exe` = **1.032.192 byte**,
+  dimodifikasi 21 Des 2026 07.37, total folder `Debug` =
+  **151.919.540 byte (144,9 MB)**. `(Get-Item ...).VersionInfo`:
+  `FileVersion`/`ProductVersion` `0.8.5-alpha+5`, `ProductName`/`CompanyName`/
+  `FileDescription`/`InternalName` `posarus`, `OriginalFilename` `posarus.exe`,
+  `LegalCopyright` `Copyright (C) 2026 posarus. All rights reserved.`.
+- **Uji jendela (smoke, DPI 96):** jendela awal **1280x720 di (320,180)**
+  (tepat tengah area kerja 1920x1080) dan `SetWindowPos` ke 400x300 berakhir di
+  **1024x640**, jadi ukuran minimum bekerja.
+- **Catatan build:** setelah `BINARY_NAME` berubah, folder `build\windows` lama
+  masih menyimpan cache CMake target `kasir_app` sehingga `flutter build
+  windows` gagal (`No target "kasir_app"`). Solusinya menghapus `build\windows`
+  (artefak build, bukan sumber) lalu build ulang; tidak ada perubahan sumber
+  tambahan. Artefak lama `kasir_app.exe`/`kasir_app.pdb` ikut terhapus bersama
+  folder tersebut.
+- **Referensi nama lama:** tidak ada `kasir_app.exe` tersisa di
+  `windows/CMakeLists.txt`, `Runner.rc`, maupun build output
+  (`Get-ChildItem -Recurse windows` tanpa kecocokan `kasir_app` selain nama
+  folder proyek `C:\src\kasir_app` di
+  `windows\flutter\ephemeral\generated_config.cmake`). Nama paket Flutter
+  `name: kasir_app` di `pubspec.yaml` sengaja tidak diubah dan tidak
+  memengaruhi nama biner.
+- Tidak ada `git add`/`git commit`/`git push`.
+
 ### PR `schema_v3`: kategori produk bertingkat (belum dikerjakan)
 - Form produk masih memakai kategori datar (satu `TextField`), karena skema v2
   hanya punya `products.category TEXT`. Kebutuhan dropdown induk ->
@@ -1544,3 +1606,12 @@ int divRoundHalfUp(int a, int b) {
   hasil build menegaskan `versionCode='2'` dan `versionName='0.8.2-alpha'`
   (`local.properties` juga mencatat nilai yang sama), label aplikasi
   `posarus`. Tidak ada `git add`/`git commit`/`git push`.
+- 21 Desember 2026: **P2 Windows native (`0.8.5-alpha+5`)** selesai (biner
+  `posarus.exe`, metadata `Runner.rc`, minimum jendela 1024x640, jendela awal
+  dipusatkan). Verifikasi: `dart format` **0 changed**, `flutter analyze`
+  bersih, `settings_screen_test` **7/7**, suite penuh **420/420**,
+  `flutter build windows --debug` sukses 61,7 dtk, dan `posarus.exe`
+  **1.032.192 byte** dengan `FileVersion`/`ProductVersion` `0.8.5-alpha+5`.
+  Temuan: `app_icon.ico` masih logo bawaan Flutter (belum diganti). Rincian di
+  bagian **P2 `0.8.5-alpha+5`: identitas & native Windows**. Tidak ada
+  `git add`/`git commit`/`git push`.
