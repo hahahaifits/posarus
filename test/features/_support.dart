@@ -2,10 +2,12 @@
 library;
 
 import 'dart:io';
-import 'dart:ui' show Size;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kasir_app/domain/services/app_bootstrap.dart';
+import 'package:kasir_app/features/pos/continuous_scan_screen.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Folder data sementara untuk tes.
 Directory createTestDirectory(String prefix) =>
@@ -84,4 +86,50 @@ void useTallViewport(WidgetTester tester) {
   tester.view.physicalSize = const Size(1080, 2600);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
+}
+
+/// Kamera palsu untuk tes layar scan barcode.
+class FakeContinuousScanCamera implements ContinuousScanCamera {
+  final ValueNotifier<ScanTorchState> _torch = ValueNotifier<ScanTorchState>(
+    ScanTorchState.off,
+  );
+
+  /// Handler barcode yang dipasang layar scan.
+  ValueChanged<String>? handler;
+
+  /// Jumlah pemanggilan untuk memeriksa siklus hidup kamera.
+  int stopCount = 0;
+  int disposeCount = 0;
+  int toggleCount = 0;
+
+  @override
+  set onDetect(ValueChanged<String>? value) => handler = value;
+
+  @override
+  Widget buildPreview(BuildContext context) =>
+      const ColoredBox(key: Key('fake-camera-preview'), color: Colors.black);
+
+  @override
+  ValueListenable<ScanTorchState> get torch => _torch;
+
+  @override
+  Future<void> toggleTorch() async {
+    toggleCount++;
+    _torch.value = _torch.value == ScanTorchState.on
+        ? ScanTorchState.off
+        : ScanTorchState.on;
+  }
+
+  @override
+  Future<void> stop() async {
+    stopCount++;
+  }
+
+  @override
+  Future<void> dispose() async {
+    disposeCount++;
+  }
+
+  /// Meniru satu barcode terbaca oleh kamera.
+  void emit(String code) => handler?.call(code);
 }

@@ -1,6 +1,6 @@
 /// Dialog ubah qty dan harga satu baris keranjang.
 ///
-/// Dipakai bersama oleh layar Kasir dan mode scan beruntun supaya perilaku
+/// Dipakai bersama oleh layar Kasir dan layar scan barcode supaya perilaku
 /// (jepitan qty, hapus baris saat 0, validasi angka) tetap satu jalur.
 library;
 

@@ -52,36 +52,47 @@ void main() {
     deleteTestDirectory(directory);
   });
 
-  testWidgets('scan kamera Android menambahkan produk ke keranjang POS', (
-    WidgetTester tester,
-  ) async {
-    usePlatform(TargetPlatform.android);
-    var scanCount = 0;
-    await tester.pumpWidget(
-      MaterialApp(
-        home: PosScreen(
-          session: setup.session,
-          scanBarcode: (_) async {
-            scanCount++;
-            return '8991234567890';
-          },
+  testWidgets(
+    'Kasir Android hanya punya satu tombol kamera "Scan barcode" yang langsung '
+    'membuka layar scan',
+    (WidgetTester tester) async {
+      usePlatform(TargetPlatform.android);
+      final camera = FakeContinuousScanCamera();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PosScreen(session: setup.session, scanCamera: camera),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
+      );
+      await tester.pumpAndSettle();
 
-    final scanButton = find.byKey(const Key('pos-scan-camera'));
-    expect(scanButton, findsOneWidget);
-    await tester.tap(scanButton);
-    await tester.pumpAndSettle();
+      final scanButton = find.byKey(const Key('pos-scan-camera'));
+      expect(scanButton, findsOneWidget);
+      expect(find.byKey(const Key('pos-scan-continuous')), findsNothing);
+      final button = tester.widget<IconButton>(scanButton);
+      expect(button.tooltip, 'Scan barcode');
+      expect(find.textContaining('beruntun'), findsNothing);
 
-    expect(scanCount, 1);
-    expect(find.text('Kopi Sachet'), findsOneWidget);
-    expect(
-      tester.widget<Text>(find.byKey(const Key('pos-total'))).data,
-      'Rp 5.000',
-    );
-  });
+      await tester.tap(scanButton);
+      await tester.pumpAndSettle();
+
+      // Layar scan bawaan (bukan lembar sekali-scan) langsung terbuka.
+      expect(find.text('Scan barcode'), findsOneWidget);
+      expect(find.byKey(const Key('fake-camera-preview')), findsOneWidget);
+
+      camera.emit('8991234567890');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Kopi Sachet × 1'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('continuous-scan-done')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Scan barcode'), findsNothing);
+      expect(
+        tester.widget<Text>(find.byKey(const Key('pos-total'))).data,
+        'Rp 5.000',
+      );
+    },
+  );
 
   testWidgets('scan kamera Android mengisi barcode satuan di form produk', (
     WidgetTester tester,
@@ -119,12 +130,13 @@ void main() {
       MaterialApp(
         home: PosScreen(
           session: setup.session,
-          scanBarcode: (_) async => '8991234567890',
+          scanCamera: FakeContinuousScanCamera(),
         ),
       ),
     );
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('pos-scan-camera')), findsNothing);
+    expect(find.byKey(const Key('pos-scan-continuous')), findsNothing);
   });
 }

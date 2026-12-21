@@ -379,4 +379,17 @@ void main() {
     expect(find.text('Struk Pembayaran'), findsNothing);
     expect(scanField().focusNode.hasFocus, isTrue);
   });
+
+  testWidgets('Kasir Android hanya menampilkan satu tombol kamera scan', (
+    WidgetTester tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    await pumpPos(tester);
+
+    final cameraButton = find.byKey(const Key('pos-scan-camera'));
+    expect(cameraButton, findsOneWidget);
+    expect(tester.widget<IconButton>(cameraButton).tooltip, 'Scan barcode');
+    expect(find.byKey(const Key('pos-scan-continuous')), findsNothing);
+  });
 }
