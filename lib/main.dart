@@ -1,4 +1,4 @@
-/// Entry point posarus (`kasir_app`).
+/// Entry point Posarus (`kasir_app`).
 ///
 /// Routing dasar:
 /// * belum ada `auth_meta.json` -> layar awal (buat toko atau pulihkan),
@@ -30,7 +30,7 @@ Future<AppDataPaths> loadDefaultAppDataPaths() async {
   return AppDataPaths(directory: directory);
 }
 
-/// Aplikasi posarus.
+/// Aplikasi Posarus.
 class PosarusApp extends StatelessWidget {
   const PosarusApp({
     super.key,
@@ -55,7 +55,7 @@ class PosarusApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'posarus',
+      title: 'Posarus',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF00695C)),

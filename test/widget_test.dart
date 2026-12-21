@@ -27,11 +27,11 @@ void main() {
 
       await pumpUntil(
         tester,
-        () => find.text('posarus').evaluate().isNotEmpty,
+        () => find.text('Posarus').evaluate().isNotEmpty,
         maxPumps: 10,
       );
 
-      expect(find.text('posarus'), findsOneWidget);
+      expect(find.text('Posarus'), findsOneWidget);
       expect(find.text('Buat Toko Baru'), findsOneWidget);
       expect(find.text('Masuk / Pulihkan dari Cadangan'), findsOneWidget);
 

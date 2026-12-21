@@ -105,7 +105,7 @@ class _BarcodeScanSheetState extends State<BarcodeScanSheet> {
   Widget _buildError(BuildContext context, MobileScannerException error) {
     final message = switch (error.errorCode) {
       MobileScannerErrorCode.permissionDenied =>
-        'Izin kamera ditolak. Aktifkan izin kamera untuk posarus di '
+        'Izin kamera ditolak. Aktifkan izin kamera untuk Posarus di '
             'pengaturan Android, lalu coba lagi.',
       MobileScannerErrorCode.unsupported =>
         'Perangkat ini tidak memiliki kamera yang bisa dipakai.',

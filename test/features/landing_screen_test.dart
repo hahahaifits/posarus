@@ -32,7 +32,7 @@ void main() {
   ) async {
     await pumpGate(tester, hasAuth: false);
 
-    expect(find.text('posarus'), findsOneWidget);
+    expect(find.text('Posarus'), findsOneWidget);
     expect(find.byKey(const Key('landing-create-store')), findsOneWidget);
     expect(find.text('Buat Toko Baru'), findsOneWidget);
     expect(find.text('Masuk / Pulihkan dari Cadangan'), findsOneWidget);
