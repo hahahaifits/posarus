@@ -11,7 +11,6 @@ import '../../domain/queries/product_queries.dart';
 import '../../domain/services/app_bootstrap.dart';
 import '../../domain/services/domain_errors.dart';
 import '../../domain/services/pos_service.dart';
-import '../common/barcode_scan_sheet.dart';
 import '../common/keyboard_dismiss.dart';
 import '../products/money_format.dart';
 import 'continuous_scan_screen.dart';
@@ -31,16 +30,14 @@ class PosScreen extends StatefulWidget {
     super.key,
     required this.session,
     this.service,
-    this.scanBarcode,
-    this.continuousScanCamera,
+    this.scanCamera,
   });
 
   final AppSession session;
   final PosService? service;
-  final BarcodeScanLauncher? scanBarcode;
 
-  /// Kamera mode scan beruntun; diinjeksi pada tes, `null` = kamera asli.
-  final ContinuousScanCamera? continuousScanCamera;
+  /// Kamera layar scan barcode; diinjeksi pada tes, `null` = kamera asli.
+  final ContinuousScanCamera? scanCamera;
 
   @override
   State<PosScreen> createState() => _PosScreenState();
@@ -161,25 +158,15 @@ class _PosScreenState extends State<PosScreen> {
     _addProduct(product, unit);
   }
 
-  Future<void> _openCameraScanner() async {
-    FocusManager.instance.primaryFocus?.unfocus();
-    final code = await (widget.scanBarcode ?? showBarcodeScanSheet)(context);
-    if (!mounted || code == null) return;
-    final value = code.trim();
-    if (value.isEmpty) return;
-    _scan.text = value;
-    _onScanSubmitted(value);
-  }
-
-  /// Membuka mode scan beruntun; keranjang tetap milik `_controller` yang sama.
-  Future<void> _openContinuousScan() async {
+  /// Membuka layar scan barcode; keranjang tetap milik `_controller` yang sama.
+  Future<void> _openScanScreen() async {
     FocusManager.instance.primaryFocus?.unfocus();
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => ContinuousScanScreen(
           controller: _controller,
           service: _service,
-          camera: widget.continuousScanCamera,
+          camera: widget.scanCamera,
         ),
       ),
     );
@@ -515,22 +502,11 @@ class _PosScreenState extends State<PosScreen> {
               labelText: 'Scan barcode / ketik nama produk',
               prefixIcon: const Icon(Icons.qr_code_scanner),
               suffixIcon: defaultTargetPlatform == TargetPlatform.android
-                  ? Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        IconButton(
-                          key: const Key('pos-scan-continuous'),
-                          tooltip: 'Scan beruntun',
-                          onPressed: _openContinuousScan,
-                          icon: const Icon(Icons.qr_code_2_outlined),
-                        ),
-                        IconButton(
-                          key: const Key('pos-scan-camera'),
-                          tooltip: 'Scan dengan kamera',
-                          onPressed: _openCameraScanner,
-                          icon: const Icon(Icons.photo_camera_outlined),
-                        ),
-                      ],
+                  ? IconButton(
+                      key: const Key('pos-scan-camera'),
+                      tooltip: 'Scan barcode',
+                      onPressed: _openScanScreen,
+                      icon: const Icon(Icons.photo_camera_outlined),
                     )
                   : null,
               border: const OutlineInputBorder(),

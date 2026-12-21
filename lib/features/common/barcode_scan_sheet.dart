@@ -12,7 +12,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 /// Pembuka pemindai barcode. Dapat diganti implementasi palsu pada tes widget.
 typedef BarcodeScanLauncher = Future<String?> Function(BuildContext context);
 
-/// Format barcode yang dipakai pemindai kamera (sekali maupun beruntun).
+/// Format barcode yang dipakai pemindai kamera (lembar satuan dan layar scan).
 const List<BarcodeFormat> kBarcodeScanFormats = <BarcodeFormat>[
   BarcodeFormat.ean13,
   BarcodeFormat.ean8,

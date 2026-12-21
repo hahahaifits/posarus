@@ -498,11 +498,12 @@ APK + exe terbangun. **Terpenuhi.**
 - **Tes:** `test/features/barcode_scan_test.dart` memakai pemindai palsu untuk
   memastikan hasil scan mengisi keranjang POS dan barcode satuan form produk,
   serta tombol kamera tidak muncul di Windows.
-- ⬜ **Sederhanakan scan kamera Android (backlog, dikerjakan terpisah setelah
-  branch polish Windows):** hapus mode scan sekali (satu barcode), jadikan mode
-  scan beruntun sebagai perilaku default dengan nama tombol **Scan barcode**,
-  lalu gabungkan tombol `pos-scan-camera` + `pos-scan-continuous` menjadi satu
-  tombol. Belum dikerjakan di branch `feat/windows-ui-polish`.
+- ✅ **Sederhanakan scan kamera Android** (`0.8.4-alpha+4`, 21 Des 2026):
+  mode scan sekali (satu barcode) dihapus dari Kasir; mode yang tersisa adalah
+  layar scan default `ContinuousScanScreen` yang dibuka dari **satu** tombol
+  kamera `pos-scan-camera` bertooltip `Scan barcode`. Key `pos-scan-continuous`
+  dihapus. Rincian ada di bagian **Gelombang 4 `0.8.4-alpha+4`: Sederhanakan
+  scan kamera Android** di bawah.
 
 ### Polish pra-v0.8 (✅ 20 Des 2026)
 - Status 20 Des 2026: **selesai**. `StoreBackupService.createBackup` kini
@@ -764,6 +765,48 @@ diperbarui).
 - `flutter build windows --debug` = **sukses 38,2 dtk**;
   `build\windows\x64\runner\Debug\kasir_app.exe` = **1.029.120 byte**,
   total folder `Debug` = **152.088.364 byte (145,0 MB)**.
+
+### Gelombang 4 `0.8.4-alpha+4`: Sederhanakan scan kamera Android (✅ 21 Des 2026)
+Lingkup: satu jalur kamera di Kasir, tanpa perubahan skema, tanpa paket baru, dan
+tanpa menyentuh `lib/core/db/`, `lib/core/crypto/`, `lib/domain/backup/`,
+`windows/`, maupun dependensi `pubspec.yaml`.
+**Versi:** `pubspec.yaml` `0.8.3-alpha+3` -> **`0.8.4-alpha+4`**;
+`kAppVersion` -> **`'0.8.4-alpha'`** (`settings_screen_test.dart` ikut diperbarui).
+
+- **Kasir (`pos_screen.dart`):** tombol kamera sekali dan `pos-scan-continuous`
+  digabung menjadi satu `IconButton` `pos-scan-camera` bertooltip `Scan barcode`
+  yang langsung membuka `ContinuousScanScreen`. Guard
+  `defaultTargetPlatform == TargetPlatform.android` tetap, jadi Windows tidak
+  menampilkan tombol. Parameter injeksi `continuousScanCamera` diganti
+  `scanCamera`; `BarcodeScanLauncher`/`scanBarcode` dihapus dari `PosScreen`
+  (tetap dipakai `ProductFormScreen`).
+- **Layar scan (`continuous_scan_screen.dart`):** judul AppBar `Scan Beruntun`
+  -> `Scan barcode`; komentar/doc ikut dirapikan. Perilaku tetap: cooldown
+  `kContinuousScanCooldown` 1.200 ms per barcode, banner sukses/kuning/gagal,
+  indikator stok ringan, senter, edit qty, dan keluar lewat `Selesai`.
+- **Lembar scan satuan tetap ada:** `barcode_scan_sheet.dart` tidak dihapus
+  karena `product_form_screen.dart` masih memakai `showBarcodeScanSheet` untuk
+  mengisi `unit-barcode-*`; `kBarcodeScanFormats` dipakai bersama lembar itu dan
+  `MobileScannerContinuousCamera`.
+- **Tes:** `test/features/_support.dart` menambah `FakeContinuousScanCamera`
+  (dipakai ulang `barcode_scan_test.dart` + `continuous_scan_test.dart`).
+  `barcode_scan_test.dart` menguji Kasir Android hanya punya satu tombol kamera
+  `Scan barcode` yang langsung membuka layar scan, barcode masuk keranjang, lalu
+  `Selesai` kembali dengan keranjang utuh; form produk tetap mengisi barcode
+  satuan; Windows tanpa tombol kamera. `continuous_scan_test.dart` dan
+  `pos_screen_test.dart` menyesuaikan key/parameter serta menegaskan key
+  `pos-scan-continuous` tidak ada lagi. Tes cooldown, qty +1, banner merah,
+  dialog qty, dan Windows tanpa tombol tetap lulus.
+- **Verifikasi:** `dart format --output=none --set-exit-if-changed` pada 10 file
+  yang dibuat/diubah = **0 changed**; `flutter analyze` = **No issues found!**;
+  `flutter test --timeout 120s` = **420/420 lulus**; `flutter build apk
+  --debug` = **sukses 70,1 dtk**.
+- **Artefak APK:** `build\app\outputs\flutter-apk\app-debug.apk`,
+  **195.338.444 byte (186,29 MB)**; `aapt dump badging` (build-tools 36.0.0)
+  menunjukkan `versionCode='4'` dan `versionName='0.8.4-alpha'`.
+- **Temuan:** uji kamera fisik Android untuk jalur tunggal ini belum dijalankan;
+  cakupan tes memakai kamera palsu. Cooldown tetap berbasis `DateTime` per
+  barcode (bukan `noDuplicates`) sesuai perilaku sebelumnya.
 
 ### PR `schema_v3`: kategori produk bertingkat (belum dikerjakan)
 - Form produk masih memakai kategori datar (satu `TextField`), karena skema v2

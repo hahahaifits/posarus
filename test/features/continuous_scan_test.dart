@@ -1,4 +1,4 @@
-/// Tes mode scan beruntun dengan kamera palsu.
+/// Tes layar scan barcode dengan kamera palsu.
 library;
 
 import 'dart:io';
@@ -14,46 +14,6 @@ import 'package:kasir_app/features/pos/pos_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '_support.dart';
-
-class _FakeCamera implements ContinuousScanCamera {
-  final ValueNotifier<ScanTorchState> _torch = ValueNotifier<ScanTorchState>(
-    ScanTorchState.off,
-  );
-  ValueChanged<String>? _handler;
-  int stopCount = 0;
-  int disposeCount = 0;
-  int toggleCount = 0;
-
-  @override
-  set onDetect(ValueChanged<String>? handler) => _handler = handler;
-
-  @override
-  Widget buildPreview(BuildContext context) =>
-      const ColoredBox(key: Key('fake-camera-preview'), color: Colors.black);
-
-  @override
-  ValueListenable<ScanTorchState> get torch => _torch;
-
-  @override
-  Future<void> toggleTorch() async {
-    toggleCount++;
-    _torch.value = _torch.value == ScanTorchState.on
-        ? ScanTorchState.off
-        : ScanTorchState.on;
-  }
-
-  @override
-  Future<void> stop() async {
-    stopCount++;
-  }
-
-  @override
-  Future<void> dispose() async {
-    disposeCount++;
-  }
-
-  void emit(String code) => _handler?.call(code);
-}
 
 void main() {
   late Directory directory;
@@ -98,7 +58,7 @@ void main() {
 
   Future<PosController> pumpScanScreen(
     WidgetTester tester, {
-    required _FakeCamera camera,
+    required FakeContinuousScanCamera camera,
     required DateTime Function() now,
   }) async {
     final controller = PosController(service: service);
@@ -136,7 +96,7 @@ void main() {
     WidgetTester tester,
   ) async {
     var now = DateTime.utc(2026, 12, 20, 10);
-    final camera = _FakeCamera();
+    final camera = FakeContinuousScanCamera();
     final controller = await pumpScanScreen(
       tester,
       camera: camera,
@@ -164,7 +124,7 @@ void main() {
     WidgetTester tester,
   ) async {
     var now = DateTime.utc(2026, 12, 20, 10);
-    final camera = _FakeCamera();
+    final camera = FakeContinuousScanCamera();
     final controller = await pumpScanScreen(
       tester,
       camera: camera,
@@ -187,7 +147,7 @@ void main() {
     WidgetTester tester,
   ) async {
     final now = DateTime.utc(2026, 12, 20, 10);
-    final camera = _FakeCamera();
+    final camera = FakeContinuousScanCamera();
     final controller = await pumpScanScreen(
       tester,
       camera: camera,
@@ -206,7 +166,7 @@ void main() {
     'barcode tidak ditemukan memunculkan banner merah tanpa menutup',
     (WidgetTester tester) async {
       final now = DateTime.utc(2026, 12, 20, 10);
-      final camera = _FakeCamera();
+      final camera = FakeContinuousScanCamera();
       final controller = await pumpScanScreen(
         tester,
         camera: camera,
@@ -236,7 +196,7 @@ void main() {
     WidgetTester tester,
   ) async {
     final now = DateTime.utc(2026, 12, 20, 10);
-    final camera = _FakeCamera();
+    final camera = FakeContinuousScanCamera();
     final controller = await pumpScanScreen(
       tester,
       camera: camera,
@@ -248,7 +208,7 @@ void main() {
     await tester.tap(find.byKey(const Key('continuous-scan-done')));
     await tester.pumpAndSettle();
 
-    expect(find.text('Scan Beruntun'), findsNothing);
+    expect(find.text('Scan barcode'), findsNothing);
     expect(camera.stopCount, 1);
     expect(controller.lines.single.qty, 1);
   });
@@ -257,7 +217,7 @@ void main() {
     WidgetTester tester,
   ) async {
     final now = DateTime.utc(2026, 12, 20, 10);
-    final camera = _FakeCamera();
+    final camera = FakeContinuousScanCamera();
     final controller = await pumpScanScreen(
       tester,
       camera: camera,
@@ -279,33 +239,33 @@ void main() {
     );
   });
 
-  testWidgets('tombol scan beruntun tampil di Android dan membuka layar', (
+  testWidgets('tombol kamera Android langsung membuka layar scan barcode', (
     WidgetTester tester,
   ) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    final camera = _FakeCamera();
+    final camera = FakeContinuousScanCamera();
 
     await tester.pumpWidget(
       MaterialApp(
         home: PosScreen(
           session: setup.session,
           service: service,
-          continuousScanCamera: camera,
+          scanCamera: camera,
         ),
       ),
     );
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const Key('pos-scan-continuous')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('pos-scan-continuous')));
+    expect(find.byKey(const Key('pos-scan-camera')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('pos-scan-camera')));
     await tester.pumpAndSettle();
 
-    expect(find.text('Scan Beruntun'), findsOneWidget);
+    expect(find.text('Scan barcode'), findsOneWidget);
     expect(find.byKey(const Key('fake-camera-preview')), findsOneWidget);
   });
 
-  testWidgets('tombol scan beruntun tidak tampil di Windows', (
+  testWidgets('tombol kamera tidak tampil di Windows', (
     WidgetTester tester,
   ) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
@@ -316,12 +276,13 @@ void main() {
         home: PosScreen(
           session: setup.session,
           service: service,
-          continuousScanCamera: _FakeCamera(),
+          scanCamera: FakeContinuousScanCamera(),
         ),
       ),
     );
     await tester.pumpAndSettle();
 
+    expect(find.byKey(const Key('pos-scan-camera')), findsNothing);
     expect(find.byKey(const Key('pos-scan-continuous')), findsNothing);
   });
 }

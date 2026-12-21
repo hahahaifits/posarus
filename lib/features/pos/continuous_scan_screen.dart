@@ -1,4 +1,4 @@
-/// Mode scan beruntun: kamera tetap terbuka dan setiap barcode masuk keranjang.
+/// Layar scan barcode: kamera tetap terbuka dan setiap barcode masuk keranjang.
 ///
 /// Kamera hanya ditutup lewat tombol **Selesai**. Cooldown per barcode
 /// ([kContinuousScanCooldown]) mencegah barang yang tertahan di depan kamera
@@ -23,10 +23,10 @@ import 'pos_controller.dart';
 /// Jeda minimum sebelum barcode yang sama boleh menambah qty lagi.
 const Duration kContinuousScanCooldown = Duration(milliseconds: 1200);
 
-/// Status senter untuk tombol di layar scan beruntun.
+/// Status senter untuk tombol di layar scan barcode.
 enum ScanTorchState { unavailable, off, on }
 
-/// Sumber kamera mode scan beruntun; dapat diganti fake pada tes.
+/// Sumber kamera layar scan barcode; dapat diganti fake pada tes.
 abstract class ContinuousScanCamera {
   /// Handler untuk setiap barcode mentah yang terbaca.
   set onDetect(ValueChanged<String>? handler);
@@ -132,7 +132,7 @@ class MobileScannerContinuousCamera implements ContinuousScanCamera {
   }
 }
 
-/// Layar scan beruntun: kamera di atas, keranjang ringkas di bawah.
+/// Layar scan barcode: kamera di atas, keranjang ringkas di bawah.
 class ContinuousScanScreen extends StatefulWidget {
   const ContinuousScanScreen({
     super.key,
@@ -267,7 +267,7 @@ class _ContinuousScanScreenState extends State<ContinuousScanScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Scan Beruntun'),
+        title: const Text('Scan barcode'),
         actions: [
           TextButton(
             key: const Key('continuous-scan-done'),
