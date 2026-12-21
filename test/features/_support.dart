@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kasir_app/domain/services/app_bootstrap.dart';
+import 'package:kasir_app/features/backup/backup_file_picker.dart';
 import 'package:kasir_app/features/pos/continuous_scan_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -86,6 +87,52 @@ void useTallViewport(WidgetTester tester) {
   tester.view.physicalSize = const Size(1080, 2600);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
+}
+
+/// Pemilih berkas cadangan palsu: tidak pernah menyentuh channel platform.
+class FakeBackupFilePicker implements BackupFilePicker {
+  FakeBackupFilePicker({this.staged, this.error});
+
+  /// Berkas sementara yang dikembalikan; `null` berarti dialog dibatalkan.
+  StagedBackupFile? staged;
+
+  /// Bila diisi, [pickBackupFile] melempar kesalahan ini.
+  BackupFilePickerException? error;
+
+  /// Jumlah pemanggilan dialog.
+  int pickCount = 0;
+
+  @override
+  Future<StagedBackupFile?> pickBackupFile() async {
+    pickCount++;
+    final failure = error;
+    if (failure != null) {
+      throw failure;
+    }
+    return staged;
+  }
+}
+
+/// Membuat berkas sementara palsu (isi data uji) untuk alur restore.
+StagedBackupFile stageFakeBackupFile(
+  Directory directory, {
+  String name = 'cadangan.enc',
+  List<int> bytes = const <int>[1, 2, 3],
+}) {
+  final file = File('${directory.path}${Platform.pathSeparator}staged_$name');
+  file.writeAsBytesSync(bytes);
+  // Pembersih sinkron supaya widget test (zona fake-async) tidak menggantung
+  // menunggu I/O asli.
+  return StagedBackupFile(
+    path: file.path,
+    fileName: name,
+    sizeBytes: bytes.length,
+    onDelete: () async {
+      if (file.existsSync()) {
+        file.deleteSync();
+      }
+    },
+  );
 }
 
 /// Kamera palsu untuk tes layar scan barcode.

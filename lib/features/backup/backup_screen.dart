@@ -16,6 +16,7 @@ import '../auth/staff_pin_dialog.dart';
 import '../common/loading_texts.dart';
 import '../common/password_field.dart';
 import 'backup_controller.dart';
+import 'backup_file_picker.dart';
 
 class BackupScreen extends StatefulWidget {
   const BackupScreen({
@@ -26,6 +27,7 @@ class BackupScreen extends StatefulWidget {
     this.controller,
     this.service,
     this.clock,
+    this.filePicker,
   });
 
   final AppSession session;
@@ -35,6 +37,10 @@ class BackupScreen extends StatefulWidget {
   final StoreBackupService? service;
   final Clock? clock;
 
+  /// Pemilih berkas `.enc`; di widget test diganti palsu agar tidak memanggil
+  /// channel platform asli.
+  final BackupFilePicker? filePicker;
+
   @override
   State<BackupScreen> createState() => _BackupScreenState();
 }
@@ -42,6 +48,7 @@ class BackupScreen extends StatefulWidget {
 class _BackupScreenState extends State<BackupScreen> {
   late final BackupController _controller;
   late final bool _ownsController;
+  late final BackupFilePicker _filePicker;
   final _manualPath = TextEditingController();
   final _autoCustomDays = TextEditingController(text: '7');
   final _retentionValue = TextEditingController(text: '5');
@@ -68,6 +75,7 @@ class _BackupScreenState extends State<BackupScreen> {
       _controller = provided;
       _ownsController = false;
     }
+    _filePicker = widget.filePicker ?? PlatformBackupFilePicker();
     _controller.addListener(_onChanged);
     _loadAutomation();
   }
@@ -290,6 +298,40 @@ class _BackupScreenState extends State<BackupScreen> {
                 '${result.keptCount} berkas disisakan.'
           : 'Tidak ada cadangan lama yang perlu dibersihkan.',
     );
+  }
+
+  /// Membuka pemilih berkas `.enc`, lalu menjalankan alur pulihkan yang sama.
+  ///
+  /// Berkas sementara selalu dihapus di `finally`, termasuk saat pratinjau
+  /// atau pemulihan gagal. Membatalkan dialog tidak mengubah state layar.
+  Future<void> _pickAndRestore() async {
+    if (_busy) {
+      return;
+    }
+    StagedBackupFile? staged;
+    try {
+      staged = await _filePicker.pickBackupFile();
+    } on BackupFilePickerException catch (error) {
+      if (mounted) {
+        setState(() => _error = error.message);
+      }
+      return;
+    } on Object {
+      if (mounted) {
+        setState(() => _error = kBackupFileReadFailedMessage);
+      }
+      return;
+    }
+    if (staged == null) {
+      return;
+    }
+    try {
+      if (mounted) {
+        await _restoreFlow(staged.path);
+      }
+    } finally {
+      await staged.delete();
+    }
   }
 
   Future<void> _restoreFromPath(String path) async {
@@ -772,8 +814,8 @@ class _BackupScreenState extends State<BackupScreen> {
                 Text('Pulihkan Cadangan', style: theme.textTheme.titleMedium),
                 const SizedBox(height: 6),
                 Text(
-                  'Pilih berkas `.enc` di folder cadangan, atau tempel path berkas '
-                  'yang Anda salin dari tempat lain.',
+                  'Pilih berkas `.enc` dari perangkat, pilih dari folder cadangan, '
+                  'atau tempel path berkas yang Anda salin dari tempat lain.',
                   style: theme.textTheme.bodySmall,
                 ),
                 const SizedBox(height: 8),
@@ -825,13 +867,25 @@ class _BackupScreenState extends State<BackupScreen> {
                           ),
                         ),
                         const SizedBox(height: 8),
-                        OutlinedButton.icon(
-                          key: const Key('backup-manual-restore'),
-                          onPressed: _busy
-                              ? null
-                              : () => _restoreFromPath(_manualPath.text),
-                          icon: const Icon(Icons.folder_open),
-                          label: const Text('Pulihkan dari Path Ini'),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            FilledButton.icon(
+                              key: const Key('backup-pick-file'),
+                              onPressed: _busy ? null : _pickAndRestore,
+                              icon: const Icon(Icons.folder_open),
+                              label: const Text('Pilih berkas `.enc`'),
+                            ),
+                            OutlinedButton.icon(
+                              key: const Key('backup-manual-restore'),
+                              onPressed: _busy
+                                  ? null
+                                  : () => _restoreFromPath(_manualPath.text),
+                              icon: const Icon(Icons.restore),
+                              label: const Text('Pulihkan dari Path Ini'),
+                            ),
+                          ],
                         ),
                       ],
                     ),

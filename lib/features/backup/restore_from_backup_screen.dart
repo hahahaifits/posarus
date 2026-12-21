@@ -6,6 +6,7 @@
 /// diganti.
 library;
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
@@ -17,6 +18,7 @@ import '../common/keyboard_dismiss.dart';
 import '../common/loading_texts.dart';
 import '../common/password_field.dart';
 import 'backup_controller.dart';
+import 'backup_file_picker.dart';
 
 class RestoreFromBackupScreen extends StatefulWidget {
   const RestoreFromBackupScreen({
@@ -24,6 +26,7 @@ class RestoreFromBackupScreen extends StatefulWidget {
     required this.paths,
     required this.onRestored,
     this.service,
+    this.filePicker,
   });
 
   final AppDataPaths paths;
@@ -34,6 +37,10 @@ class RestoreFromBackupScreen extends StatefulWidget {
 
   final StoreBackupService? service;
 
+  /// Pemilih berkas `.enc`; di widget test diganti palsu agar tidak memanggil
+  /// channel platform asli.
+  final BackupFilePicker? filePicker;
+
   @override
   State<RestoreFromBackupScreen> createState() =>
       _RestoreFromBackupScreenState();
@@ -41,6 +48,8 @@ class RestoreFromBackupScreen extends StatefulWidget {
 
 class _RestoreFromBackupScreenState extends State<RestoreFromBackupScreen> {
   late final StoreBackupService _service;
+  late final BackupFilePicker _filePicker;
+  StagedBackupFile? _stagedFile;
   final _packagePath = TextEditingController();
   final _secret = TextEditingController();
   final _activePassword = TextEditingController();
@@ -56,12 +65,18 @@ class _RestoreFromBackupScreenState extends State<RestoreFromBackupScreen> {
   void initState() {
     super.initState();
     _service = widget.service ?? StoreBackupService();
+    _filePicker = widget.filePicker ?? PlatformBackupFilePicker();
     _detectStore();
     _loadFiles();
   }
 
   @override
   void dispose() {
+    final staged = _stagedFile;
+    _stagedFile = null;
+    if (staged != null) {
+      unawaited(staged.delete());
+    }
     _packagePath.dispose();
     _secret.dispose();
     _activePassword.dispose();
@@ -98,6 +113,59 @@ class _RestoreFromBackupScreenState extends State<RestoreFromBackupScreen> {
         setState(() => _error = error.message);
       }
     }
+  }
+
+  /// Membuka pemilih berkas `.enc` lalu mengisi path dengan berkas sementara.
+  ///
+  /// Membatalkan dialog tidak menampilkan error dan tidak mengubah state.
+  Future<void> _pickBackupFile() async {
+    if (_busy) {
+      return;
+    }
+    StagedBackupFile? staged;
+    try {
+      staged = await _filePicker.pickBackupFile();
+    } on BackupFilePickerException catch (error) {
+      if (mounted) {
+        setState(() => _error = error.message);
+      }
+      return;
+    } on Object {
+      if (mounted) {
+        setState(() => _error = kBackupFileReadFailedMessage);
+      }
+      return;
+    }
+    if (staged == null) {
+      return;
+    }
+    if (!mounted) {
+      await staged.delete();
+      return;
+    }
+    final previous = _stagedFile;
+    final picked = staged;
+    _stagedFile = picked;
+    setState(() {
+      _packagePath.text = picked.path;
+      _error = null;
+    });
+    if (previous != null) {
+      await previous.delete();
+    }
+  }
+
+  /// Menghapus berkas sementara pilihan pengguna setelah alur selesai.
+  Future<void> _releaseStagedFile() async {
+    final staged = _stagedFile;
+    if (staged == null) {
+      return;
+    }
+    _stagedFile = null;
+    if (mounted && _packagePath.text.trim() == staged.path) {
+      _packagePath.text = '';
+    }
+    await staged.delete();
   }
 
   Future<void> _submit() async {
@@ -149,6 +217,7 @@ class _RestoreFromBackupScreenState extends State<RestoreFromBackupScreen> {
         paths: widget.paths,
       );
     } on StoreBackupException catch (error) {
+      await _releaseStagedFile();
       if (!mounted) {
         return;
       }
@@ -159,6 +228,7 @@ class _RestoreFromBackupScreenState extends State<RestoreFromBackupScreen> {
       });
       return;
     } on Object {
+      await _releaseStagedFile();
       if (!mounted) {
         return;
       }
@@ -171,6 +241,7 @@ class _RestoreFromBackupScreenState extends State<RestoreFromBackupScreen> {
     }
     if (!mounted) {
       preparation.dispose();
+      await _releaseStagedFile();
       return;
     }
     setState(() {
@@ -189,6 +260,7 @@ class _RestoreFromBackupScreenState extends State<RestoreFromBackupScreen> {
     );
     if (!mounted || confirmed != true) {
       preparation.dispose();
+      await _releaseStagedFile();
       return;
     }
 
@@ -267,6 +339,7 @@ class _RestoreFromBackupScreenState extends State<RestoreFromBackupScreen> {
       });
     } finally {
       preparation?.dispose();
+      await _releaseStagedFile();
     }
   }
 
@@ -284,8 +357,9 @@ class _RestoreFromBackupScreenState extends State<RestoreFromBackupScreen> {
                 padding: const EdgeInsets.all(16),
                 children: [
                   Text(
-                    'Pilih berkas cadangan `.enc` milik toko ini. Cadangan tetap '
-                    'terkunci walau disalin ke perangkat lain.',
+                    'Pilih berkas cadangan `.enc` milik toko ini, dari perangkat '
+                    'atau folder cadangan. Cadangan tetap terkunci walau disalin '
+                    'ke perangkat lain.',
                     style: theme.textTheme.bodyMedium,
                   ),
                   if (_busy) ...[
@@ -357,6 +431,16 @@ class _RestoreFromBackupScreenState extends State<RestoreFromBackupScreen> {
                       labelText: 'Path berkas cadangan',
                       hintText: r'Contoh: D:\Cadangan\posarus_....enc',
                       border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: FilledButton.icon(
+                      key: const Key('pre-restore-pick-file'),
+                      onPressed: _busy ? null : _pickBackupFile,
+                      icon: const Icon(Icons.folder_open),
+                      label: const Text('Pilih berkas `.enc`'),
                     ),
                   ),
                   const SizedBox(height: 12),

@@ -474,10 +474,12 @@ APK + exe terbangun. **Terpenuhi.**
   target 3 dtk karena `os_keystore` masih ditunda (lihat Backlog
   pasca-Bagian 8 dan `docs/architecture.md` §10).
 
-## ▶ 0.9.0-alpha — Pondasi Rilis (Signed & Offline-Strict)
+## ✅ 0.9.0-alpha — Pondasi Rilis (Signed & Offline-Strict)
 
-Status 21 Des 2026: **▶ sedang dikerjakan** di branch `feat/release-foundation`
-(belum di-commit). Seluruh perubahan diverifikasi di Windows 10.
+Status 21 Des 2026: **dikerjakan** di branch `feat/release-foundation`, lalu
+di-commit sebagai `2621ec4` (feat(release): establish signed offline
+foundation) **dan ditutup ✅**. Seluruh perubahan diverifikasi di Windows 10;
+uji APK signed & `VersionInfo` EXE tercatat di bawah.
 
 - **Identitas rilis:** `namespace` & `applicationId` Android menjadi
   `com.posarus.app`; `MainActivity.kt` dipindah ke
@@ -544,9 +546,177 @@ Status 21 Des 2026: **▶ sedang dikerjakan** di branch `feat/release-foundation
   `OriginalFilename` = `posarus.exe`, `FileVersion`/`ProductVersion` =
   `0.9.0-alpha+6`, `LegalCopyright` = `Copyright (C) 2026 Posarus. All rights
   reserved.`.
+- **Temuan performa rilis (prioritas sesi berikutnya):** ekspor diagnostik
+  perangkat Android `diagnostics_20261221062656305.json` (build rilis
+  `0.9.0-alpha`) mencatat `kdf_pin_timing` **12669 ms (~12,7 dtk)** dan
+  `kdf_pwd_timing` **12839 ms (~12,8 dtk)**. Angka ini ~2,5× lebih lambat dari
+  catatan debug (~6 dtk) dan jauh dari teks UI "sekitar 5 detik", sehingga
+  masuk daftar temuan performa prioritas: konsistensi login/PIN di perangkat
+  nyata, penyesuaian teks tunggu, dan rencana slot `os_keystore`. Iterasi
+  PBKDF2 **tidak** diturunkan secara sepihak; keputusan menunggu pengukuran
+  lanjutan.
 - **Batas sesi:** tidak ada `git add`/`git commit`/`git push`;
   `android/key.properties` maupun file `.jks`/`.keystore` tidak muncul di
-  `git status`. Status bagian tetap ▶ menunggu commit dan verifikasi pemilik.
+  `git status`. Bagian ini ditutup setelah commit `2621ec4` dan verifikasi
+  pemilik.
+
+## ✅ 0.9.1-alpha — Pemilih Berkas `.enc` (Windows + Android SAF)
+
+Status 22 Des 2026: **selesai** di branch `feat/backup-file-picker`
+(belum di-commit). Fokus: pengguna bisa memilih satu berkas cadangan `.enc`
+lewat dialog resmi, bukan hanya menempel path manual.
+
+- **Plugin:** `file_selector: ^1.1.0` (resolusi `file_selector 1.1.0`,
+  `file_selector_android 0.5.2+13`, `file_selector_windows 0.9.3+6`).
+  Kompatibel dengan Flutter `3.50.3` / Dart `3.14.3`; tidak ada dependensi lain
+  yang dinaikkan. Plugin Android tidak menambah izin apa pun (manifest
+  `file_selector_android` kosong) sehingga APK rilis tetap tanpa
+  `INTERNET`/`ACCESS_NETWORK_STATE` dan tanpa izin penyimpanan lama.
+- **Abstraksi:** `lib/features/backup/backup_file_picker.dart` berisi
+  `BackupFilePicker` (antarmuka), `PlatformBackupFilePicker` (implementasi
+  `file_selector`), dan `stageBackupStream` (salinan stream). Widget test
+  memakai `FakeBackupFilePicker` sehingga tidak pernah memanggil channel
+  platform asli.
+- **Filter per platform:** Windows memakai `extensions: ['enc']`; Android
+  memakai `mimeTypes: ['*/*']` karena banyak pengelola berkas Android
+  mematikan (abu-abu) berkas bermime tak dikenal seperti `.enc`. Validasi
+  ekstensi + header tetap dilakukan jalur restore yang sudah ada, dengan pesan
+  Indonesia sederhana.
+- **Alur berkas:** berkas pilihan dibaca lewat `openRead()` lalu disalin ke
+  berkas sementara di folder temp aplikasi sambil menghitung byte (tanpa
+  memuat seluruh berkas ke RAM dan tanpa bergantung pada path mentah). Bila
+  total melebihi **128 MiB** (`kMaxBackupFileBytes`), stream dihentikan dan
+  berkas sementara dihapus. Berkas sementara selalu dihapus di blok `finally`
+  (sukses, gagal, maupun batal); tidak ada salinan `.enc` tertinggal dan tidak
+  ada path/isi berkas yang dilog.
+- **UI:** tombol ikon folder yang sebelumnya mati di `backup_screen.dart`
+  sekarang menjadi tombol "Pilih berkas `.enc`" yang menjalankan alur restore;
+  daftar cadangan otomatis dan input path manual tetap ada. Di
+  `restore_from_backup_screen.dart` ditambah tombol "Pilih berkas `.enc`" yang
+  mengisi path dengan berkas sementara, tanpa menghapus daftar default dan
+  input manual. Membatalkan dialog = tanpa error dan tanpa perubahan state.
+- **Versi:** `pubspec.yaml` `0.9.1-alpha+7`; `kAppVersion = '0.9.1-alpha'`;
+  ekspektasi `settings_screen_test.dart` diperbarui.
+- **Tes baru:** `test/features/backup_file_picker_test.dart` (salinan stream,
+  penolakan > 128 MiB + pembersihan temp, filter per platform, ekstensi salah,
+  batal), `test/features/restore_from_backup_screen_test.dart` (pilih berkas
+  masuk alur restore, batal tanpa error, berkas kebesaran ditolak ramah), dan
+  tambahan `backup_screen_test.dart` (pilih berkas → alur restore + temp
+  terhapus, batal tanpa error, tata letak `1280×720` tanpa overflow).
+- **Verifikasi:** `dart format --output=none --set-exit-if-changed .` =
+  **Formatted 151 files (0 changed)**; `flutter analyze` = **No issues
+  found!**; `flutter test --timeout 120s` = **433/433 lulus**.
+- **APK release signed:** `app-armeabi-v7a-release.apk` **25.955.189 byte**;
+  `app-arm64-v8a-release.apk` **30.757.123 byte**;
+  `app-x86_64-release.apk` **34.001.150 byte**. `aapt dump badging` arm64:
+  `name='com.posarus.app'`, `versionCode='7'`, `versionName='0.9.1-alpha'`,
+  `application-label:'Posarus'`, `uses-permission` hanya
+  `android.permission.CAMERA` + `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`,
+  nol `INTERNET`/`ACCESS_NETWORK_STATE`/izin penyimpanan lama.
+  `apksigner verify --print-certs` tetap sertifikat rilis (SHA-256
+  `165825910530adddb0021b6f81a29094b69ee0a08a9da50b5c5ca6f7fe0b283d`).
+- **Windows Release:** `flutter build windows --release` sukses 66,4 dtk;
+  `posarus.exe` **119.808 byte**; folder `Release` **16 file,
+  35.034.447 byte (33,41 MB)**, termasuk `file_selector_windows_plugin.dll`
+  (111.616 byte). `VersionInfo`: `FileVersion`/`ProductVersion` =
+  `0.9.1-alpha+7`, `ProductName`/`FileDescription`/`CompanyName`/`InternalName`
+  = `Posarus`, `OriginalFilename` = `posarus.exe`.
+- **Batas sesi:** tidak ada `git add`/`git commit`/`git push`;
+  `android/key.properties` maupun `.jks`/`.keystore` tidak disentuh dan tidak
+  muncul di `git status`.
+
+## ✅ 0.9.2-alpha — Perbaikan Restore `.enc` di Android SAF (`content://`)
+
+Status 22 Des 2026: **selesai** di branch `feat/backup-file-picker`
+(belum di-commit). Fokus: berkas cadangan `.enc` asli yang lolos di Windows
+tidak lagi ditolak di Android dengan pesan "berkas yang dipilih bukan berkas
+cadangan `.enc`".
+
+- **Akar masalah (dibuktikan, bukan dugaan):**
+  1. `lib/features/backup/backup_file_picker.dart:143-146` (versi
+     `0.9.1-alpha+7`) menolak pilihan berdasarkan
+     `_fileNameOf(selected)` lalu `fileName.toLowerCase().endsWith('.enc')`.
+     `_fileNameOf` memakai `file.name`/`file.path`, dan di Android
+     `file_selector_android` membangun `XFile.fromData(..., path: uri)`:
+     `cross_file-0.3.5+5/lib/src/types/io.dart:103` mendefinisikan
+     `XFile.name => _file.path.split(Platform.pathSeparator).last`, sementara
+     `file_selector_android-0.5.2+13/lib/src/file_selector_android.dart:59-67`
+     mengirim path berupa URI SAF dan parameter `name` diabaikan (komentar
+     plugin sendiri menyebut "name parameter is not used by XFile"). Jadi nama
+     yang diperiksa adalah `msf%3A1234` / `document%3A56`, **bukan** nama asli
+     `.enc` → penolakan prematur. Di Windows path berupa `/…/posarus_….enc`
+     sehingga lolos.
+  2. Nama berkas sementara di `stageBackupStream` sudah berakhiran `.enc`
+     (`restore_<micros>.enc`), dan `StoreBackupService.prepareRestore`
+     (`lib/domain/services/store_backup_service.dart:717-852`) tidak memeriksa
+     ekstensi sama sekali — hanya header `.enc` umpan balik + batas 128 MiB.
+     Artinya penyebab tunggal ada di pemeriksaan nama pada langkah 1.
+- **Perbaikan `lib/features/backup/backup_file_picker.dart`:**
+  - `isLoosePickedSelection(platform, path)` (tabel kebenaran:
+    Android → true; path URI ber-skema seperti `content://`/`file://` →
+    true; path lokal Windows → false) sehingga pilihan SAF tidak ditolak
+    karena nama; keputusan valid akhir tetap di `prepareRestore()` (header
+    terenkripsi, manifest, AEAD, 128 MiB — semuanya tidak diubah).
+  - `backupPickedName(XFile)` men-decode persen (`%3A`, `%2E`, `%2F`) lalu
+    mengambil segmen terakhir, `backupPickedDisplayName` memakai hasil itu
+    hanya bila berakhiran `.enc` (peka huruf) dan selain itu jatuh ke
+    `kStagedBackupFileName = 'picked_backup.enc'`; nama URI mentah tidak
+    pernah tampil.
+  - `stageBackupStream` menulis salinan ke folder staging unik
+    `posarus_restore/stage_<micros>/picked_backup.enc` — nama tetap berakhiran
+    `.enc` dan tidak lagi bergantung pada `basename(file.path)`; keunikan
+    dijamin folder staging. Stream tetap dihentikan seketika saat total byte
+    melewati 128 MiB dan folder staging dihapus di blok `finally`/`delete()`.
+  - Nama/path dari SAF tidak pernah dilog; `openRead()` tetap dipakai sehingga
+    `XFile.fromData` Android (byte dari SAF) terbaca tanpa `File(content://)`.
+- **Input path manual:** tetap tanpa penolakan ekstensi prematur (sama seperti
+  `0.9.1`); validasi format dilakukan header `.enc` di `prepareRestore()`
+  dengan pesan Indonesia sederhana ("Berkas ini bukan paket cadangan posarus.").
+  Filter dialog tetap `extensions: ['enc']` di Windows dan `mimeTypes: ['*/*']`
+  di Android.
+- **Versi:** `pubspec.yaml` `0.9.2-alpha+8`; `kAppVersion = '0.9.2-alpha'`;
+  ekspektasi `settings_screen_test.dart` diperbarui. Tidak ada dependensi yang
+  ditambah/diubah.
+- **Tes baru:** `test/features/backup_file_picker_test.dart` grup
+  "Android SAF (content://)": URI `…/document/msf%3A1234` tanpa `.enc` →
+  salinan `picked_backup.enc`; nama berakhiran aneh (`backup.enc.bin`) tidak
+  ditolak prematur; `%2Eenc` ter-decode; `.ENC` huruf besar; dua pilihan tidak
+  saling menimpa; isi bukan cadangan → staging bersih; batas ukuran tetap
+  berlaku; plus path lokal Windows `.ENC` dan uji tabel
+  `isLoosePickedSelection`. Widget test: `restore_from_backup_screen_test.dart`
+  (berkas tanpa akhiran `.enc` diteruskan ke `prepareRestore`, error ramah,
+  temp terhapus) dan `backup_screen_test.dart` (kasus serupa lewat tombol
+  "Pilih berkas `.enc`"). Kasus batal, > 128 MiB, dan cleanup `finally` tetap
+  lulus.
+- **Verifikasi:** `dart format --output=none --set-exit-if-changed .` =
+  **Formatted 151 files (0 changed)**; `flutter analyze` = **No issues
+  found!** (9,7 dtk); `flutter test --timeout 120s` = **444/444 lulus**.
+- **APK release signed:** `app-armeabi-v7a-release.apk` **25.955.189 byte
+  (24,75 MB)**; `app-arm64-v8a-release.apk` **30.757.123 byte (29,33 MB)**;
+  `app-x86_64-release.apk` **34.001.150 byte (32,43 MB)** (build Gradle
+  190,2 dtk, heap `-Xmx8G` berhasil tanpa OOM sehingga
+  `android/gradle.properties` tidak diubah). Ukuran identik dengan `0.9.1`
+  karena panjang `versionName` sama dan snapshot AOT selaras halaman; isi baru
+  terverifikasi (`libapp.so` arm64 memuat string `picked_backup.enc`).
+  `aapt dump badging` arm64: `name='com.posarus.app'`, `versionCode='8'`,
+  `versionName='0.9.2-alpha'`, `application-label:'Posarus'`,
+  `uses-permission` hanya `android.permission.CAMERA` +
+  `com.posarus.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` (nol
+  `INTERNET`/`ACCESS_NETWORK_STATE`/izin penyimpanan lama).
+  `apksigner verify --print-certs`: sertifikat rilis DN `CN=Posarus,
+  OU=Development, O=Posarus, L=SouthEast Aceh Regency, ST=Aceh, C=ID`,
+  SHA-256 `165825910530adddb0021b6f81a29094b69ee0a08a9da50b5c5ca6f7fe0b283d`.
+- **Windows Release:** `flutter build windows --release` — percobaan pertama
+  gagal `LNK1104` karena aplikasi `posarus.exe` dari build `0.9.1` masih
+  berjalan dan mengunci exe lama; setelah proses itu dihentikan (persetujuan
+  pemilik) build sukses 8,8 dtk. `posarus.exe` **119.808 byte**; folder
+  `Release` **16 file, 35.034.447 byte (33,41 MB)**. `VersionInfo`:
+  `FileVersion`/`ProductVersion` = `0.9.2-alpha+8`,
+  `ProductName`/`FileDescription`/`CompanyName`/`InternalName` = `Posarus`,
+  `OriginalFilename` = `posarus.exe`.
+- **Batas sesi:** tidak ada `git add`/`git commit`/`git push`;
+  `android/key.properties` maupun `.jks`/`.keystore` tidak dibaca, tidak
+  disentuh, dan tidak muncul di `git status`.
 
 ## Backlog Lanjutan (di luar alur aktif Bagian 0–8)
 
@@ -1746,3 +1916,24 @@ int divRoundHalfUp(int a, int b) {
   `Posarus`/`0.9.0-alpha+6`). Tidak ada `git add`/`git commit`/`git push`.
   Rincian di bagian **▶ 0.9.0-alpha — Pondasi Rilis (Signed &
   Offline-Strict)**.
+- 22 Desember 2026: **Pemilih Berkas `.enc` `0.9.1-alpha+7`** (bagian ✅
+  `0.9.1-alpha — Pemilih Berkas .enc (Windows + Android SAF)`) dikerjakan di
+  branch `feat/backup-file-picker`: plugin resmi `file_selector ^1.1.0` untuk dialog Windows (filter `enc`) dan Android SAF (`*/*` lalu validasi ekstensi/header), abstraksi `BackupFilePicker` + `stageBackupStream` (salinan stream ke temp, batas 128 MiB, hapus di `finally`), tombol "Pilih berkas `.enc`" di `backup_screen.dart` (ikon folder yang tadinya mati) dan `restore_from_backup_screen.dart`, serta versi `0.9.1-alpha+7`. Verifikasi: `dart format` **151 files 0 changed**, `flutter analyze` bersih, `flutter test --timeout 120s` **433/433**, APK release signed per-ABI (arm64 30.757.123 byte, `versionCode='7'`, `versionName='0.9.1-alpha'`, hanya izin `CAMERA`), dan Windows Release `posarus.exe` (119.808 byte, folder 33,41 MB, metadata `Posarus`/`0.9.1-alpha+7`, plus `file_selector_windows_plugin.dll`). Temuan performa `0.9.0-alpha` tetap dicatat: `kdf_pin_timing` 12669 ms dan `kdf_pwd_timing` 12839 ms. Tidak ada `git add`/`git commit`/`git push`. Rincian di bagian **✅
+  `0.9.1-alpha — Pemilih Berkas .enc` (Windows + Android SAF)**.
+- 22 Desember 2026: **Perbaikan Restore `.enc` Android `0.9.2-alpha+8`** (bagian
+  ✅ `0.9.2-alpha — Perbaikan Restore .enc di Android SAF (content://)`) di
+  branch `feat/backup-file-picker`. Akar masalah: pemilih menolak pilihan
+  berdasarkan `XFile.name` yang di Android hanyalah segmen terakhir URI SAF
+  (`msf%3A1234`), bukan nama asli `.enc`; diperbaiki dengan
+  `isLoosePickedSelection` (pilihan SAF/URI tidak ditolak prematur, validasi
+  header `.enc` di `prepareRestore()` yang memutuskan), decode persen, dan
+  salinan sementara tetap bernama `picked_backup.enc` di folder staging unik.
+  Versi `0.9.2-alpha+8`. Verifikasi: `dart format` **151 files 0 changed**,
+  `flutter analyze` bersih, `flutter test --timeout 120s` **444/444**, APK
+  release signed per-ABI (arm64 30.757.123 byte, `versionCode='8'`,
+  `versionName='0.9.2-alpha'`, hanya `CAMERA` +
+  `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`), dan Windows Release
+  `posarus.exe` (119.808 byte, folder 33,41 MB, metadata
+  `Posarus`/`0.9.2-alpha+8`; build pertama gagal `LNK1104` karena aplikasi
+  `0.9.1` masih berjalan). Tidak ada `git add`/`git commit`/`git push`.
+
