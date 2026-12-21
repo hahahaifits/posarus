@@ -32,6 +32,9 @@ class _FakeStoreBackupService extends StoreBackupService {
   final bool failSafetyBackup;
   final StoreBackupException? prepareError;
 
+  /// Path terakhir yang diterima alur restore.
+  String? lastPackagePath;
+
   @override
   Future<List<BackupFileInfo>> listBackupFiles(AppDataPaths paths) async =>
       List<BackupFileInfo>.of(files);
@@ -61,6 +64,7 @@ class _FakeStoreBackupService extends StoreBackupService {
     String? recoveryKey,
     AppDataPaths? paths,
   }) async {
+    lastPackagePath = packagePath;
     final error = prepareError;
     if (error != null) {
       throw error;
@@ -186,12 +190,16 @@ void main() {
     deleteTestDirectory(directory);
   });
 
-  Widget screen({VoidCallback? onRestoreComplete}) => MaterialApp(
+  Widget screen({
+    VoidCallback? onRestoreComplete,
+    FakeBackupFilePicker? filePicker,
+  }) => MaterialApp(
     home: BackupScreen(
       session: setup.session,
       paths: paths,
       service: service,
       clock: clock,
+      filePicker: filePicker,
       onRestoreComplete: onRestoreComplete ?? () {},
     ),
   );
@@ -358,5 +366,138 @@ void main() {
 
     expect(restored, isTrue);
     expect(setup.session.isOpen, isFalse);
+  });
+
+  testWidgets('pilih berkas .enc masuk ke alur restore lalu temp dihapus', (
+    WidgetTester tester,
+  ) async {
+    useTallViewport(tester);
+    service = _FakeStoreBackupService(
+      files: service.files,
+      created: service.created,
+      prepared: prepared,
+      prepareError: const StoreBackupException(
+        'Kata sandi atau kunci pemulihan salah. Periksa lalu coba lagi.',
+        DiagnosticErrorCode.authFailed,
+      ),
+      settings: const StoreSettingsService(),
+    );
+    final staged = stageFakeBackupFile(directory);
+    final picker = FakeBackupFilePicker(staged: staged);
+    await tester.pumpWidget(screen(filePicker: picker));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('backup-pick-file')));
+    await tester.pumpAndSettle();
+
+    expect(picker.pickCount, 1);
+    expect(find.text('Buka Kunci Cadangan'), findsOneWidget);
+
+    await tester.enterText(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(TextField),
+      ),
+      'password-uji-123',
+    );
+    await tester.tap(find.byKey(const Key('restore-secret-submit')));
+    await tester.pumpAndSettle();
+
+    expect(service.lastPackagePath, staged.path);
+    expect(
+      find.textContaining('Kata sandi atau kunci pemulihan salah'),
+      findsOneWidget,
+    );
+    expect(File(staged.path).existsSync(), isFalse);
+    expect(staged.isDeleted, isTrue);
+  });
+
+  testWidgets('berkas pilihan tanpa akhiran .enc tetap masuk alur restore', (
+    WidgetTester tester,
+  ) async {
+    useTallViewport(tester);
+    service = _FakeStoreBackupService(
+      files: service.files,
+      created: service.created,
+      prepared: prepared,
+      prepareError: const StoreBackupException(
+        'Berkas ini bukan paket cadangan posarus.',
+        DiagnosticErrorCode.formatInvalid,
+      ),
+      settings: const StoreSettingsService(),
+    );
+    // Nama dari pemilih Android SAF tidak berakhiran `.enc`; layar cadangan
+    // tidak boleh menolak sendiri.
+    final staged = stageFakeBackupFile(
+      directory,
+      name: 'backup.enc.bin',
+      bytes: <int>[0, 1, 2],
+    );
+    final picker = FakeBackupFilePicker(staged: staged);
+    await tester.pumpWidget(screen(filePicker: picker));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('backup-pick-file')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Buka Kunci Cadangan'), findsOneWidget);
+    await tester.enterText(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(TextField),
+      ),
+      'password-uji-123',
+    );
+    await tester.tap(find.byKey(const Key('restore-secret-submit')));
+    await tester.pumpAndSettle();
+
+    expect(service.lastPackagePath, staged.path);
+    expect(
+      find.text('Berkas ini bukan paket cadangan posarus.'),
+      findsOneWidget,
+    );
+    expect(staged.isDeleted, isTrue);
+    expect(File(staged.path).existsSync(), isFalse);
+  });
+
+  testWidgets('batal memilih berkas tidak mengubah state dan tanpa error', (
+    WidgetTester tester,
+  ) async {
+    useTallViewport(tester);
+    final picker = FakeBackupFilePicker();
+    await tester.pumpWidget(screen(filePicker: picker));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('backup-pick-file')));
+    await tester.pumpAndSettle();
+
+    expect(picker.pickCount, 1);
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.textContaining('tidak dapat dibaca'), findsNothing);
+    expect(find.textContaining('melebihi batas'), findsNothing);
+    expect(find.textContaining('bukan berkas cadangan'), findsNothing);
+    expect(setup.session.isOpen, isTrue);
+  });
+
+  testWidgets('tata letak desktop 1280x720 tidak overflow', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(screen(filePicker: FakeBackupFilePicker()));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('backup-pick-file')),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const Key('backup-pick-file')), findsOneWidget);
+    expect(find.byKey(const Key('backup-manual-restore')), findsOneWidget);
+    expect(find.byKey(const Key('backup-manual-path')), findsOneWidget);
   });
 }
