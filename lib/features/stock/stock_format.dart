@@ -27,16 +27,6 @@ String formatStoreDateTime(String isoUtc, StoreOffset offset) {
   return '$day/$month/${local.year} $hour:$minute';
 }
 
-/// Tanggal toko dari timestamp UTC ISO-8601 (`DD/MM/YYYY`).
-String formatStoreDate(String isoUtc, StoreOffset offset) {
-  final parsed = DateTime.tryParse(isoUtc);
-  if (parsed == null) return isoUtc;
-  final local = offset.toStoreTime(parsed);
-  final day = local.day.toString().padLeft(2, '0');
-  final month = local.month.toString().padLeft(2, '0');
-  return '$day/$month/${local.year}';
-}
-
 /// Tanggal toko dari [DateTime] komponen hari (`DD/MM/YYYY`).
 String formatLocalDay(DateTime day) {
   final date = day.day.toString().padLeft(2, '0');

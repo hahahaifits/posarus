@@ -16,6 +16,12 @@ const int kPinMinLength = 4;
 /// Panjang PIN maksimum.
 const int kPinMaxLength = 6;
 
+/// Pola PIN `kPinMinLength`-`kPinMaxLength` digit angka, satu sumber aturan
+/// untuk validasi di `core/` maupun `features/`.
+final RegExp _pinFormatPattern = RegExp(
+  '^[0-9]{$kPinMinLength,$kPinMaxLength}\$',
+);
+
 /// Panjang salt PIN per user dalam byte.
 const int kPinSaltLengthBytes = 16;
 
@@ -88,8 +94,8 @@ class PinBackoffState {
 class PinService {
   const PinService();
 
-  /// True bila [pin] terdiri dari 4-6 digit angka.
-  bool isValidPinFormat(String pin) => RegExp(r'^[0-9]{4,6}$').hasMatch(pin);
+  /// True bila [pin] terdiri dari [kPinMinLength]-[kPinMaxLength] digit angka.
+  bool isValidPinFormat(String pin) => _pinFormatPattern.hasMatch(pin);
 
   /// Melempar [PinFormatException] bila [pin] tidak valid.
   void requireValidPinFormat(String pin) {

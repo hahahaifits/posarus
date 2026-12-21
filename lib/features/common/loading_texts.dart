@@ -1,7 +1,6 @@
 /// Teks loading bersama agar semua layar memakai kalimat yang sama.
 ///
-/// Semua konstanta hanya menyebut perkiraan durasi yang jujur (tidak ada angka
-/// keras seperti "7 detik" atau "di Windows bisa ..."). Durasi nyata KDF
+/// Semua konstanta menyebut perkiraan durasi yang jujur; durasi nyata KDF
 /// berbeda antar perangkat, jadi teks cukup memberi tahu bahwa proses berjalan.
 library;
 

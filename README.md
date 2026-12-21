@@ -1,11 +1,8 @@
 # posarus
-<<<<<<< HEAD
 
-=======
->>>>>>> fc3bd828c11da0e99e0a3f056295b9e8994b1bfc
-posarus is Local-first, encrypted pos and inventory app built for small businesses. Built with Flutter and SQLCipher, support Android and Windows.
-
-A new Flutter project.
+posarus adalah aplikasi kasir & inventaris untuk UMKM yang berjalan 100%
+offline di Android dan Windows. Data disimpan lokal dalam database SQLite
+terenkripsi (SQLCipher) — tanpa server, tanpa koneksi internet.
 
 ## Getting Started
 

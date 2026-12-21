@@ -10,6 +10,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/crypto/pin_service.dart';
 import '../../core/utils/clock.dart';
 import '../../domain/services/app_bootstrap.dart';
 import '../../domain/services/diagnostic_log_service.dart';
@@ -147,7 +148,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _savePin() async {
     FocusScope.of(context).unfocus();
     final value = _pin.text.trim();
-    if (!RegExp(r'^[0-9]{4,6}$').hasMatch(value)) {
+    if (!const PinService().isValidPinFormat(value)) {
       setState(() => _pinStatus = PinDotFieldStatus.error);
       _controller.clearMessages();
       _showSnack('PIN admin harus 4-6 angka.', error: true);

@@ -829,6 +829,12 @@ paket baru, tanpa `MethodChannel`/NDK kustom, dan tanpa menyentuh
   33.772 byte, 10 entri 16-256 px) dan belum pernah diganti sejak commit awal
   `b65678e`. **Tidak ditimpa** sesuai instruksi; ikon `posarus` perlu dibuat
   terpisah sebelum rilis.
+- **Temuan ikon Android (21 Des 2026, audit pra-`0.9.0`):** kelima
+  `ic_launcher.png` di
+  `android/app/src/main/res/mipmap-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi}/` masih
+  identik byte-per-byte dengan template Flutter (logo Flutter), jadi APK pilot
+  akan tampil dengan ikon bawaan. Belum ada ikon `posarus`; pembuatannya
+  disatukan dengan `app_icon.ico` sebelum rilis.
 - **Ukuran minimum jendela (`win32_window.cpp`):** `WM_GETMINMAXINFO` baru
   menetapkan `ptMinTrackSize` **1024x640** piksel logis, dikalikan skala DPI
   monitor tempat jendela berada (`FlutterDesktopGetDpiForMonitor`) dan dijepit
@@ -977,14 +983,22 @@ int divRoundHalfUp(int a, int b) {
   `android.builtInKotlin=false`. Build APK debug 19 Des 2026 tetap sukses
   (323,7 dtk), jadi risiko ini tidak terwujud; tetap periksa lebih dulu kalau
   build Android gagal di kemudian hari.
-- `android/local.properties` hanya berisi `flutter.sdk` (tanpa `sdk.dir`).
+- `android/local.properties` (di-ignore, tidak di-track) kini berisi
+  `flutter.sdk` + `sdk.dir` (`D:\Android\Sdk`) dan status build terakhir;
+  setelah rebuild APK Tahap 2 (21 Des 2026 08.05) nilainya
+  `flutter.versionName=0.8.5-alpha`, `flutter.versionCode=5` (sebelumnya
+  `0.8.4-alpha`/`4`).
 - `lib/domain/queries/` sudah diputuskan dan didefinisikan di
   `docs/architecture.md` sebagai lapisan query **read-only** antara
   `features/` dan `core/db/` (fitur tidak impor `core/db/` langsung).
-- `README.md` memiliki perubahan lama sebelum sesi Bagian 1 (jangan ikut
-  di-commit bersama pekerjaan Bagian 1).
-- `lib/main.dart` masih template Flutter (demo counter) dan `lib/` berisi 27
-  file stub 0 byte. Wajar untuk tahap ini, jangan diisi sebelum bagiannya aktif.
+- ~~`README.md` memiliki perubahan lama sebelum sesi Bagian 1 (jangan ikut
+  di-commit bersama pekerjaan Bagian 1).~~ **Selesai 21 Des 2026 (Tahap 2):**
+  penanda konflik merge Git dihapus dan teks template diganti ringkasan
+  `posarus`.
+- ~~`lib/main.dart` masih template Flutter (demo counter) dan `lib/` berisi 27
+  file stub 0 byte.~~ **Historis (awal Bagian 1);** kini `lib/main.dart` berisi
+  alur nyata dan tidak ada lagi file stub 0 byte (`lib/app.dart` dihapus pada
+  Tahap 2, 21 Des 2026).
 - **Temuan Bagian 3 (perlu keputusan sebelum Bagian 5):**
   `transactions.customer_id REFERENCES customers(id) ON DELETE SET NULL` secara
   efektif tidak bisa dieksekusi bila customer masih dirujuk transaksi: action
@@ -1615,3 +1629,33 @@ int divRoundHalfUp(int a, int b) {
   Temuan: `app_icon.ico` masih logo bawaan Flutter (belum diganti). Rincian di
   bagian **P2 `0.8.5-alpha+5`: identitas & native Windows**. Tidak ada
   `git add`/`git commit`/`git push`.
+- 21 Desember 2026: **Tahap 2 bersih-bersih pra-`0.9.0`** (tanpa menandai `▶`
+  untuk `0.9.0`; tanpa `git add`/`git commit`/`git push`).
+  - `README.md`: penanda konflik merge Git dihapus dan teks template
+    `A new Flutter project.` diganti ringkasan `posarus` (offline, SQLCipher,
+    Android + Windows).
+  - `lib/app.dart` (file 0 byte, tanpa rujukan) dihapus; gerbang
+    `dart format --output=none --set-exit-if-changed .` kembali **exit 0**
+    (`Formatted 148 files (0 changed)`).
+  - `pubspec.yaml` hanya baris `description` yang diganti; `name: kasir_app`
+    dan `version: 0.8.5-alpha+5` tidak diubah.
+  - `kCreateBackupText` disambungkan ke `_createBackup` (`backup_screen.dart`)
+    sehingga indikator sibuk + teksnya tampil selama pembuatan cadangan.
+    Literal "sekitar 5 detik" **tidak** diubah (menunggu pengukuran
+    `apk --release` signed).
+  - Aturan PIN 4-6 digit kini satu sumber: `kPinMinLength`/`kPinMaxLength` +
+    `PinService.isValidPinFormat`; empat literal `RegExp(r'^[0-9]{4,6}$')` di
+    `features/` (`staff_pin_dialog`, `settings_screen`, `setup_screen`,
+    `pin_service`) diganti tanpa mengubah perilaku validasi.
+  - `formatStoreDate` (tanpa pemanggil) dihapus dari `stock_format.dart`;
+    `formatStoreDateTime` sengaja **tidak** disatukan (ditunda).
+  - Verifikasi: `dart format` **exit 0**, `flutter analyze` **No issues found!**
+    (6,3 dtk), `flutter test --timeout 120s` **420/420 lulus**, dan
+    `flutter build apk --debug` **sukses 39,5 dtk**. `aapt dump badging`
+    (build-tools 36.0.0): `versionCode='5'`, `versionName='0.8.5-alpha'`, label
+    `posarus`; `build\app\outputs\flutter-apk\app-debug.apk`
+    **195.338.456 byte**, dimodifikasi 21 Des 2026 08.05.
+  - Catatan: `INTERNET` + `ACCESS_NETWORK_STATE` di APK berasal dari
+    dependensi ML Kit (`com.google.android.datatransport`), bukan manifest
+    sumber; `applicationId com.example.kasir_app` dan signing rilis tetap
+    ditunda ke PR tersendiri.
