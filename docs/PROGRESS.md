@@ -2253,3 +2253,50 @@ dokumen arsitektur/ADR sebelum merge ke `main`.**
   sesuai keputusan pemilik 22 Des 2026. Rujukan cek saat alur auth/role
   dirombak: lihat butir **Kesiapan fase berikutnya (RBAC & 4 halaman beranda
   awal)** di `Keputusan pemilik pasca-spike Buka Cepat (22 Des 2026)`.
+
+### Audit `spike/windows-hello-audit` — Windows Hello ditunda (22 Des 2026)
+
+- **Keputusan pemilik:** Windows Hello / Buka Cepat di Windows **ditunda
+  (skip)**. Tetap **Opsi A**: login Windows hanya kata sandi admin;
+  `lib/core/crypto/device_key_vault.dart` dan `docs/threat_model.md` **tidak
+  diubah**, sehingga kunci `DeviceVaultUnavailableCode.platform` tetap berlaku.
+  Audit bersifat read-only (branch `spike/windows-hello-audit`, basis
+  `0.10.0-alpha+9`, `HEAD` `3e997cc`) dan tidak menyentuh berkas proyek mana
+  pun.
+- **Opsi B ditolak** (`local_auth_windows 2.0.2` +
+  `flutter_secure_storage_windows 4.2.2`):
+  - Penyimpanan default ternyata **berkas DPAPI**
+    `flutter_secure_storage.dat`
+    (`flutter_secure_storage_windows_ffi.dart:55`, `:257`, `:276`) dengan
+    `CryptProtectData(..., pOptionalEntropy = null, dwFlags = 0)` (`:429-437`),
+    jadi bisa didekripsi senyap oleh proses lain di sesi Windows yang sama
+    tanpa prompt. **README paket menyesatkan** (mengklaim Credential
+    Manager/AES-GCM; jalur native Credential Manager hanya untuk
+    `useBackwardCompatibility`).
+  - `local_auth_windows` hanya `UserConsentVerifier` boolean: tidak mengikat
+    kunci, `biometricOnly` melempar `UnsupportedError`, dan
+    `windows/CMakeLists.txt` mengunduh `nuget.exe` + WIL + C++/WinRT saat
+    configure sehingga build butuh jaringan.
+- **Opsi C ditangguhkan** (`biometric_signature 14.1.0`):
+  - Perangkat lokal **mendukung**:
+    `UserConsentVerifier.CheckAvailabilityAsync()` = `Available`,
+    `KeyCredentialManager.IsSupportedAsync()` = `True`, TPM ready, sensor
+    sidik jari `OK` (Windows 10 Enterprise LTSC 2021
+    19044.7417); build offline layak karena header C++/WinRT tersedia di SDK
+    `10.0.19041.0` (tanpa NuGet).
+  - Namun kunci Windows Hello **RSA-2048 sign-only**
+    (`biometric_signature_plugin.cpp:668-690`, `:1322-1348`), sehingga
+    membungkus DEK butuh spike KEK turunan tanda-tangan (HKDF atas
+    tanda-tangan tetap) dan harus menerima **PIN Windows** (bukan biometrik
+    saja); paket juga membawa plugin Android sendiri (AGP `8.6.0` /
+    Kotlin `2.1.0`).
+- **Temuan toolchain:** `atlstr.h` sudah tersedia di
+  `VC\Tools\MSVC\14.44.35207\atlmfc\include` dan
+  `build\windows\x64\...\flutter_secure_storage_windows_plugin.dll` (Release)
+  sukses dibangun — blocker `error C1083: atlstr.h` lama **tidak mereproduksi**
+  lagi di mesin ini (lihat bagian Blocker C++ ATL di atas).
+- **Bukti tidak ada perubahan dependensi:** `pub add --dry-run` hanya
+  menambah paket (`local_auth` +6, `biometric_signature` +1);
+  `pubspec.yaml`, `pubspec.lock`, `generated_plugin_registrant.cc`, dan
+  `generated_plugins.cmake` tetap byte-identik (SHA-256 dicek sebelum/sesudah),
+  `git status` bersih.
