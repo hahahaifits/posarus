@@ -5,6 +5,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kasir_app/core/crypto/device_key_vault.dart';
 import 'package:kasir_app/domain/services/app_bootstrap.dart';
 import 'package:kasir_app/features/backup/backup_file_picker.dart';
 import 'package:kasir_app/features/pos/continuous_scan_screen.dart';
@@ -17,6 +18,97 @@ Directory createTestDirectory(String prefix) =>
 /// Path data sementara.
 AppDataPaths testPaths(Directory directory) =>
     AppDataPaths(directory: directory);
+
+/// Vault palsu yang dapat diatur gagal tanpa menyentuh channel platform.
+class FakeDeviceVault implements DeviceKeyVault {
+  FakeDeviceVault({this.supported = true});
+
+  bool supported;
+  bool optedIn = false;
+  String? binding;
+  Uint8List? dek;
+  bool failRead = false;
+  bool failStore = false;
+  bool cancelRead = false;
+  bool cancelStore = false;
+  int storeCount = 0;
+  int clearCount = 0;
+
+  /// Kode alasan aman saat [supported] false (default `platform`).
+  String? unavailableCode;
+
+  /// Galat buatan untuk [hasEntry] (mis. kunci Keystore tidak berlaku).
+  Object? hasEntryError;
+
+  /// Buffer DEK terakhir yang dikembalikan [read], untuk memeriksa zeroize.
+  Uint8List? lastReturnedDek;
+
+  @override
+  Future<bool> isSupported() async => supported;
+
+  @override
+  Future<DeviceVaultProbe> probe() async => supported
+      ? const DeviceVaultProbe.available()
+      : DeviceVaultProbe.unavailable(
+          unavailableCode ?? DeviceVaultUnavailableCode.platform,
+        );
+
+  @override
+  Future<bool> isOptedIn() async => supported && optedIn;
+
+  @override
+  Future<void> setOptedIn(bool value) async {
+    optedIn = value;
+  }
+
+  @override
+  Future<bool> hasEntry() async {
+    final error = hasEntryError;
+    if (error != null) {
+      throw error;
+    }
+    return supported && binding != null;
+  }
+
+  @override
+  Future<void> store({required String binding, required List<int> dek}) async {
+    if (cancelStore) {
+      throw const DeviceVaultCancelledException('Prompt dibatalkan uji.');
+    }
+    if (failStore) {
+      throw const DeviceVaultException('gagal simpan uji');
+    }
+    storeCount++;
+    this.binding = binding;
+    this.dek = Uint8List.fromList(dek);
+  }
+
+  @override
+  Future<DeviceVaultRecord?> read() async {
+    if (cancelRead) {
+      throw const DeviceVaultCancelledException('Prompt dibatalkan uji.');
+    }
+    if (failRead) {
+      throw const DeviceVaultException('gagal baca uji');
+    }
+    final current = binding;
+    final currentDek = dek;
+    if (current == null || currentDek == null) {
+      return null;
+    }
+    final record = DeviceVaultRecord(binding: current, dek: currentDek);
+    lastReturnedDek = record.dek;
+    return record;
+  }
+
+  @override
+  Future<void> clear() async {
+    clearCount++;
+    binding = null;
+    dek?.fillRange(0, dek!.length, 0);
+    dek = null;
+  }
+}
 
 /// Setup cepat dengan iterasi KDF kecil agar tes UI/domain tetap gesit.
 Future<SetupResult> fastSetup(

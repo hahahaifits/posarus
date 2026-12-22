@@ -31,6 +31,7 @@ const Set<String> kDiagnosticEventCodes = <String>{
   'restore_fail',
   'kdf_pwd_timing',
   'kdf_pin_timing',
+  'vault_unlock_timing',
   'settings_updated',
   'pin_unlocked',
   'retention_ok',

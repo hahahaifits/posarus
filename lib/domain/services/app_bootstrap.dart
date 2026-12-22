@@ -20,6 +20,7 @@ import 'package:meta/meta.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 import '../../core/crypto/auth_meta.dart';
+import '../../core/crypto/device_key_vault.dart';
 import '../../core/crypto/kdf.dart';
 import '../../core/crypto/pin_service.dart';
 import '../../core/crypto/recovery_key.dart';
@@ -29,6 +30,8 @@ import '../../core/utils/clock.dart';
 import '../../core/utils/id_gen.dart';
 import '../../core/utils/invoice_gen.dart';
 import 'diagnostic_log_service.dart';
+import 'fast_unlock_offer_store.dart';
+import 'flutter_secure_storage_device_key_vault.dart';
 
 /// Versi aplikasi yang ditampilkan di Pengaturan dan ditulis ke manifest
 /// cadangan/diagnostik. Ubah bersama `version:` di `pubspec.yaml`.
@@ -61,6 +64,66 @@ class BootstrapAuthException extends BootstrapException {
   const BootstrapAuthException(super.message);
 }
 
+/// Prompt biometrik/kunci layar dibatalkan pengguna.
+///
+/// Bukan kegagalan keamanan: entri vault tidak dihapus dan UI tidak perlu
+/// menampilkan galat. Pengguna tetap bisa mengetik kata sandi admin.
+class FastUnlockCancelledException extends BootstrapAuthException {
+  const FastUnlockCancelledException(super.message);
+}
+
+/// Buka Cepat tidak tersedia di perangkat Android ini.
+///
+/// Pesan sudah ramah dan tidak memuat detail mentah; [unavailableCode] hanya
+/// berisi nilai allowlist [DeviceVaultUnavailableCode] agar UI dapat
+/// menampilkan baris `Kode: <kode>` bila perlu.
+class FastUnlockUnavailableException extends BootstrapAuthException {
+  const FastUnlockUnavailableException(super.message, {this.unavailableCode});
+
+  final String? unavailableCode;
+}
+
+/// Pesan Indonesia sederhana untuk kode alasan [DeviceVaultUnavailableCode].
+///
+/// `platform` tetap memakai teks lama ("hanya tersedia di Android"); kode lain
+/// (mis. `no_device_lock`, `no_enrollment`, `keystore_invalidated`) memakai
+/// penjelasan sesuai penyebab sebenarnya, bukan teks Android-only.
+String fastUnlockUnavailableMessage(String? rawCode) {
+  final code = DeviceVaultUnavailableCode.normalized(rawCode);
+  switch (code) {
+    case DeviceVaultUnavailableCode.platform:
+      return 'Buka Cepat hanya tersedia di Android. Perangkat ini tetap '
+          'memakai kata sandi admin.';
+    case DeviceVaultUnavailableCode.noDeviceLock:
+      return 'Buka Cepat belum bisa dipakai: perangkat ini belum punya kunci '
+          'layar (PIN, pola, atau kata sandi). Masuk dengan kata sandi admin, '
+          'lalu pasang kunci layar lebih dulu.';
+    case DeviceVaultUnavailableCode.noEnrollment:
+      return 'Buka Cepat belum siap: belum ada sidik jari atau wajah yang '
+          'terdaftar. Masuk dengan kata sandi admin, lalu daftarkan biometrik '
+          'di pengaturan keamanan Android.';
+    case DeviceVaultUnavailableCode.permission:
+      return 'Izin biometrik ditolak sistem Android, jadi Buka Cepat tidak '
+          'bisa dipakai. Masuk dengan kata sandi admin.';
+    case DeviceVaultUnavailableCode.pluginMissing:
+      return 'Layanan biometrik Android tidak tersedia di perangkat ini. '
+          'Masuk dengan kata sandi admin.';
+    case DeviceVaultUnavailableCode.noHardware:
+      return 'Perangkat ini tidak punya sensor biometrik, jadi Buka Cepat '
+          'tidak bisa dipakai. Masuk dengan kata sandi admin.';
+    case DeviceVaultUnavailableCode.hwUnavailable:
+      return 'Sensor biometrik sedang tidak bisa dipakai. Masuk dengan kata '
+          'sandi admin, lalu coba Buka Cepat lagi nanti.';
+    case DeviceVaultUnavailableCode.keystoreInvalidated:
+      return 'Kunci Buka Cepat sudah tidak berlaku (misalnya setelah sidik '
+          'jari baru didaftarkan). Masuk dengan kata sandi admin untuk '
+          'menyiapkannya lagi.';
+    default:
+      return 'Buka Cepat tidak bisa dipakai di perangkat ini. Masuk dengan '
+          'kata sandi admin untuk membuka data.';
+  }
+}
+
 /// Urutan/status setup tidak sesuai.
 class BootstrapStateException extends BootstrapException {
   const BootstrapStateException(super.message);
@@ -69,6 +132,58 @@ class BootstrapStateException extends BootstrapException {
 /// Data kunci atau database tidak dapat dibaca.
 class BootstrapDataException extends BootstrapException {
   const BootstrapDataException(super.message);
+}
+
+/// Status eksperimen "Buka Cepat" (slot harian di Keystore perangkat).
+final class DeviceVaultStatus {
+  const DeviceVaultStatus({
+    required this.supported,
+    required this.optedIn,
+    required this.hasEntry,
+    this.entryInvalid = false,
+    this.unavailableCode,
+  });
+
+  /// Platform ini punya secure storage yang didukung (saat ini Android).
+  final bool supported;
+
+  /// Pengguna sudah memilih Buka Cepat secara eksplisit.
+  final bool optedIn;
+
+  /// Ada entri DEK tersimpan untuk instalasi ini.
+  final bool hasEntry;
+
+  /// Entri vault sudah diketahui rusak/tidak cocok sehingga tidak boleh
+  /// ditawarkan pada sesi login ini.
+  final bool entryInvalid;
+
+  /// Kode alasan aman (allowlist [DeviceVaultUnavailableCode]) bila
+  /// [supported] false; null bila Buka Cepat tersedia.
+  ///
+  /// Non-rahasia: boleh ditampilkan sebagai baris `Kode: <kode>` agar
+  /// penyebab langsung terbaca di perangkat tanpa menebak.
+  final String? unavailableCode;
+
+  /// True bila tombol Buka Cepat boleh ditampilkan.
+  bool get canFastUnlock => supported && optedIn && hasEntry && !entryInvalid;
+
+  /// Platform tanpa dukungan (Windows/desktop/host tes).
+  const DeviceVaultStatus.unavailable({this.unavailableCode})
+    : supported = false,
+      optedIn = false,
+      hasEntry = false,
+      entryInvalid = false;
+}
+
+/// Hasil satu kali buka cepat lewat vault perangkat.
+final class FastUnlockOutcome {
+  const FastUnlockOutcome({required this.session, required this.durationMs});
+
+  /// Sesi database yang sudah terbuka tanpa PBKDF2 600k.
+  final AppSession session;
+
+  /// Durasi buka (Stopwatch) untuk dibandingkan dengan jalur password.
+  final int durationMs;
 }
 
 /// Lokasi berkas data toko. Bisa diinjeksi dari tes.
@@ -240,14 +355,400 @@ final class AppSession {
 
 /// Layanan bootstrap toko dan sesi.
 class AppBootstrap {
-  const AppBootstrap({this.diagnostics});
+  const AppBootstrap({
+    this.diagnostics,
+    this.deviceVault,
+    this.authMetaService,
+  });
 
   /// Log diagnostik untuk timing KDF login; bila null dibuat dari folder data.
   final DiagnosticLogService? diagnostics;
 
+  /// Vault perangkat yang dapat diinjeksi; null memakai implementasi platform.
+  final DeviceKeyVault? deviceVault;
+
+  /// Layanan `auth_meta` yang dapat diinjeksi untuk tes tanpa PBKDF2.
+  final AuthMetaService? authMetaService;
+
+  DeviceKeyVault get _vault =>
+      deviceVault ?? FlutterSecureStorageDeviceKeyVault();
+
+  AuthMetaService get _authMeta => authMetaService ?? const AuthMetaService();
+
   /// True bila `auth_meta.json` sudah ada (toko sudah diinisialisasi).
   Future<bool> hasAuthMeta(AppDataPaths paths) =>
       File(paths.authMetaPath).exists();
+
+  /// Membaca status eksperimen "Buka Cepat" tanpa membuka data rahasia.
+  Future<DeviceVaultStatus> deviceVaultStatus() async {
+    final vault = _vault;
+    try {
+      final probe = await vault.probe();
+      if (!probe.available) {
+        return DeviceVaultStatus.unavailable(
+          unavailableCode: DeviceVaultUnavailableCode.normalized(
+            probe.unavailableCode,
+          ),
+        );
+      }
+      return DeviceVaultStatus(
+        supported: true,
+        optedIn: await vault.isOptedIn(),
+        hasEntry: await vault.hasEntry(),
+      );
+    } on DeviceVaultUnavailableException catch (error) {
+      // Mis. `containsKey` gagal karena kunci Keystore sudah tidak berlaku:
+      // kode alasan tetap diteruskan, bukan ditelan jadi "hanya di Android".
+      return DeviceVaultStatus.unavailable(
+        unavailableCode: DeviceVaultUnavailableCode.normalized(
+          error.unavailableCode,
+        ),
+      );
+    } on Object {
+      // Vault yang gagal diperiksa dianggap tidak tersedia; alur password tetap.
+      return const DeviceVaultStatus.unavailable(
+        unavailableCode: DeviceVaultUnavailableCode.unknown,
+      );
+    }
+  }
+
+  /// Menyalakan/mematikan opt-in Buka Cepat secara eksplisit.
+  ///
+  /// Mematikan opt-in langsung menghapus entri DEK. Menyalakan opt-in belum
+  /// menyimpan apa pun sampai login kata sandi admin berikutnya berhasil.
+  Future<void> setDeviceVaultEnabled({required bool enabled}) async {
+    final vault = _vault;
+    try {
+      if (!await vault.isSupported()) {
+        if (!enabled) {
+          return;
+        }
+        final probe = await vault.probe();
+        throw FastUnlockUnavailableException(
+          fastUnlockUnavailableMessage(probe.unavailableCode),
+          unavailableCode: probe.unavailableCode,
+        );
+      }
+      if (enabled) {
+        await vault.setOptedIn(true);
+      } else {
+        try {
+          await vault.setOptedIn(false);
+        } finally {
+          // Mematikan Buka Cepat wajib menghapus entri DEK lama dari Keystore.
+          await vault.clear();
+        }
+      }
+    } on BootstrapException {
+      rethrow;
+    } on Object {
+      throw const BootstrapStateException(
+        'Pengaturan Buka Cepat gagal disimpan di perangkat ini. Coba lagi '
+        'atau tetap masuk dengan kata sandi admin.',
+      );
+    }
+  }
+
+  /// Menyimpan DEK sesi yang sedang terbuka ke vault bila opt-in aktif.
+  ///
+  /// Dipakai setelah pengguna menyalakan Buka Cepat dari Pengaturan atau
+  /// tawaran, agar tombol biometrik langsung siap pada pembukaan berikutnya.
+  Future<void> rememberSessionInDeviceVault({
+    required AppDataPaths paths,
+    required AppSession session,
+  }) async {
+    if (!session.isOpen) {
+      return;
+    }
+    await _rememberDekInVault(paths, session._dek);
+  }
+
+  /// Mengatur ulang Buka Cepat: mematikan opt-in, menghapus entri Keystore,
+  /// dan mengosongkan state tawaran agar alur penawaran bisa dimulai lagi.
+  Future<void> resetDeviceVault({required AppDataPaths paths}) async {
+    final vault = _vault;
+    try {
+      if (await vault.isSupported()) {
+        try {
+          await vault.setOptedIn(false);
+        } finally {
+          await vault.clear();
+        }
+      }
+    } on Object {
+      // Pembersihan tetap dilanjutkan; entri yang gagal dihapus tidak dipakai
+      // karena opt-in sudah dimatikan.
+    }
+    await FastUnlockOfferCoordinator(vault: vault).reset(paths.directory);
+  }
+
+  /// Mengambil penawaran Buka Cepat yang layak ditampilkan (maksimal 2x).
+  Future<FastUnlockOffer?> takeFastUnlockOffer({
+    required AppDataPaths paths,
+    required bool atSetup,
+  }) async {
+    try {
+      return await FastUnlockOfferCoordinator(vault: _vault)
+          .take(directory: paths.directory, atSetup: atSetup);
+    } on Object {
+      // Kegagalan memeriksa vault tidak boleh menahan setup/login.
+      return null;
+    }
+  }
+
+  /// Menyimpan pilihan pengguna atas penawaran Buka Cepat.
+  ///
+  /// Bila diaktifkan dan [session] masih terbuka, DEK sesi langsung disimpan
+  /// agar Buka Cepat siap dipakai pada pembukaan berikutnya.
+  Future<void> recordFastUnlockOfferChoice({
+    required AppDataPaths paths,
+    required FastUnlockOffer offer,
+    required bool enabled,
+    AppSession? session,
+  }) async {
+    final vault = _vault;
+    if (enabled) {
+      if (session == null || !session.isOpen) {
+        throw const BootstrapStateException(
+          'Sesi admin sudah tertutup. Masuk lagi dengan kata sandi admin.',
+        );
+      }
+      // Simpan DEK lebih dulu: prompt biometrik hanya muncul di sini, sekali.
+      // Bila pengguna membatalkan prompt, state tawaran belum dicatat sehingga
+      // halaman tawaran dapat mencoba lagi atau memilih Lewati.
+      await _storeDekOrThrow(paths, session._dek, enableOptIn: true);
+    }
+    try {
+      await FastUnlockOfferCoordinator(vault: vault).recordChoice(
+        directory: paths.directory,
+        offer: offer,
+        enabled: enabled,
+      );
+    } on Object {
+      throw const BootstrapStateException(
+        'Pilihan Buka Cepat gagal disimpan. Anda tetap bisa masuk dengan '
+        'kata sandi admin.',
+      );
+    }
+  }
+
+  /// Menyalakan/mematikan Buka Cepat dengan konfirmasi kata sandi admin.
+  ///
+  /// Kata sandi diverifikasi di lapisan domain lewat `unwrapDek` (PBKDF2).
+  /// Saat menyalakan, DEK hasil verifikasi langsung disimpan ke vault pada
+  /// operasi yang sama lalu buffer sementara di-zero, sehingga login
+  /// berikutnya sudah bisa memakai Buka Cepat tanpa satu kali login tambahan.
+  /// DEK tidak pernah keluar dari domain.
+  Future<void> setFastUnlockWithPassword({
+    required AppDataPaths paths,
+    required String password,
+    required bool enabled,
+  }) async {
+    if (password.isEmpty) {
+      throw const BootstrapAuthException('Isi kata sandi admin dulu.');
+    }
+    final vault = _vault;
+    final meta = await _loadMeta(paths);
+    Uint8List dek;
+    try {
+      dek = await _authMeta.unwrapDek(
+        meta: meta,
+        slot: kSlotAdmin,
+        secret: password,
+      );
+    } on AuthenticationFailedException {
+      throw const BootstrapAuthException(
+        'Kata sandi admin salah. Coba lagi dengan hati-hati.',
+      );
+    } on AuthMetaException {
+      throw const BootstrapDataException(
+        'Data kunci toko tidak terbaca. Jangan hapus berkas aplikasi.',
+      );
+    }
+    try {
+      if (!enabled) {
+        try {
+          await vault.setOptedIn(false);
+        } finally {
+          await vault.clear();
+        }
+        return;
+      }
+      final probe = await vault.probe();
+      if (!probe.available) {
+        throw FastUnlockUnavailableException(
+          fastUnlockUnavailableMessage(probe.unavailableCode),
+          unavailableCode: probe.unavailableCode,
+        );
+      }
+      await _storeDekOrThrow(paths, dek, enableOptIn: true);
+    } finally {
+      dek.fillRange(0, dek.length, 0);
+    }
+  }
+
+  /// Menyimpan [dek] ke vault berbiometrik (satu prompt) + opt-in.
+  ///
+  /// Pembatalan prompt diteruskan sebagai [FastUnlockCancelledException] tanpa
+  /// mengubah opt-in/entri lama; kegagalan lain membersihkan entri setengah
+  /// jadi lalu menjadi [FastUnlockUnavailableException] /
+  /// [BootstrapStateException] yang aman.
+  Future<void> _storeDekOrThrow(
+    AppDataPaths paths,
+    Uint8List dek, {
+    required bool enableOptIn,
+  }) async {
+    final vault = _vault;
+    final probe = await vault.probe();
+    if (!probe.available) {
+      throw FastUnlockUnavailableException(
+        fastUnlockUnavailableMessage(probe.unavailableCode),
+        unavailableCode: probe.unavailableCode,
+      );
+    }
+    final String binding;
+    try {
+      binding = await deviceVaultBindingForAuthMeta(paths.authMetaPath);
+    } on Object {
+      throw const BootstrapDataException(
+        'Data kunci toko tidak dapat dibaca. Jangan hapus berkas aplikasi.',
+      );
+    }
+    try {
+      await vault.store(binding: binding, dek: dek);
+    } on DeviceVaultCancelledException {
+      throw const FastUnlockCancelledException(
+        'Permintaan biometrik dibatalkan. Buka Cepat belum diaktifkan.',
+      );
+    } on Object {
+      await _clearVaultBestEffort();
+      throw const BootstrapStateException(
+        'Kunci Buka Cepat gagal disimpan di perangkat ini. Coba lagi atau '
+        'tetap pakai kata sandi admin.',
+      );
+    }
+    if (enableOptIn) {
+      try {
+        await vault.setOptedIn(true);
+      } on Object {
+        await _clearVaultBestEffort();
+        throw const BootstrapStateException(
+          'Status Buka Cepat gagal disimpan di perangkat ini. Coba lagi.',
+        );
+      }
+    }
+  }
+
+  /// Membuka sesi harian lewat vault perangkat **tanpa** PBKDF2 600k.
+  ///
+  /// Tidak pernah fallback diam-diam ke SQLite biasa: bila entri rusak,
+  /// fingerprint tidak cocok, atau database gagal dibuka, entri vault dihapus
+  /// dan pengguna diarahkan kembali ke login kata sandi admin.
+  Future<FastUnlockOutcome> unlockWithDeviceVault({
+    required AppDataPaths paths,
+  }) async {
+    final stopwatch = Stopwatch()..start();
+    final vault = _vault;
+    Uint8List? dek;
+    DeviceVaultRecord? record;
+    var schemaVersion = currentSchemaVersion;
+    try {
+      final probe = await vault.probe();
+      if (!probe.available) {
+        final code = DeviceVaultUnavailableCode.normalized(
+          probe.unavailableCode,
+        );
+        // Alasan selain `platform` berarti perangkat Android ini memang tidak
+        // siap (kunci layar/biometrik/Keystore). Entri lama dihapus dan UI
+        // menampilkan pesan sesuai penyebab + kode aman, bukan teks
+        // "hanya tersedia di Android".
+        if (code != DeviceVaultUnavailableCode.platform) {
+          await _clearVaultBestEffort();
+        }
+        throw FastUnlockUnavailableException(
+          fastUnlockUnavailableMessage(code),
+          unavailableCode: code,
+        );
+      }
+      if (!await vault.isOptedIn()) {
+        throw const _DeviceVaultUnavailable(
+          'Buka Cepat belum diaktifkan. Masuk dengan kata sandi admin.',
+        );
+      }
+      record = await vault.read();
+      if (record == null) {
+        throw const _DeviceVaultUnavailable(
+          'Buka Cepat belum siap di perangkat ini. Masuk dengan kata sandi '
+          'admin untuk menyiapkannya lagi.',
+        );
+      }
+      final binding = await deviceVaultBindingForAuthMeta(paths.authMetaPath);
+      if (record.binding != binding) {
+        throw const _DeviceVaultUnavailable(
+          'Kunci harian tidak cocok dengan data toko ini. Masuk dengan kata '
+          'sandi admin.',
+        );
+      }
+      dek = record.dek;
+      final session = _openSessionWithDek(paths, dek);
+      schemaVersion = session.database.userVersion;
+      // Kepemilikan buffer DEK berpindah ke sesi; jangan di-zero di sini.
+      dek = null;
+      record = null;
+      final durationMs = stopwatch.elapsedMilliseconds;
+      await _recordVaultTiming(
+        paths: paths,
+        schemaVersion: schemaVersion,
+        durationMs: durationMs,
+      );
+      return FastUnlockOutcome(session: session, durationMs: durationMs);
+    } on DeviceVaultCancelledException {
+      // Pengguna menutup/batal prompt biometrik: bukan kerusakan vault.
+      await _recordVaultTiming(
+        paths: paths,
+        schemaVersion: schemaVersion,
+        durationMs: stopwatch.elapsedMilliseconds,
+      );
+      throw const FastUnlockCancelledException(
+        'Permintaan biometrik dibatalkan. Anda tetap bisa masuk dengan kata '
+        'sandi admin atau mencoba lagi.',
+      );
+    } on FastUnlockUnavailableException {
+      await _recordVaultTiming(
+        paths: paths,
+        schemaVersion: schemaVersion,
+        durationMs: stopwatch.elapsedMilliseconds,
+        errorCode: DiagnosticErrorCode.authFailed,
+      );
+      rethrow;
+    } on _DeviceVaultUnavailable catch (error) {
+      await _clearVaultBestEffort();
+      await _recordVaultTiming(
+        paths: paths,
+        schemaVersion: schemaVersion,
+        durationMs: stopwatch.elapsedMilliseconds,
+        errorCode: DiagnosticErrorCode.authFailed,
+      );
+      throw BootstrapAuthException(error.message);
+    } on Object {
+      await _clearVaultBestEffort();
+      await _recordVaultTiming(
+        paths: paths,
+        schemaVersion: schemaVersion,
+        durationMs: stopwatch.elapsedMilliseconds,
+        errorCode: DiagnosticErrorCode.authFailed,
+      );
+      throw const BootstrapAuthException(
+        'Buka Cepat tidak bisa dipakai di perangkat ini. Masuk dengan kata '
+        'sandi admin untuk membuka data.',
+      );
+    } finally {
+      if (dek != null) {
+        dek.fillRange(0, dek.length, 0);
+      }
+      record?.dispose();
+    }
+  }
 
   /// Membuat toko baru: DEK, `auth_meta.json`, database, gudang, settings.
   Future<SetupResult> createStore({
@@ -283,6 +784,12 @@ class AppBootstrap {
         'Toko sudah pernah dibuat. Muat ulang aplikasi.',
       );
     }
+    // Setup toko baru: entri Buka Cepat dari instalasi/toko lama tidak boleh
+    // dipakai lagi meskipun folder data sempat dikosongkan. Opt-in lama juga
+    // wajib dimatikan; bila tertinggal menyala, login kata sandi berikutnya
+    // akan menulis ulang DEK ke vault dan memunculkan prompt biometrik tanpa
+    // pernah diminta pengguna (bug uji fisik 22 Des 2026).
+    await _resetVaultForNewStore(paths);
 
     PinRecord? adminPinRecord;
     if (adminPin != null && adminPin.isNotEmpty) {
@@ -292,7 +799,7 @@ class AppBootstrap {
     final dek = _randomBytes(kDerivedKeyLengthBytes);
     final recoveryKey = generateRecoveryKey();
     final normalizedRecoveryKey = normalizeRecoveryKey(recoveryKey);
-    final meta = await const AuthMetaService().create(
+    final meta = await _authMeta.create(
       adminPassword: request.adminPassword,
       recoveryKey: normalizedRecoveryKey,
       dek: dek,
@@ -371,6 +878,7 @@ class AppBootstrap {
         paths: paths,
         slot: kSlotAdmin,
         secret: password,
+        rememberInDeviceVault: true,
       );
       await _recordPasswordTiming(
         paths: paths,
@@ -420,12 +928,15 @@ class AppBootstrap {
     _validateNewPassword(newPassword);
     final meta = await _loadMeta(paths);
     try {
-      final changed = await const AuthMetaService().changePassword(
+      final changed = await _authMeta.changePassword(
         meta: meta,
         oldPassword: oldPassword,
         newPassword: newPassword,
       );
       await saveAuthMetaAtomically(paths.authMetaPath, changed);
+      // Password berubah -> fingerprint auth_meta berubah. Hapus entri lama agar
+      // Buka Cepat tidak pernah memakai kunci yang sudah basi.
+      await _clearVaultBestEffort();
     } on AuthenticationFailedException {
       throw const BootstrapAuthException(
         'Kata sandi lama salah. Coba lagi dengan hati-hati.',
@@ -449,7 +960,7 @@ class AppBootstrap {
     _validateNewPassword(newPassword);
     final normalized = normalizeRecoveryKey(recoveryKey);
     final meta = await _loadMeta(paths);
-    final service = const AuthMetaService();
+    final service = _authMeta;
     Uint8List dek;
     try {
       dek = await service.unwrapDek(
@@ -470,6 +981,8 @@ class AppBootstrap {
         iterations: meta.kdfParams.iterations,
       );
       await saveAuthMetaAtomically(paths.authMetaPath, rewrapped);
+      // Reset/setup ulang kredensial: entri Buka Cepat lama tidak boleh hidup.
+      await _clearVaultBestEffort();
     } on AuthMetaException {
       throw const BootstrapDataException(
         'Data kunci toko tidak terbaca. Jangan hapus berkas aplikasi.',
@@ -483,6 +996,7 @@ class AppBootstrap {
     required AppDataPaths paths,
     required String slot,
     required String secret,
+    bool rememberInDeviceVault = false,
   }) async {
     if (secret.isEmpty) {
       throw const BootstrapAuthException(
@@ -500,7 +1014,7 @@ class AppBootstrap {
       }
     }
     final meta = await _loadMeta(paths);
-    final service = const AuthMetaService();
+    final service = _authMeta;
     Uint8List dek;
     try {
       dek = await service.unwrapDek(
@@ -520,6 +1034,26 @@ class AppBootstrap {
       );
     }
 
+    try {
+      final session = _openSessionWithDek(paths, dek);
+      if (rememberInDeviceVault && slot == kSlotAdmin) {
+        await _rememberDekInVault(paths, dek);
+      }
+      return session;
+    } catch (error) {
+      dek.fillRange(0, dek.length, 0);
+      if (error is BootstrapException) {
+        rethrow;
+      }
+      throw const BootstrapDataException(
+        'Database toko tidak dapat dibuka. Coba lagi atau pulihkan dari backup.',
+      );
+    }
+  }
+
+  /// Membuka DB dengan [dek] yang sudah dipercaya (tanpa PBKDF2) dan
+  /// memverifikasi SQLCipher lewat `openDb`.
+  AppSession _openSessionWithDek(AppDataPaths paths, Uint8List dek) {
     Database? db;
     try {
       db = openDb(paths.databasePath, dekHex: _toHex(dek));
@@ -540,16 +1074,93 @@ class AppBootstrap {
         try {
           db.close();
         } catch (_) {
-          // Sudah tertutup; DEK tetap dibersihkan di bawah.
+          // Sudah tertutup; pemanggil tetap membersihkan DEK.
         }
       }
-      dek.fillRange(0, dek.length, 0);
       if (error is BootstrapException) {
         rethrow;
       }
       throw const BootstrapDataException(
         'Database toko tidak dapat dibuka. Coba lagi atau pulihkan dari backup.',
       );
+    }
+  }
+
+  /// Menyimpan/memperbarui DEK di vault perangkat setelah login password admin.
+  ///
+  /// Kegagalan vault tidak boleh menggagalkan login kata sandi yang sah.
+  Future<void> _rememberDekInVault(AppDataPaths paths, Uint8List dek) async {
+    final vault = _vault;
+    try {
+      if (!await vault.isSupported() || !await vault.isOptedIn()) {
+        return;
+      }
+      final binding = await deviceVaultBindingForAuthMeta(paths.authMetaPath);
+      await vault.store(binding: binding, dek: dek);
+    } on Object catch (error) {
+      if (error is DeviceVaultCancelledException) {
+        // Prompt dibatalkan: entri lama (bila ada) tetap sah.
+        return;
+      }
+      // Entri setengah jadi tidak boleh dipakai pada percobaan berikutnya.
+      await _clearVaultBestEffort();
+    }
+  }
+
+  /// Membersihkan jejak Buka Cepat saat toko baru dibuat, tanpa prompt.
+  ///
+  /// Opt-in lama dimatikan lebih dulu (namespace metadata non-biometrik), baru
+  /// entri DEK dihapus. `clear()` adapter hanya menyentuh namespace biometrik
+  /// bila entrinya benar-benar ada dan memakai opsi non-enforcing, sehingga
+  /// tahap "Menyiapkan Toko"/PIN tidak pernah memunculkan `BiometricPrompt`.
+  Future<void> _resetVaultForNewStore(AppDataPaths paths) async {
+    final vault = _vault;
+    try {
+      if (await vault.isSupported()) {
+        try {
+          await vault.setOptedIn(false);
+        } finally {
+          await vault.clear();
+        }
+      }
+    } on Object {
+      // Instalasi baru tanpa vault yang sehat tetap boleh melanjutkan setup.
+    }
+    try {
+      await FastUnlockOfferCoordinator(vault: vault).reset(paths.directory);
+    } on Object {
+      // State tawaran bukan rahasia dan tidak boleh menahan setup.
+    }
+  }
+
+  /// Menghapus entri DEK (best effort) tanpa menyentuh status opt-in.
+  ///
+  /// Adapter memakai opsi non-enforcing khusus hapus, jadi operasi ini tidak
+  /// pernah memunculkan prompt biometrik meskipun entri sudah tidak ada.
+  Future<void> _clearVaultBestEffort() async {
+    try {
+      await _vault.clear();
+    } on Object {
+      // Pembersihan gagal tidak boleh menutupi alur utama (login/password).
+    }
+  }
+
+  Future<void> _recordVaultTiming({
+    required AppDataPaths paths,
+    required int schemaVersion,
+    required int durationMs,
+    DiagnosticErrorCode? errorCode,
+  }) async {
+    try {
+      await (diagnostics ?? DiagnosticLogService(directory: paths.directory))
+          .record(
+            eventCode: 'vault_unlock_timing',
+            schemaVersion: schemaVersion,
+            durationMs: durationMs,
+            errorCode: errorCode,
+          );
+    } on Object {
+      // Kegagalan log tidak boleh menggagalkan buka cepat.
     }
   }
 
@@ -720,6 +1331,16 @@ final class _SeedResult {
 
   final String warehouseId;
   final String adminStaffId;
+}
+
+/// Penanda internal untuk vault belum tersedia/entri tidak cocok.
+///
+/// Bukan [BootstrapException] agar pesan ramahnya tidak tertukar dengan
+/// kegagalan I/O.
+final class _DeviceVaultUnavailable implements Exception {
+  const _DeviceVaultUnavailable(this.message);
+
+  final String message;
 }
 
 Uint8List _randomBytes(int length) {

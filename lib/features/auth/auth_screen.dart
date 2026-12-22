@@ -20,6 +20,8 @@ class AuthScreen extends StatefulWidget {
     required this.onUnlocked,
     this.onRestore,
     this.homeBuilder,
+    this.loadDeviceVaultStatus,
+    this.onFastUnlock,
   });
 
   /// Membuka sesi dengan kata sandi admin.
@@ -38,11 +40,17 @@ class AuthScreen extends StatefulWidget {
   /// Bila diisi, login sukses membuka layar utama lewat rute fade sendiri.
   final Widget Function(BuildContext context, AppSession session)? homeBuilder;
 
+  /// Membaca status Buka Cepat; null menyembunyikan tombol biometrik.
+  final Future<DeviceVaultStatus> Function()? loadDeviceVaultStatus;
+
+  /// Membuka sesi harian lewat vault perangkat tanpa PBKDF2.
+  final Future<FastUnlockOutcome> Function()? onFastUnlock;
+
   @override
   State<AuthScreen> createState() => _AuthScreenState();
 }
 
-class _AuthScreenState extends State<AuthScreen> {
+class _AuthScreenState extends State<AuthScreen> with WidgetsBindingObserver {
   final _password = TextEditingController();
   final _recoveryKey = TextEditingController();
   final _newPassword = TextEditingController();
@@ -54,9 +62,95 @@ class _AuthScreenState extends State<AuthScreen> {
   AppSession? _pendingSession;
   String? _error;
   String? _notice;
+  DeviceVaultStatus? _vaultStatus;
+  bool _autoPromptAttempted = false;
+  bool _autoPromptScheduled = false;
+  bool _wentToBackground = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _refreshVaultStatus();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      _wentToBackground = true;
+      return;
+    }
+    if (state == AppLifecycleState.resumed && _wentToBackground) {
+      _wentToBackground = false;
+      // Kembali dari latar belakang: izinkan satu kali prompt otomatis lagi.
+      // `inactive -> resumed` (mis. dialog sistem/notifikasi) tidak mereset.
+      _autoPromptAttempted = false;
+      _scheduleAutoPromptIfEligible();
+    }
+  }
+
+  /// Membaca status Buka Cepat tanpa pernah menyentuh DEK.
+  Future<void> _refreshVaultStatus() async {
+    final load = widget.loadDeviceVaultStatus;
+    if (load == null) {
+      return;
+    }
+    try {
+      final status = await load();
+      if (mounted) {
+        setState(() => _vaultStatus = status);
+        _scheduleAutoPromptIfEligible();
+      }
+    } on Object {
+      if (mounted) {
+        setState(() {
+          _vaultStatus = const DeviceVaultStatus.unavailable();
+        });
+      }
+    }
+  }
+
+  bool _canShowFastUnlock() {
+    final status = _vaultStatus;
+    return status != null &&
+        status.canFastUnlock &&
+        widget.onFastUnlock != null;
+  }
+
+  /// Menjadwalkan prompt biometrik otomatis satu kali setelah frame pertama.
+  void _scheduleAutoPromptIfEligible() {
+    if (!mounted ||
+        _autoPromptAttempted ||
+        _autoPromptScheduled ||
+        !_canShowFastUnlock()) {
+      return;
+    }
+    if (_busy || _navigating || _lockState == LockLoginState.success) {
+      return;
+    }
+    _autoPromptScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _autoPromptScheduled = false;
+      if (!mounted ||
+          _autoPromptAttempted ||
+          !_canShowFastUnlock() ||
+          _busy ||
+          _navigating ||
+          _lockState == LockLoginState.success) {
+        return;
+      }
+      _autoPromptAttempted = true;
+      _fastUnlock();
+    });
+    // Pastikan callback pasca-frame berjalan walau tidak ada setState lain
+    // (mis. tepat setelah kembali dari latar belakang).
+    WidgetsBinding.instance.scheduleFrame();
+  }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     final pending = _pendingSession;
     _pendingSession = null;
     if (pending != null && pending.isOpen) {
@@ -108,6 +202,84 @@ class _AuthScreenState extends State<AuthScreen> {
     }
   }
 
+  /// Membuka sesi lewat vault perangkat setelah opt-in eksplisit.
+  Future<void> _fastUnlock() async {
+    FocusScope.of(context).unfocus();
+    if (_busy || _navigating || _lockState == LockLoginState.success) {
+      return;
+    }
+    final open = widget.onFastUnlock;
+    if (open == null) {
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+      _notice = null;
+      _lockState = LockLoginState.loading;
+    });
+    try {
+      final outcome = await open();
+      if (!mounted) {
+        outcome.session.lock();
+        return;
+      }
+      _password.clear();
+      setState(() {
+        _busy = false;
+        _pendingSession = outcome.session;
+        _lockState = LockLoginState.success;
+      });
+    } on FastUnlockCancelledException {
+      if (!mounted) {
+        return;
+      }
+      // Pengguna menutup prompt: diam saja, tanpa galat merah.
+      setState(() {
+        _busy = false;
+        _lockState = LockLoginState.idle;
+        _error = null;
+      });
+    } on FastUnlockUnavailableException catch (error) {
+      if (!mounted) {
+        return;
+      }
+      // Alasan sebenarnya (kunci layar belum dipasang, biometrik belum
+      // terdaftar, Keystore tidak berlaku, dsb.), bukan teks khusus platform.
+      final code = error.unavailableCode;
+      setState(() {
+        _busy = false;
+        _lockState = LockLoginState.failure;
+        _error = code == null ? error.message : '${error.message} Kode: $code';
+        // Entri lama sudah dihapus bootstrap; sembunyikan ikon sidik jari dan
+        // kembalikan tombol Masuk selebar penuh.
+        _vaultStatus = DeviceVaultStatus.unavailable(unavailableCode: code);
+      });
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      final current = _vaultStatus;
+      setState(() {
+        _busy = false;
+        _lockState = LockLoginState.failure;
+        _error = error is BootstrapException
+            ? error.message
+            : 'Buka Cepat gagal dipakai. Masuk dengan kata sandi admin untuk '
+                  'membuka data.';
+        if (current != null) {
+          // Entri sudah dihapus bootstrap; sembunyikan tombol biometrik.
+          _vaultStatus = DeviceVaultStatus(
+            supported: current.supported,
+            optedIn: current.optedIn,
+            hasEntry: false,
+            entryInvalid: true,
+          );
+        }
+      });
+    }
+  }
+
   /// Dipanggil setelah gembok sukses selesai memudar.
   Future<void> _onSuccessAnimationComplete() async {
     final session = _pendingSession;
@@ -118,6 +290,8 @@ class _AuthScreenState extends State<AuthScreen> {
     if (homeBuilder == null) {
       _pendingSession = null;
       widget.onUnlocked(session);
+      _autoPromptAttempted = false;
+      await _refreshVaultStatus();
       if (mounted) {
         setState(() => _lockState = LockLoginState.idle);
       }
@@ -147,6 +321,11 @@ class _AuthScreenState extends State<AuthScreen> {
     }
     _pendingSession = null;
     _navigating = false;
+    if (!mounted) {
+      return;
+    }
+    _autoPromptAttempted = false;
+    await _refreshVaultStatus();
     if (!mounted) {
       return;
     }
@@ -250,6 +429,7 @@ class _AuthScreenState extends State<AuthScreen> {
 
   Widget _buildLogin(BuildContext context) {
     final theme = Theme.of(context);
+    final canFastUnlock = _canShowFastUnlock();
     return AnimatedLockLoginTransition(
       state: _lockState,
       onSuccessAnimationComplete: _onSuccessAnimationComplete,
@@ -303,11 +483,43 @@ class _AuthScreenState extends State<AuthScreen> {
             ),
             const SizedBox(height: 12),
           ],
-          FilledButton(
-            onPressed: _busy ? null : _login,
-            child: const Text('Masuk'),
-          ),
-          const SizedBox(height: 8),
+          if (canFastUnlock)
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton(
+                    key: const Key('auth-login-button'),
+                    onPressed: _busy ? null : _login,
+                    child: const Text('Masuk'),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Semantics(
+                  button: true,
+                  label: 'Masuk dengan biometrik',
+                  excludeSemantics: true,
+                  child: SizedBox(
+                    width: 52,
+                    height: 52,
+                    child: IconButton.filledTonal(
+                      key: const Key('auth-fast-unlock-button'),
+                      tooltip: 'Masuk dengan biometrik',
+                      padding: EdgeInsets.zero,
+                      iconSize: 26,
+                      onPressed: _busy ? null : _fastUnlock,
+                      icon: const Icon(Icons.fingerprint),
+                    ),
+                  ),
+                ),
+              ],
+            )
+          else
+            FilledButton(
+              key: const Key('auth-login-button'),
+              onPressed: _busy ? null : _login,
+              child: const Text('Masuk'),
+            ),
+          const SizedBox(height: 12),
           TextButton(
             onPressed: _busy
                 ? null
