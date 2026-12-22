@@ -41,7 +41,7 @@ Legenda: ✅ selesai | ▶ sedang dikerjakan | ⏭ berikutnya | ⬜ nanti | ⛔ 
 | `0.9.0-alpha` | Fondasi rilis signed & offline-strict | ✅ | 420/420; `2621ec4`; APK arm64 30.752.958 byte + EXE |
 | `0.9.1-alpha+8` | Pemilih berkas `.enc` + restore Android SAF | ✅ | 444/444; `ca03bf6` + `0093251`; APK arm64 30.757.123 byte |
 | `0.10.0-alpha+9` | Buka Cepat (vault harian) + ekspor `.enc` | ✅ | 550/550; `d75e611` + `cbd2f5b` + `c9d4f39`; APK arm64 30.922.300 byte |
-| `0.11.0-alpha+10` | Skema v003 (nomor HP pelanggan) + struk WhatsApp | ✅ di branch, uji fisik ⬜ | 563/563; `bd78bb2` + branch `feat/wa-receipt`; APK arm64 30.923.301 byte |
+| `0.11.0-alpha+10` | Skema v003 (nomor HP pelanggan) + struk WhatsApp | ✅ di branch, uji fisik ✅ | 563/563; `bd78bb2` + branch `feat/wa-receipt`; APK arm64 30.923.301 byte (`versionCode` 2010) |
 
 ## Bagian 0: Scaffold proyek, folder, dependensi ✅
 - Proyek Flutter `kasir_app`: folder `docs/ spike/ lib/core lib/domain lib/features test/`.
@@ -786,7 +786,8 @@ dan build number naik satu (`0.9.1-alpha+8` -> `0.10.0-alpha+9`).
   `posarus.exe` hijau, dan manifest tepat 3 izin (`CAMERA`,
   `USE_BIOMETRIC`, `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`).
 - **Sisa terbuka yang tidak menahan rilis:** cold start release belum diukur
-  (`⬜` di bagian `Polish pasca-Bagian 8`), teks tunggu login masih memakai
+  (`⬜` di bagian `Polish pasca-Bagian 8`; ✅ ditutup 22 Des 2026), teks tunggu
+  login masih memakai
   angka lama (~5 dtk) padahal pengukuran rilis ~12,7 dtk, prompt biometrik
   3x masih perlu diukur di perangkat, dan bug Buka Cepat 1st-run/2nd-run
   ditunda ke fase RBAC.
@@ -796,10 +797,11 @@ dan build number naik satu (`0.9.1-alpha+8` -> `0.10.0-alpha+9`).
 ## ✅ 0.11.0-alpha+10 — Skema v003 + Struk WhatsApp (22 Des 2026)
 
 Status 22 Des 2026: **selesai di branch `feat/wa-receipt`, belum di-commit**
-(HEAD `bd78bb2`), menunggu uji fisik Infinix untuk `wa.me` dan pengukuran cold
-start APK rilis. Perubahan skema + dependensi baru tergolong perubahan besar
-menurut `docs/rules.md` §19, sehingga titik ke-2 naik dan build number +1
-(`0.10.0-alpha+9` -> `0.11.0-alpha+10`).
+(HEAD `bd78bb2`). Uji fisik Infinix untuk `wa.me` **✅ lulus 22 Des 2026** dan
+cold start APK rilis **✅ diukur 22 Des 2026** (lihat
+`### Polish pasca-Bagian 8`). Perubahan skema + dependensi baru tergolong
+perubahan besar menurut `docs/rules.md` §19, sehingga titik ke-2 naik dan build
+number +1 (`0.10.0-alpha+9` -> `0.11.0-alpha+10`).
 
 - **Skema v003 (nomor HP pelanggan):** `bd78bb2`. `normalizePhoneNumber`
   (`lib/core/utils/phone_norm.dart`) membakukan `0812...`/`812...`/`+62...`
@@ -832,8 +834,24 @@ menurut `docs/rules.md` §19, sehingga titik ke-2 naik dan build number +1
   (`CAMERA`, `USE_BIOMETRIC`, `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`),
   build Windows `posarus.exe` + `url_launcher_windows_plugin.dll`
   (98.304 byte) hijau offline tanpa NuGet.
-- **Sisa terbuka:** UI pelanggan (form + daftar) belum ada, uji fisik `wa.me`
-  dan cold start APK rilis menunggu perangkat Infinix.
+- **`versionCode` APK arm64 = `2010` (bukan `10`):** terkonfirmasi silang di
+  `aapt dump badging` dan `adb shell dumpsys package com.posarus.app`
+  (`versionCode=2010 minSdk=24 targetSdk=36`, `versionName=0.11.0-alpha`).
+  Angka itu adalah offset ABI bawaan `--split-per-abi` (arm64 `2000` + build
+  number `10`).
+- **Pengingat perintah build:** ke depan cukup
+  `flutter build apk --release --split-per-abi` **tanpa**
+  `--android-project-arg=force-version-code-ignoring-abi=true`, agar update
+  `0.11.x+11` (`versionCode` `2011`) diterima sebagai upgrade oleh
+  `adb install -r`. Memakai flag itu akan memaksa `versionCode='11'` dan
+  ditolak sebagai downgrade di atas `2010` yang terpasang.
+- **Uji fisik Android (Infinix Hot 40i `X6528B`, SDK 33, 22 Des 2026):**
+  tombol **Kirim via WhatsApp** membuka `wa.me` dan struk terkirim, fallback
+  **Salin struk** tersedia bila WhatsApp tidak terpasang; tidak ada izin
+  aplikasi baru dan tidak ada temuan backlog baru — **lulus dan aman**.
+- **Sisa terbuka:** UI pelanggan (form + daftar) belum ada. Uji fisik `wa.me`
+  dan cold start APK rilis sudah ✅ 22 Des 2026 (cold start: lihat
+  `### Polish pasca-Bagian 8`).
 
 ## Backlog Lanjutan (di luar alur aktif Bagian 0–8)
 
@@ -850,7 +868,8 @@ menurut `docs/rules.md` §19, sehingga titik ke-2 naik dan build number +1
   `url_launcher ^6.3.3` (`wa.me/<628...>?text=...`) dengan fallback
   **Salin struk** (`Clipboard`); nomor opsional sekali pakai dan tidak disimpan
   ke DB, tautan dibatasi `kMaxWhatsAppUrlLength` (1.900 karakter).
-  **Sisa:** UI pelanggan (form + daftar) dan uji fisik `wa.me` di Infinix.
+  **Sisa:** UI pelanggan (form + daftar); uji fisik `wa.me` **✅ lulus dan aman**
+  22 Des 2026 di Infinix Hot 40i `X6528B` (SDK 33).
 - QRIS Mode 1 (offline / EMVCo client-side: ubah Tag `01` `11` -> `12`, sisipkan
   Tag `54` integer rupiah, hitung ulang CRC16-CCITT; wajib validasi CRC16 saat
   simpan `qris_static_payload` di `settings`; konfirmasi tetap manual oleh kasir).
@@ -891,7 +910,7 @@ menurut `docs/rules.md` §19, sehingga titik ke-2 naik dan build number +1
   **✅ Ditutup 20 Des 2026** oleh polish pasca-Bagian 8 (lihat bagian
   `### Polish pasca-Bagian 8`).
 
-### Polish pasca-Bagian 8 (`0.8-alpha`, 3/4 ✅, 1 ⬜)
+### Polish pasca-Bagian 8 (`0.8-alpha`, 4/4 ✅)
 - ✅ `executeRestore`: `BackupException`/`BackupWriteException` yang dilempar
   `restoreService.restore` (mis. `writeBytesAtomically`/`replaceFile` gagal)
   kini dipetakan ke `ioFailed` (bukan `on Object` -> `unknown`) dengan pesan
@@ -905,8 +924,22 @@ menurut `docs/rules.md` §19, sehingga titik ke-2 naik dan build number +1
   (`app_bootstrap.dart`), baik berhasil maupun gagal (`auth_failed`/
   `io_failed`/`unknown`), dengan `duration_ms` integer dan hanya field
   allowlist. (20 Des 2026)
-- ⬜ Ukur ulang cold start pada `apk --release` (signed) sebelum pilot 1–3 toko;
-  angka ~8 dtk saat ini berasal dari `app-debug.apk` dan bias build debug.
+- ✅ **Ukur ulang cold start pada `apk --release` (signed)** — selesai
+  **22 Des 2026** di Infinix Hot 40i (`X6528B`, SDK 33), APK release signed
+  `arm64-v8a`. Versi build: `0.11.0-alpha+10`
+  (`versionName='0.11.0-alpha'`, `versionCode='2010'`), dikonfirmasi lewat
+  `adb shell dumpsys package com.posarus.app`. Metode:
+  `adb shell am start -W -n com.posarus.app/.MainActivity`, setiap run
+  didahului `am force-stop` dan menghasilkan `LaunchState: COLD`:
+  - Run 1: `TotalTime: 595 ms`, `WaitTime: 600 ms`
+  - Run 2: `TotalTime: 569 ms`, `WaitTime: 575 ms`
+  - Run 3: `TotalTime: 526 ms`, `WaitTime: 531 ms`
+  - Ringkasan `TotalTime`: rentang 526–595 ms, median 569 ms, rata-rata
+    563 ms; `WaitTime`: rentang 531–600 ms, median 575 ms, rata-rata 569 ms.
+  Catatan: `am start -W` mengukur *time-to-initial-display*, yaitu sampai
+  frame pertama Android tampil (bukan sampai DB siap atau layar login aktif).
+  Riwayat: angka ~8 dtk saat ini berasal dari `app-debug.apk` dan bias build
+  debug.
 
 ### Revisi UI/UX & performa Tahap 2 (✅ 20 Des 2026)
 Lingkup: umpan balik PIN/kata sandi yang konsisten, onboarding bertahap,
