@@ -68,7 +68,7 @@ class SetupScreen extends StatefulWidget {
 
   /// Menyerahkan tawaran Buka Cepat #1 ke gerbang aplikasi.
   ///
-  /// Tawaran ditampilkan sebagai halaman penuh sebelum `HomeShell`, bukan
+  /// Tawaran ditampilkan sebagai halaman penuh sebelum `RoleHomeShell`, bukan
   /// dialog di atas layar setup/beranda.
   final void Function(FastUnlockOffer offer, AppSession session)?
   onOfferFastUnlock;

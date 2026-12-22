@@ -373,7 +373,7 @@ class _AppGateState extends State<AppGate> {
   _GateStage _stageForSession(AppSession session) =>
       session.activeStaffRole == null ? _GateStage.operator : _GateStage.home;
 
-  /// Membangun `HomeShell` sebagai halaman rute saat login sukses.
+  /// Membangun `RoleHomeShell` sebagai halaman rute saat login sukses.
   ///
   /// `AuthScreen` mendorong rute ini lewat `PageRouteBuilder` + `FadeTransition`
   /// setelah animasi gembok selesai. Kunci/keluar menutup sesi lalu menutup rute
@@ -534,7 +534,8 @@ class _AppGateState extends State<AppGate> {
   }
 }
 
-/// Beranda sesi: pemilih operator bila identitas belum dipilih, lalu HomeShell.
+/// Beranda sesi: pemilih operator bila identitas belum dipilih, lalu
+/// [RoleHomeShell].
 ///
 /// "Ganti Staf" hanya mengosongkan operator (DB tetap terbuka, DEK tidak
 /// dinolkan) dan kembali ke pemilih; "Kunci Toko" menutup sesi lewat
@@ -590,7 +591,7 @@ class _SessionHomeState extends State<_SessionHome> {
         onLock: widget.onLock,
       );
     }
-    return HomeShell(
+    return RoleHomeShell(
       session: session,
       paths: widget.paths,
       onLock: widget.onLock,

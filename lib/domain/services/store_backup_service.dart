@@ -505,7 +505,7 @@ class StoreBackupService {
 
   /// Memeriksa jadwal dan menjalankan cadangan otomatis bila sudah jatuh tempo.
   ///
-  /// Dipanggil dengan aman setelah sesi admin terbuka (mis. dari `HomeShell`).
+  /// Dipanggil dengan aman setelah sesi admin terbuka (mis. dari `RoleHomeShell`).
   /// Kegagalan tidak pernah melempar exception ke UI: hasilnya membawa pesan
   /// ramah tanpa path/nama toko. Bila retensi sudah disetujui admin, pembersihan
   /// berkas lama ikut dijalankan pada kesempatan yang sama.

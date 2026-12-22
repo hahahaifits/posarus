@@ -3,9 +3,12 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kasir_app/domain/services/app_bootstrap.dart';
 import 'package:kasir_app/domain/services/fast_unlock_offer_store.dart';
+import 'package:kasir_app/domain/services/pos_service.dart';
+import 'package:kasir_app/domain/services/product_service.dart';
 import 'package:kasir_app/domain/services/staff_directory_service.dart';
 import 'package:kasir_app/domain/services/staff_pin_service.dart';
 import 'package:kasir_app/domain/services/staff_roles.dart';
+import 'package:kasir_app/domain/services/stock_service.dart';
 import 'package:kasir_app/features/auth/home_shell.dart';
 import 'package:kasir_app/main.dart';
 import 'package:material_ui/material_ui.dart';
@@ -134,7 +137,7 @@ void main() {
       );
 
       expect(find.text('Siapa yang bertugas?'), findsOneWidget);
-      expect(find.byType(HomeShell), findsNothing);
+      expect(find.byType(RoleHomeShell), findsNothing);
       expect(setup.session.activeStaffId, isNull);
 
       await tester.tap(find.byKey(Key('operator-staff-${budi.id}')));
@@ -158,8 +161,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 600));
       await tester.pumpAndSettle();
 
-      expect(find.byType(HomeShell), findsOneWidget);
-      final shell = tester.widget<HomeShell>(find.byType(HomeShell));
+      expect(find.byType(RoleHomeShell), findsOneWidget);
+      final shell = tester.widget<RoleHomeShell>(find.byType(RoleHomeShell));
       expect(shell.session.activeStaffId, budi.id);
       expect(shell.session.activeStaffRole, StaffRole.cashier);
 
@@ -190,11 +193,14 @@ void main() {
 
     await pumpApp(tester);
     await loginWithPassword(tester);
-    await pumpUntil(tester, () => find.byType(HomeShell).evaluate().isNotEmpty);
+    await pumpUntil(
+      tester,
+      () => find.byType(RoleHomeShell).evaluate().isNotEmpty,
+    );
 
     expect(find.text('Siapa yang bertugas?'), findsNothing);
-    expect(find.byType(HomeShell), findsOneWidget);
-    final shell = tester.widget<HomeShell>(find.byType(HomeShell));
+    expect(find.byType(RoleHomeShell), findsOneWidget);
+    final shell = tester.widget<RoleHomeShell>(find.byType(RoleHomeShell));
     expect(shell.session.activeStaffId, owner.id);
     expect(shell.session.activeStaffRole, StaffRole.owner);
   });
@@ -226,7 +232,10 @@ void main() {
     bootstrap.fastUnlockCalls = 0;
 
     await loginWithPassword(tester);
-    await pumpUntil(tester, () => find.byType(HomeShell).evaluate().isNotEmpty);
+    await pumpUntil(
+      tester,
+      () => find.byType(RoleHomeShell).evaluate().isNotEmpty,
+    );
 
     await tester.tap(find.byKey(const Key('home-lock-button')));
     await tester.pumpAndSettle();
@@ -245,5 +254,101 @@ void main() {
     await tester.pumpAndSettle();
     expect(bootstrap.fastUnlockCalls, 1);
     expect(find.byKey(const Key('auth-login-button')), findsOneWidget);
+  });
+
+  testWidgets('ganti ke kasir kedua: checkout mencatat staff_id kasir kedua', (
+    WidgetTester tester,
+  ) async {
+    // Siapkan produk + stok sebagai Pemilik sebelum operator dikosongkan.
+    final productService = ProductService(session: setup.session);
+    final product = productService.createProduct(
+      const CreateProductRequest(
+        name: 'Kopi Susu',
+        units: [
+          ProductUnitInput(
+            name: 'pcs',
+            conversionFactor: 1,
+            isBaseUnit: true,
+            sellPrice: 5000,
+          ),
+        ],
+      ),
+    );
+    final stockService = StockService(session: setup.session);
+    final warehouse = stockService.activeWarehouses().first;
+    stockService.purchase(
+      purchaseRefId: stockService.newDraftId(),
+      productId: product.id,
+      productUnitId: product.baseUnit!.id,
+      warehouseId: warehouse.id,
+      qty: 10,
+      totalAmount: 30000,
+    );
+
+    final kasir1 = await staffDirectory.createStaff(
+      name: 'Kasir Satu',
+      role: StaffRole.cashier,
+      pin: '1111',
+    );
+    final kasir2 = await staffDirectory.createStaff(
+      name: 'Kasir Dua',
+      role: StaffRole.cashier,
+      pin: '2222',
+    );
+    setup.session.clearActiveStaff();
+
+    await pumpApp(tester);
+    await loginWithPassword(tester);
+    await pumpUntil(
+      tester,
+      () => find.text('Siapa yang bertugas?').evaluate().isNotEmpty,
+    );
+
+    Future<void> pickOperator(StaffSummary staff, String pin) async {
+      await tester.tap(find.byKey(Key('operator-staff-${staff.id}')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('operator-pin-field')), pin);
+      await tester.tap(find.byKey(const Key('operator-pin-submit')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      await pumpUntil(tester, () => setup.session.activeStaffId == staff.id);
+      await tester.pumpAndSettle();
+    }
+
+    String checkoutStaffId() {
+      final pos = PosService(session: setup.session);
+      final sale = pos.checkout(
+        transactionId: pos.newDraftId(),
+        lines: [
+          PosCheckoutLine(
+            productId: product.id,
+            productUnitId: product.baseUnit!.id,
+            qty: 1,
+            unitPrice: 5000,
+          ),
+        ],
+        paidAmount: 5000,
+      );
+      return setup.session.database.select(
+            'SELECT staff_id FROM transactions WHERE id = ?',
+            [sale.transactionId],
+          ).single['staff_id']
+          as String;
+    }
+
+    await pickOperator(kasir1, '1111');
+    expect(setup.session.activeStaffRole, StaffRole.cashier);
+    expect(checkoutStaffId(), kasir1.id);
+
+    // Ganti Staf: DEK tetap terbuka, lalu kasir kedua mengambil alih.
+    await tester.tap(find.byKey(const Key('home-change-staff-button')));
+    await tester.pumpAndSettle();
+    expect(setup.session.isOpen, isTrue);
+    await pickOperator(kasir2, '2222');
+
+    expect(setup.session.activeStaffId, kasir2.id);
+    final secondStaffId = checkoutStaffId();
+    expect(secondStaffId, kasir2.id);
+    expect(secondStaffId, isNot(kasir1.id));
   });
 }

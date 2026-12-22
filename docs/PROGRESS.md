@@ -853,13 +853,14 @@ number +1 (`0.10.0-alpha+9` -> `0.11.0-alpha+10`).
   dan cold start APK rilis sudah ✅ 22 Des 2026 (cold start: lihat
   `### Polish pasca-Bagian 8`).
 
-## ▶ 0.11.0-alpha+10 — RBAC 4 peran & 4 beranda (Slice 1 ✅, Slice 2 repo ✅ menunggu uji fisik) (22 Des 2026)
+## ▶ 0.11.0-alpha+10 — RBAC 4 peran & 4 beranda (Slice 1 ✅, Slice 2 repo ✅ menunggu uji fisik, Slice 3 repo ✅) (22 Des 2026)
 
-Status 22 Des 2026: **Slice 1 (fondasi domain + skema v004) selesai** dan
+Status 22 Des 2026: **Slice 1 (fondasi domain + skema v004) selesai**,
 **Slice 2 (pemilih operator, Ganti Staf vs Kunci Toko, perbaikan Buka Cepat)
-selesai di sisi repo**, keduanya di branch `feat/rbac-role-home`, belum
-di-commit, menunggu verifikasi pemilik. Perbaikan Buka Cepat **belum boleh
-dinyatakan tuntas** sampai diuji di perangkat Infinix Hot 40i `X6528B`.
+selesai di sisi repo**, dan **Slice 3 (beranda tunggal 4 peran) selesai di
+sisi repo**, semuanya di branch `feat/rbac-role-home`, belum di-commit,
+menunggu verifikasi pemilik. Perbaikan Buka Cepat **belum boleh dinyatakan
+tuntas** sampai diuji di perangkat Infinix Hot 40i `X6528B`.
 Versi tetap `0.11.0-alpha+10` untuk Slice 1–3 dan baru naik ke
 `0.12.0-alpha+11` pada Slice 4 (UI 4 beranda penuh). Rincian keputusan di
 `docs/adr/0005-rbac-4-beranda.md` (`0004` sudah dipakai ADR idempotency).
@@ -909,7 +910,7 @@ Versi tetap `0.11.0-alpha+10` untuk Slice 1–3 dan baru naik ke
   untuk meminta Pemilik mengatur PIN di Kelola Staf, dengan tombol **Pilih
   Staf Lain** dan **Kunci Toko**. Satu staf aktif tetap langsung dipilih dan
   melewati layar ini (sama dengan aturan pembukaan sesi).
-- **Slice 2 — Ganti Staf vs Kunci Toko:** `HomeShell` memisahkan **Ganti
+- **Slice 2 — Ganti Staf vs Kunci Toko:** `RoleHomeShell` memisahkan **Ganti
   Staf** (`clearActiveStaff()`: DB tetap terbuka, DEK tidak dinolkan, pemilih
   operator tampil, transaksi berikutnya mencatat `staff_id` baru) dari
   **Kunci Toko** (`session.lock()`: DB ditutup, DEK dinolkan, kembali ke layar
@@ -931,6 +932,37 @@ Versi tetap `0.11.0-alpha+10` untuk Slice 1–3 dan baru naik ke
   dengan `store()`/`read()`, plus penanda kehadiran/binding di namespace
   metadata. Format entri vault dan `auth_meta.json` tidak berubah. **Bukti
   teknis + perbaikan menunggu uji fisik Infinix Hot 40i; belum diklaim ✅.**
+- **Slice 3 — satu shell untuk 4 beranda:** `HomeShell` diubah menjadi
+  `RoleHomeShell` (`lib/features/auth/home_shell.dart`) yang membaca
+  `session.activeStaffRole`. Konfigurasi menu + kartu ringkasan per peran ada
+  di `lib/features/dashboard/role_home_config.dart`, pemuat angkanya di
+  `lib/features/dashboard/role_home_data.dart`. Tidak ada jalur izin baru:
+  menu tetap disaring `role.can(...)` dan layanan domain tetap memanggil
+  `requireCapability`.
+  - **Pemilik:** omzet hari ini, laba kotor, nilai persediaan, stok kritis,
+    void terakhir, cadangan terakhir; menu Kasir, Produk, Stok, Laporan,
+    Cadangan, Pengaturan.
+  - **Admin:** stok kritis, produk bermodal belum diketahui, void terakhir,
+    cadangan terakhir; menu sama dengan Pemilik tanpa kartu omzet/laba.
+  - **Gudang:** stok kritis, nilai persediaan, jumlah gudang; menu hanya
+    Produk dan Stok (tanpa Kasir, laporan penjualan, Cadangan, Pengaturan).
+  - **Kasir:** tombol utama **Mulai Jualan** ke POS plus pintasan Riwayat
+    Transaksi dan Ajukan Void; tanpa Produk/Stok/Laporan/Cadangan/Pengaturan.
+  - **Tanpa operator:** tidak ada menu atau ringkasan, hanya kartu pemilih
+    staf (deny by default).
+- **Slice 3 — pembatas navigasi di UI:** setiap pembuka menu memeriksa
+  kapabilitas lebih dulu dan menolak dengan pesan Indonesia ramah
+  ("Menu ini tidak tersedia untuk peran …"), lalu memuat ulang ringkasan saat
+  kembali. Bilah atas menampilkan nama operator + badge label peran dan zona
+  waktu toko. **Ganti Staf** dan **Kunci Toko** (dari Slice 2), ganti kata
+  sandi (khusus Pemilik), penawaran Buka Cepat (`quickUnlock`), serta
+  pemeriksaan cadangan otomatis (`createBackup`) tetap berjalan seperti
+  sebelumnya.
+- **Slice 3 — tes:** `test/features/home_shell_test.dart` diperluas menjadi
+  tes per peran (kartu KPI, menu tampil/sembunyi, penolakan lintas peran,
+  fallback tanpa operator, penawaran Buka Cepat), dan
+  `test/features/gate_session_flow_test.dart` menambah bukti bahwa checkout
+  setelah **Ganti Staf** ke kasir kedua mencatat `staff_id` kasir kedua.
 - **Dokumen:** `docs/architecture.md` §5.1, `docs/rules.md` §9.1,
   `docs/acceptance_tests.md` AT-06 + matriks bukti, `docs/threat_model.md`
   (mitigasi RBAC), dan ADR `0005-rbac-4-beranda.md`. `README.md`,
@@ -947,8 +979,7 @@ Versi tetap `0.11.0-alpha+10` untuk Slice 1–3 dan baru naik ke
   ulang vault saat binding cocok).
 - **Sisa:** verifikasi pemilik + **uji fisik Infinix Hot 40i** untuk bug Buka
   Cepat 1st-run/2nd-run (repo-side sudah diperbaiki, belum diklaim ✅).
-  **Slice 3:** UI 4 beranda + tes penerimaan RBAC penuh. **Slice 4:** layar
-  Kelola Staf, pemisahan Pengaturan/Backup, naik versi ke
+  **Slice 4:** layar Kelola Staf, pemisahan Pengaturan/Backup, naik versi ke
   `0.12.0-alpha+11`, dan build rilis.
 
 ## Backlog Lanjutan (di luar alur aktif Bagian 0–8)
@@ -1103,7 +1134,7 @@ atau `lib/features/common/loading_texts.dart`.
   `auto_backup_last_run_at` atau `last_backup_at` (jatuh tempo: harian 1 hari,
   mingguan 7, bulanan 30, custom N), membuat paket berawalan `auto_`, lalu
   mencatat `last_backup_at`/`last_backup_file` + `auto_backup_last_run_at`.
-  Panggilan dipasang di post-frame `HomeShell.initState` sehingga tidak menahan
+  Panggilan dipasang di post-frame `RoleHomeShell.initState` sehingga tidak menahan
   login; kegagalan hanya menjadi `SnackBar` ringan. Log memakai `backup_ok`/
   `backup_fail` dengan `duration_ms` tanpa path/nama toko. UI di
   `backup_screen.dart`: pilihan mode (`Mati`, `Harian`, `Mingguan`, `Bulanan`,
