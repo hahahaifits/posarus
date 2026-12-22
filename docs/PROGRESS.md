@@ -33,6 +33,15 @@ Legenda: ✅ selesai | ▶ sedang dikerjakan | ⏭ berikutnya | ⬜ nanti | ⛔ 
 | 7 | Fitur UI `lib/features/`: setup, auth, products, pos, stock, reports, backup, settings | ✅ | Tiap fitur: tes penerimaan terkait lolos |
 | 8 | Tes integrasi (5 kriteria) dan build APK + exe | ✅ | 5 kriteria lolos di Android dan Windows |
 
+### Riwayat rilis setelah Bagian 8
+
+| Versi | Fokus | Status | Bukti |
+|---|---|---|---|
+| `0.8-alpha`–`0.8.5-alpha+5` | Gelombang 1–4, polish UI/UX, identitas & native Windows | ✅ | 420/420 tes; detail di Backlog Lanjutan (Gelombang 1–4, P2) |
+| `0.9.0-alpha` | Fondasi rilis signed & offline-strict | ✅ | 420/420; `2621ec4`; APK arm64 30.752.958 byte + EXE |
+| `0.9.1-alpha+8` | Pemilih berkas `.enc` + restore Android SAF | ✅ | 444/444; `ca03bf6` + `0093251`; APK arm64 30.757.123 byte |
+| `0.10.0-alpha+9` | Buka Cepat (vault harian) + ekspor `.enc` | ✅ | 550/550; `d75e611` + `cbd2f5b` + `c9d4f39`; APK arm64 30.922.300 byte |
+
 ## Bagian 0: Scaffold proyek, folder, dependensi ✅
 - Proyek Flutter `kasir_app`: folder `docs/ spike/ lib/core lib/domain lib/features test/`.
 - Dependensi aktif: `sqlite3 ^3.9.3`, `path_provider ^2.1.7`, `material_ui ^1.1.0`.
@@ -562,8 +571,9 @@ uji APK signed & `VersionInfo` EXE tercatat di bawah.
 
 ## ✅ 0.9.1-alpha+8 — Pemilih Berkas `.enc` + Restore Android SAF (`content://`)
 
-Status 22 Des 2026: **selesai** di branch `feat/backup-file-picker`
-(belum di-commit). Entri lama `0.9.1-alpha+7` (pemilih berkas) dan
+Status 22 Des 2026: **selesai dan sudah di-commit** di branch
+`feat/backup-file-picker` (`ca03bf6`, koreksi nomor rilis `0093251`). Entri
+lama `0.9.1-alpha+7` (pemilih berkas) dan
 `0.9.2-alpha+8` (perbaikan restore Android SAF) **dikonsolidasikan menjadi satu
 rilis `0.9.1-alpha+8`**: nomor build `+8` dipertahankan, nomor rilis kembali ke
 `0.9.1` karena keduanya belum pernah dikirim ke pilot dan perbaikan SAF baru
@@ -745,10 +755,41 @@ tanpa memuat paket 128 MiB ke RAM.
   **Ekspor `.enc`** di branch ini. Menurut `docs/rules.md` §19 keduanya
   tergolong perubahan besar, sehingga perlu keputusan pemilik untuk naik ke
   **`0.10.0-alpha+9`** (titik ke-2 naik, titik ke-3 reset, build number +1).
-  Versi **belum diubah saat audit**, tetapi **sudah dinaikkan ke
-  `0.10.0-alpha+9`** sebelum merge ke `main` (`pubspec.yaml` +
-  `kAppVersion '0.10.0-alpha'`, 22 Des 2026) sesuai `docs/rules.md` §19.
-  Audit lokasi literal versi lama ada di `### Temuan`.
+  Saat branch dikerjakan versi masih `0.9.1-alpha+8`; keputusan pemilik lalu
+  menaikkannya ke `0.10.0-alpha+9` sebelum merge ke `main` (`pubspec.yaml` +
+  `kAppVersion '0.10.0-alpha'`, commit `c9d4f39`, 22 Des 2026) sesuai
+  `docs/rules.md` §19. Audit lokasi literal versi lama ada di `### Temuan`.
+
+## ✅ 0.10.0-alpha+9 — Buka Cepat + Ekspor `.enc` (22 Des 2026)
+
+Status 22 Des 2026: **selesai, sudah di-commit, dan menjadi versi aktif di
+`main`**. Rilis ini menggabungkan dua perubahan besar yang sudah diverifikasi
+sebelum merge; menurut `docs/rules.md` §19 titik ke-2 naik, titik ke-3 reset,
+dan build number naik satu (`0.9.1-alpha+8` -> `0.10.0-alpha+9`).
+
+- **Buka Cepat (vault harian Android):** `DeviceKeyVault` terpisah dari
+  `auth_meta.json`, opt-in dengan konfirmasi kata sandi admin, dan login
+  harian tanpa PBKDF2 600k. Masuk `main` lewat merge `d75e611` (PR #2).
+  Rancangan dan batas keamanannya ada di `docs/architecture.md` §6.5,
+  `docs/adr/0003-auth-dek-and-backup-format.md`, dan `docs/threat_model.md`
+  (revisi `1aef6df`).
+- **Ekspor `.enc`:** tombol **Ekspor (.enc)** memakai SAF Android
+  (`ACTION_CREATE_DOCUMENT`) dan dialog simpan Windows; detail di bagian
+  **Ekspor `.enc` ke luar direktori aplikasi** (`cbd2f5b`).
+- **Versi:** `pubspec.yaml` `0.10.0-alpha+9`, `kAppVersion '0.10.0-alpha'`,
+  tes versi dan README disinkronkan lewat `c9d4f39`.
+- **Verifikasi rilis:** `dart format` 164 file (0 changed), `flutter analyze`
+  bersih, `flutter test` **550/550**, APK release signed `arm64-v8a`
+  **30.922.300 byte** (+309 byte dari `30.921.991`), build Windows
+  `posarus.exe` hijau, dan manifest tepat 3 izin (`CAMERA`,
+  `USE_BIOMETRIC`, `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`).
+- **Sisa terbuka yang tidak menahan rilis:** cold start release belum diukur
+  (`⬜` di bagian `Polish pasca-Bagian 8`), teks tunggu login masih memakai
+  angka lama (~5 dtk) padahal pengukuran rilis ~12,7 dtk, prompt biometrik
+  3x masih perlu diukur di perangkat, dan bug Buka Cepat 1st-run/2nd-run
+  ditunda ke fase RBAC.
+- **Batas sesi:** hanya `docs/PROGRESS.md`, `README.md`, `pubspec.yaml`,
+  `kAppVersion`, dan tes versi yang berubah; tidak ada perubahan skema.
 
 ## Backlog Lanjutan (di luar alur aktif Bagian 0–8)
 
@@ -799,7 +840,7 @@ tanpa memuat paket 128 MiB ke RAM.
   **✅ Ditutup 20 Des 2026** oleh polish pasca-Bagian 8 (lihat bagian
   `### Polish pasca-Bagian 8`).
 
-### Polish pasca-Bagian 8 (`0.8-alpha`)
+### Polish pasca-Bagian 8 (`0.8-alpha`, 3/4 ✅, 1 ⬜)
 - ✅ `executeRestore`: `BackupException`/`BackupWriteException` yang dilempar
   `restoreService.restore` (mis. `writeBytesAtomically`/`replaceFile` gagal)
   kini dipetakan ke `ioFailed` (bukan `on Object` -> `unknown`) dengan pesan
@@ -1174,20 +1215,22 @@ paket baru, tanpa `MethodChannel`/NDK kustom, dan tanpa menyentuh
   (termasuk remote approval kasbon terenkripsi E2E), AI siap pakai, dan QRIS
   Mode 2 (Payment Gateway + webhook auto-confirm).
 
-### Keputusan pemilik pasca-spike Buka Cepat (22 Des 2026)
-- **Blocker build Windows sebelum merge ke `main`:** `flutter_secure_storage_windows 4.2.2` membuat
+### Keputusan pemilik pasca-spike Buka Cepat (22 Des 2026) — sudah ditindaklanjuti
+- **Blocker build Windows (✅ teratasi 22 Des 2026):** `flutter_secure_storage_windows 4.2.2` membuat
   `flutter build windows --release` gagal `error C1083: Cannot open include file: 'atlstr.h'`
   karena VS 2022 BuildTools `14.44.35207` belum memasang komponen **C++ ATL** (`atlmfc`).
   Dua opsi keputusan pemilik: (a) pasang `C++ ATL for latest v143 build tools` lewat
   Visual Studio Installer, atau (b) sediakan stub Dart-only Windows lewat
-  `dependency_overrides`. Selama belum diputuskan, branch spike belum siap merge ke `main`.
+  `dependency_overrides`. Blocker ini sudah teratasi setelah komponen C++ ATL
+  dipasang (lihat bagian Blocker C++ ATL Windows), dan branch spike sudah
+  merge ke `main` (`d75e611`).
 - **Perbandingan uji fisik Infinix X6528B:** baseline pure Dart release (`0.9.0-alpha`)
   `12.669 ms` PIN / `12.839 ms` password (responsif namun lambat); Opsi B
   (`cryptography_flutter`, spike `spike/kdf-cryptography-flutter`) 5/5 vektor paritas
   non-kosong `OK`, native `3.512 ms` tetapi **UI freeze** (`UI tick 1`); Opsi C
   (`os_keystore` terpisah, spike ini) `29 ms`, `47 ms`, `21 ms` tanpa PBKDF2
   (`vault_unlock_timing`, median `29 ms`).
-- **Menunggu izin pemilik sebelum merge ke `main`:** revisi `docs/architecture.md`,
+- **Sudah disetujui dan dikerjakan 22 Des 2026 (`1aef6df`):** revisi `docs/architecture.md`,
   `docs/rules.md`, `docs/adr/0003-auth-dek-and-backup-format.md`, dan
   `docs/threat_model.md` untuk memisahkan vault harian dari `auth_meta.json` +
   pengikatan autentikasi biometrik/kunci layar di Android Keystore; serta keputusan
@@ -2118,7 +2161,7 @@ int divRoundHalfUp(int a, int b) {
   Rincian di bagian
   **✅ Ekspor `.enc` ke luar direktori aplikasi**.
 
-### Tindak lanjut uji fisik Android (22 Des 2026)
+### Tindak lanjut uji fisik Android (22 Des 2026, 2 item ⬜ terbuka)
 - ~~**Prioritas tinggi - ekspor/bagikan `.enc` ke luar folder aplikasi:**
   cadangan saat ini hanya tersimpan di `<data>/backups`. Tambahkan aksi
   ekspor/bagikan memakai SAF Android (`ACTION_CREATE_DOCUMENT`) dan dialog
@@ -2145,7 +2188,7 @@ int divRoundHalfUp(int a, int b) {
   dan halaman penuh tawaran #1 sebelum beranda:** keduanya sudah
   diimplementasikan dan dites; dicatat sebagai riwayat tindak lanjut.
 
-### Prioritas P0 — Perbaikan Segera (setelah commit checkpoint)
+### Prioritas P0 — Perbaikan Segera (✅ selesai 22 Des 2026)
 
 Diurutkan sebelum blocker C++ ATL Windows (blocker itu sudah teratasi
 22 Des 2026; lihat bagian di bawah). Semua item dikerjakan setelah commit
@@ -2236,7 +2279,7 @@ dokumen arsitektur/ADR sebelum merge ke `main`.**
   maupun `docs/acceptance_tests.md`. Tidak ada `git add`/`git commit`/
   `git push`.
 
-### Backlog minor — Buka Cepat 1st-run/2nd-run (22 Des 2026)
+### Backlog minor — Buka Cepat 1st-run/2nd-run (ditunda ke fase RBAC, 22 Des 2026)
 
 - **Bug 1st-run/2nd-run Buka Cepat setelah aktivasi dari Tawaran #1 atau #2:**
   jika pengguna mengaktifkan Buka Cepat dari halaman penuh Tawaran #1 atau
@@ -2254,7 +2297,7 @@ dokumen arsitektur/ADR sebelum merge ke `main`.**
   dirombak: lihat butir **Kesiapan fase berikutnya (RBAC & 4 halaman beranda
   awal)** di `Keputusan pemilik pasca-spike Buka Cepat (22 Des 2026)`.
 
-### Audit `spike/windows-hello-audit` — Windows Hello ditunda (22 Des 2026)
+### Audit `spike/windows-hello-audit` — Windows Hello ditunda (skip, Opsi A) (22 Des 2026)
 
 - **Keputusan pemilik:** Windows Hello / Buka Cepat di Windows **ditunda
   (skip)**. Tetap **Opsi A**: login Windows hanya kata sandi admin;
@@ -2300,3 +2343,15 @@ dokumen arsitektur/ADR sebelum merge ke `main`.**
   `pubspec.yaml`, `pubspec.lock`, `generated_plugin_registrant.cc`, dan
   `generated_plugins.cmake` tetap byte-identik (SHA-256 dicek sebelum/sesudah),
   `git status` bersih.
+- 22 Desember 2026: **Sinkronisasi dokumen pasca-`0.10.0-alpha+9`** tanpa
+  perubahan kode, skema, dependensi, atau nomor versi. Isi: sub-bab
+  **Riwayat rilis setelah Bagian 8** di Ringkasan; bagian rilis
+  **✅ 0.10.0-alpha+9 — Buka Cepat + Ekspor `.enc`**; koreksi status
+  "belum di-commit" pada `0.9.1-alpha+8` menjadi `ca03bf6` + `0093251`;
+  penandaan blocker ATL serta izin revisi dokumen sebagai selesai
+  (`1aef6df`); dan status heading untuk P0, tindak lanjut Android, bug Buka
+  Cepat 1st-run, dan Windows Hello. `ROADMAP.md` diselaraskan: 0.8-alpha
+  tinggal gerbang pilot (struk `wa.me`, dialog cetak/PDF, QRIS, pilot 1–3
+  toko) dan modifikasi payload QRIS tetap ditahan. Verifikasi: `git diff`
+  hanya menyentuh `docs/PROGRESS.md` dan `ROADMAP.md`; tidak ada build/tes
+  karena docs-only, sehingga versi tetap `0.10.0-alpha+9`.
