@@ -22,6 +22,7 @@ class AuthScreen extends StatefulWidget {
     this.homeBuilder,
     this.loadDeviceVaultStatus,
     this.onFastUnlock,
+    this.autoPrompt = true,
   });
 
   /// Membuka sesi dengan kata sandi admin.
@@ -45,6 +46,14 @@ class AuthScreen extends StatefulWidget {
 
   /// Membuka sesi harian lewat vault perangkat tanpa PBKDF2.
   final Future<FastUnlockOutcome> Function()? onFastUnlock;
+
+  /// Tampilkan prompt biometrik otomatis sekali saat layar ini tampil.
+  ///
+  /// Gerbang mengirim `false` setelah "Kunci Toko" manual (termasuk dari
+  /// penawaran Buka Cepat #1/#2) supaya prompt tidak muncul berulang; tombol
+  /// sidik jari tetap bisa ditekan sendiri. Prompt otomatis hanya untuk start
+  /// aplikasi yang sebenarnya.
+  final bool autoPrompt;
 
   @override
   State<AuthScreen> createState() => _AuthScreenState();
@@ -71,7 +80,17 @@ class _AuthScreenState extends State<AuthScreen> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _autoPromptAttempted = !widget.autoPrompt;
     _refreshVaultStatus();
+  }
+
+  @override
+  void didUpdateWidget(covariant AuthScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.autoPrompt != widget.autoPrompt && !widget.autoPrompt) {
+      // Gerbang menutup sesi manual: batalkan auto-prompt yang tertunda.
+      _autoPromptAttempted = true;
+    }
   }
 
   @override
@@ -83,6 +102,9 @@ class _AuthScreenState extends State<AuthScreen> with WidgetsBindingObserver {
     }
     if (state == AppLifecycleState.resumed && _wentToBackground) {
       _wentToBackground = false;
+      if (!widget.autoPrompt) {
+        return;
+      }
       // Kembali dari latar belakang: izinkan satu kali prompt otomatis lagi.
       // `inactive -> resumed` (mis. dialog sistem/notifikasi) tidak mereset.
       _autoPromptAttempted = false;
@@ -290,7 +312,7 @@ class _AuthScreenState extends State<AuthScreen> with WidgetsBindingObserver {
     if (homeBuilder == null) {
       _pendingSession = null;
       widget.onUnlocked(session);
-      _autoPromptAttempted = false;
+      _autoPromptAttempted = !widget.autoPrompt;
       await _refreshVaultStatus();
       if (mounted) {
         setState(() => _lockState = LockLoginState.idle);
@@ -298,23 +320,26 @@ class _AuthScreenState extends State<AuthScreen> with WidgetsBindingObserver {
       return;
     }
     _navigating = true;
-    await Navigator.of(context).push<void>(
-      PageRouteBuilder<void>(
-        transitionDuration: const Duration(milliseconds: 300),
-        reverseTransitionDuration: const Duration(milliseconds: 250),
-        pageBuilder: (context, animation, secondaryAnimation) =>
-            homeBuilder(context, session),
-        transitionsBuilder: (context, animation, secondaryAnimation, child) {
-          return FadeTransition(
-            opacity: CurvedAnimation(
-              parent: animation,
-              curve: Curves.easeInOut,
-            ),
-            child: child,
-          );
-        },
-      ),
-    );
+    final manualLock =
+        await Navigator.of(context).push<bool>(
+          PageRouteBuilder<bool>(
+            transitionDuration: const Duration(milliseconds: 300),
+            reverseTransitionDuration: const Duration(milliseconds: 250),
+            pageBuilder: (context, animation, secondaryAnimation) =>
+                homeBuilder(context, session),
+            transitionsBuilder:
+                (context, animation, secondaryAnimation, child) {
+                  return FadeTransition(
+                    opacity: CurvedAnimation(
+                      parent: animation,
+                      curve: Curves.easeInOut,
+                    ),
+                    child: child,
+                  );
+                },
+          ),
+        ) ??
+        false;
     // Rute ditutup lewat kunci, tombol kembali, atau restore.
     if (session.isOpen) {
       session.lock();
@@ -324,7 +349,7 @@ class _AuthScreenState extends State<AuthScreen> with WidgetsBindingObserver {
     if (!mounted) {
       return;
     }
-    _autoPromptAttempted = false;
+    _autoPromptAttempted = manualLock || !widget.autoPrompt;
     await _refreshVaultStatus();
     if (!mounted) {
       return;

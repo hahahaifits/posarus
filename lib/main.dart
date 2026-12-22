@@ -14,11 +14,13 @@ import 'package:path_provider/path_provider.dart';
 import 'domain/services/app_bootstrap.dart';
 import 'domain/services/fast_unlock_offer_store.dart';
 import 'domain/services/session_guard.dart';
+import 'domain/services/staff_pin_service.dart';
 import 'domain/services/staff_roles.dart';
 import 'domain/services/store_settings_service.dart';
 import 'features/auth/auth_screen.dart';
 import 'features/auth/fast_unlock_offer_page.dart';
 import 'features/auth/home_shell.dart';
+import 'features/auth/operator_gate_screen.dart';
 import 'features/backup/restore_from_backup_screen.dart';
 import 'features/landing/landing_screen.dart';
 import 'features/setup/setup_screen.dart';
@@ -42,6 +44,7 @@ class PosarusApp extends StatelessWidget {
     this.preparePaths,
     this.hasAuthMeta,
     this.bootstrap = const AppBootstrap(),
+    this.staffPinService = const StaffPinService(),
   });
 
   /// Injeksi lokasi data untuk tes; bawaan memakai `path_provider`.
@@ -55,6 +58,9 @@ class PosarusApp extends StatelessWidget {
 
   /// Layanan bootstrap; tes boleh mengganti.
   final AppBootstrap bootstrap;
+
+  /// Layanan PIN operator; tes boleh memakai varian cepat.
+  final StaffPinService staffPinService;
 
   @override
   Widget build(BuildContext context) {
@@ -70,12 +76,22 @@ class PosarusApp extends StatelessWidget {
         preparePaths: preparePaths,
         hasAuthMeta: hasAuthMeta,
         bootstrap: bootstrap,
+        staffPinService: staffPinService,
       ),
     );
   }
 }
 
-enum _GateStage { loading, landing, setup, fastUnlockOffer, auth, home, error }
+enum _GateStage {
+  loading,
+  landing,
+  setup,
+  fastUnlockOffer,
+  auth,
+  operator,
+  home,
+  error,
+}
 
 /// Penentu layar awal berdasarkan keberadaan `auth_meta.json`.
 class AppGate extends StatefulWidget {
@@ -85,12 +101,14 @@ class AppGate extends StatefulWidget {
     required this.bootstrap,
     this.preparePaths,
     this.hasAuthMeta,
+    this.staffPinService = const StaffPinService(),
   });
 
   final Future<AppDataPaths> Function() pathsLoader;
   final AppBootstrap bootstrap;
   final Future<void> Function(AppDataPaths paths)? preparePaths;
   final Future<bool> Function(AppDataPaths paths)? hasAuthMeta;
+  final StaffPinService staffPinService;
 
   @override
   State<AppGate> createState() => _AppGateState();
@@ -104,6 +122,13 @@ class _AppGateState extends State<AppGate> {
   String? _error;
   bool _showReadyBanner = false;
 
+  /// True setelah pengguna menekan "Kunci Toko" manual.
+  ///
+  /// `AuthScreen` memakai ini untuk mematikan prompt biometrik otomatis sekali,
+  /// sehingga bug "Buka Cepat 1st-run/2nd-run" tidak lagi memaksa prompt tepat
+  /// setelah kunci. Prompt otomatis hanya untuk start aplikasi sebenarnya.
+  bool _manualLock = false;
+
   @override
   void initState() {
     super.initState();
@@ -114,6 +139,7 @@ class _AppGateState extends State<AppGate> {
     setState(() {
       _stage = _GateStage.loading;
       _error = null;
+      _manualLock = false;
     });
     try {
       final paths = await widget.pathsLoader();
@@ -275,7 +301,7 @@ class _AppGateState extends State<AppGate> {
   void _onSetupDone(AppSession session) {
     setState(() {
       _session = session;
-      _stage = _GateStage.home;
+      _stage = _stageForSession(session);
       _showReadyBanner = true;
     });
   }
@@ -326,9 +352,10 @@ class _AppGateState extends State<AppGate> {
   }
 
   void _finishSetupOffer() {
+    final session = _session;
     setState(() {
       _setupOffer = null;
-      _stage = _GateStage.home;
+      _stage = session == null ? _GateStage.home : _stageForSession(session);
       _showReadyBanner = true;
     });
   }
@@ -336,10 +363,15 @@ class _AppGateState extends State<AppGate> {
   void _onUnlocked(AppSession session) {
     setState(() {
       _session = session;
-      _stage = _GateStage.home;
+      _stage = _stageForSession(session);
       _showReadyBanner = false;
     });
   }
+
+  /// Beranda hanya untuk sesi yang sudah punya operator; selain itu pemilih
+  /// staf tampil lebih dulu (deny by default).
+  _GateStage _stageForSession(AppSession session) =>
+      session.activeStaffRole == null ? _GateStage.operator : _GateStage.home;
 
   /// Membangun `HomeShell` sebagai halaman rute saat login sukses.
   ///
@@ -351,18 +383,22 @@ class _AppGateState extends State<AppGate> {
     if (paths == null) {
       return const _LoadingScreen();
     }
-    return HomeShell(
+    return _SessionHome(
       session: session,
       paths: paths,
+      staffPinService: widget.staffPinService,
       onLock: () {
         session.lock();
         if (mounted) {
           setState(() {
             _session = null;
             _showReadyBanner = false;
+            _manualLock = true;
+            _stage = _GateStage.auth;
           });
         }
-        Navigator.of(context).maybePop();
+        // Hasil `true` memberi tahu AuthScreen bahwa kunci ini manual.
+        Navigator.of(context).maybePop(true);
       },
       onChangePassword: _changePassword,
       onRestoreComplete: () {
@@ -386,6 +422,7 @@ class _AppGateState extends State<AppGate> {
     setState(() {
       _session = null;
       _showReadyBanner = false;
+      _manualLock = true;
       _stage = _GateStage.auth;
     });
   }
@@ -442,14 +479,7 @@ class _AppGateState extends State<AppGate> {
       case _GateStage.fastUnlockOffer:
         final session = _session;
         if (session == null || !session.isOpen) {
-          return AuthScreen(
-            onLogin: _login,
-            onResetPassword: _resetPassword,
-            onUnlocked: _onUnlocked,
-            onRestore: _openRestore,
-            loadDeviceVaultStatus: _deviceVaultStatus,
-            onFastUnlock: _fastUnlock,
-          );
+          return _authScreen();
         }
         return FastUnlockOfferPage(
           onEnable: _enableSetupOffer,
@@ -457,37 +487,27 @@ class _AppGateState extends State<AppGate> {
           onDone: _finishSetupOffer,
         );
       case _GateStage.auth:
-        return AuthScreen(
-          onLogin: _login,
-          onResetPassword: _resetPassword,
-          onUnlocked: _onUnlocked,
-          onRestore: _openRestore,
-          homeBuilder: _buildHome,
-          loadDeviceVaultStatus: _deviceVaultStatus,
-          onFastUnlock: _fastUnlock,
-        );
+        return _authScreen(homeBuilder: _buildHome);
+      case _GateStage.operator:
       case _GateStage.home:
         final session = _session;
         final paths = _paths;
         if (session == null || paths == null || !session.isOpen) {
-          return AuthScreen(
-            onLogin: _login,
-            onResetPassword: _resetPassword,
-            onUnlocked: _onUnlocked,
-            onRestore: _openRestore,
-            loadDeviceVaultStatus: _deviceVaultStatus,
-            onFastUnlock: _fastUnlock,
-          );
+          return _authScreen();
         }
-        return HomeShell(
+        return _SessionHome(
           session: session,
           paths: paths,
+          staffPinService: widget.staffPinService,
           onLock: _lock,
           onChangePassword: _changePassword,
           onRestoreComplete: _onRestoreComplete,
           showReadyBanner: _showReadyBanner,
           loadDeviceVaultStatus: _deviceVaultStatus,
           onSetDeviceVaultEnabled: _setDeviceVaultEnabledWithPassword,
+          onTakeFastUnlockOffer: _takeLoginFastUnlockOffer,
+          onRecordFastUnlockOfferChoice: (offer, enabled) =>
+              _recordFastUnlockOfferChoice(offer, enabled, session),
         );
       case _GateStage.error:
         return _ErrorScreen(
@@ -495,6 +515,94 @@ class _AppGateState extends State<AppGate> {
           onRetry: _prepare,
         );
     }
+  }
+
+  /// Layar masuk dengan status auto-prompt sesuai asal kunci sesi.
+  Widget _authScreen({
+    Widget Function(BuildContext context, AppSession session)? homeBuilder,
+  }) {
+    return AuthScreen(
+      onLogin: _login,
+      onResetPassword: _resetPassword,
+      onUnlocked: _onUnlocked,
+      onRestore: _openRestore,
+      homeBuilder: homeBuilder,
+      loadDeviceVaultStatus: _deviceVaultStatus,
+      onFastUnlock: _fastUnlock,
+      autoPrompt: !_manualLock,
+    );
+  }
+}
+
+/// Beranda sesi: pemilih operator bila identitas belum dipilih, lalu HomeShell.
+///
+/// "Ganti Staf" hanya mengosongkan operator (DB tetap terbuka, DEK tidak
+/// dinolkan) dan kembali ke pemilih; "Kunci Toko" menutup sesi lewat
+/// [onLock].
+class _SessionHome extends StatefulWidget {
+  const _SessionHome({
+    required this.session,
+    required this.paths,
+    required this.staffPinService,
+    required this.onLock,
+    required this.onChangePassword,
+    required this.onRestoreComplete,
+    this.showReadyBanner = false,
+    this.loadDeviceVaultStatus,
+    this.onSetDeviceVaultEnabled,
+    this.onTakeFastUnlockOffer,
+    this.onRecordFastUnlockOfferChoice,
+  });
+
+  final AppSession session;
+  final AppDataPaths paths;
+  final StaffPinService staffPinService;
+  final VoidCallback onLock;
+  final Future<void> Function(String oldPassword, String newPassword)
+  onChangePassword;
+  final VoidCallback onRestoreComplete;
+  final bool showReadyBanner;
+  final Future<DeviceVaultStatus> Function()? loadDeviceVaultStatus;
+  final Future<void> Function(bool enabled, String password)?
+  onSetDeviceVaultEnabled;
+  final Future<FastUnlockOffer?> Function()? onTakeFastUnlockOffer;
+  final Future<void> Function(FastUnlockOffer offer, bool enabled)?
+  onRecordFastUnlockOfferChoice;
+
+  @override
+  State<_SessionHome> createState() => _SessionHomeState();
+}
+
+class _SessionHomeState extends State<_SessionHome> {
+  void _changeStaff() {
+    widget.session.clearActiveStaff();
+    setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final session = widget.session;
+    if (session.activeStaffRole == null) {
+      return OperatorGateScreen(
+        session: session,
+        staffPinService: widget.staffPinService,
+        onActivated: () => setState(() {}),
+        onLock: widget.onLock,
+      );
+    }
+    return HomeShell(
+      session: session,
+      paths: widget.paths,
+      onLock: widget.onLock,
+      onChangeStaff: _changeStaff,
+      onChangePassword: widget.onChangePassword,
+      onRestoreComplete: widget.onRestoreComplete,
+      showReadyBanner: widget.showReadyBanner,
+      loadDeviceVaultStatus: widget.loadDeviceVaultStatus,
+      onSetDeviceVaultEnabled: widget.onSetDeviceVaultEnabled,
+      onTakeFastUnlockOffer: widget.onTakeFastUnlockOffer,
+      onRecordFastUnlockOfferChoice: widget.onRecordFastUnlockOfferChoice,
+    );
   }
 }
 

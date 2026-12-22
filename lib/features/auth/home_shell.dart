@@ -33,6 +33,7 @@ class HomeShell extends StatefulWidget {
     required this.onChangePassword,
     required this.onRestoreComplete,
     this.showReadyBanner = false,
+    this.onChangeStaff,
     this.loadDeviceVaultStatus,
     this.onSetDeviceVaultEnabled,
     this.onTakeFastUnlockOffer,
@@ -49,6 +50,9 @@ class HomeShell extends StatefulWidget {
   /// True tepat setelah toko baru selesai dibuat: tampilkan banner
   /// `Aplikasi siap digunakan` sekali saja (3 detik) lalu hilang.
   final bool showReadyBanner;
+
+  /// Ganti operator tanpa menutup DEK. Null menyembunyikan aksi ini.
+  final VoidCallback? onChangeStaff;
 
   /// Status Buka Cepat untuk kartu Pengaturan.
   final Future<DeviceVaultStatus> Function()? loadDeviceVaultStatus;
@@ -328,8 +332,16 @@ class _HomeShellState extends State<HomeShell> {
             onPressed: () => _changePassword(context),
             icon: const Icon(Icons.password),
           ),
+          if (widget.onChangeStaff != null)
+            IconButton(
+              key: const Key('home-change-staff'),
+              tooltip: 'Ganti staf',
+              onPressed: widget.onChangeStaff,
+              icon: const Icon(Icons.switch_account),
+            ),
           IconButton(
-            tooltip: 'Kunci / Keluar',
+            key: const Key('home-lock'),
+            tooltip: 'Kunci toko',
             onPressed: widget.onLock,
             icon: const Icon(Icons.lock),
           ),
@@ -374,12 +386,37 @@ class _HomeShellState extends State<HomeShell> {
                     Align(
                       alignment: Alignment.centerLeft,
                       child: SizedBox(
-                        width: wide ? 240 : double.infinity,
-                        child: FilledButton.icon(
-                          onPressed: widget.onLock,
-                          icon: const Icon(Icons.lock_outline),
-                          label: const Text('Kunci / Keluar'),
-                        ),
+                        width: wide ? 460 : double.infinity,
+                        child: widget.onChangeStaff == null
+                            ? FilledButton.icon(
+                                key: const Key('home-lock-button'),
+                                onPressed: widget.onLock,
+                                icon: const Icon(Icons.lock_outline),
+                                label: const Text('Kunci Toko'),
+                              )
+                            : Row(
+                                children: [
+                                  Expanded(
+                                    child: OutlinedButton.icon(
+                                      key: const Key(
+                                        'home-change-staff-button',
+                                      ),
+                                      onPressed: widget.onChangeStaff,
+                                      icon: const Icon(Icons.switch_account),
+                                      label: const Text('Ganti Staf'),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: FilledButton.icon(
+                                      key: const Key('home-lock-button'),
+                                      onPressed: widget.onLock,
+                                      icon: const Icon(Icons.lock_outline),
+                                      label: const Text('Kunci Toko'),
+                                    ),
+                                  ),
+                                ],
+                              ),
                       ),
                     ),
                   ],

@@ -1212,6 +1212,17 @@ class AppBootstrap {
         return;
       }
       final binding = await deviceVaultBindingForAuthMeta(paths.authMetaPath);
+      // Login kata sandi biasa tidak boleh menulis ulang entri (dan memunculkan
+      // prompt) bila entri lama masih terikat ke `auth_meta.json` yang sama.
+      // Penulisan hanya perlu saat entri belum ada, fingerprint berbeda (ganti
+      // kata sandi/restore/setup baru), atau fingerprint tidak terbaca.
+      final hasEntry = await vault.hasEntry();
+      if (hasEntry) {
+        final storedBinding = await vault.storedBinding();
+        if (storedBinding == binding) {
+          return;
+        }
+      }
       await vault.store(binding: binding, dek: dek);
     } on Object catch (error) {
       if (error is DeviceVaultCancelledException) {
@@ -1227,8 +1238,9 @@ class AppBootstrap {
   ///
   /// Opt-in lama dimatikan lebih dulu (namespace metadata non-biometrik), baru
   /// entri DEK dihapus. `clear()` adapter hanya menyentuh namespace biometrik
-  /// bila entrinya benar-benar ada dan memakai opsi non-enforcing, sehingga
-  /// tahap "Menyiapkan Toko"/PIN tidak pernah memunculkan `BiometricPrompt`.
+  /// bila penanda presence ada, dan `containsKey`/`delete` tidak mendekripsi
+  /// nilai, sehingga tahap "Menyiapkan Toko"/PIN tidak pernah memunculkan
+  /// `BiometricPrompt`.
   Future<void> _resetVaultForNewStore(AppDataPaths paths) async {
     final vault = _vault;
     try {
@@ -1251,7 +1263,9 @@ class AppBootstrap {
 
   /// Menghapus entri DEK (best effort) tanpa menyentuh status opt-in.
   ///
-  /// Adapter memakai opsi non-enforcing khusus hapus, jadi operasi ini tidak
+  /// Adapter memakai opsi biometrik penuh yang sama dengan operasi normal
+  /// (plugin menyimpan konfigurasi namespace dari operasi pertama), tetapi
+  /// `containsKey`/`delete` tidak mendekripsi nilai sehingga operasi ini tidak
   /// pernah memunculkan prompt biometrik meskipun entri sudah tidak ada.
   Future<void> _clearVaultBestEffort() async {
     try {

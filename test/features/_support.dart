@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kasir_app/core/crypto/device_key_vault.dart';
+import 'package:kasir_app/core/crypto/pin_service.dart';
 import 'package:kasir_app/domain/services/app_bootstrap.dart';
 import 'package:kasir_app/features/backup/backup_export_saver.dart';
 import 'package:kasir_app/features/backup/backup_file_picker.dart';
@@ -75,6 +76,9 @@ class FakeDeviceVault implements DeviceKeyVault {
   }
 
   @override
+  Future<String?> storedBinding() async => supported ? binding : null;
+
+  @override
   Future<void> store({required String binding, required List<int> dek}) async {
     if (cancelStore) {
       throw const DeviceVaultCancelledException('Prompt dibatalkan uji.');
@@ -111,6 +115,47 @@ class FakeDeviceVault implements DeviceKeyVault {
     binding = null;
     dek?.fillRange(0, dek!.length, 0);
     dek = null;
+  }
+}
+
+/// PIN palsu tanpa PBKDF2 untuk tes widget: hash menyimpan digit PIN apa
+/// adanya, jadi verifikasi berjalan sinkron dan cepat.
+class TestPinService extends PinService {
+  const TestPinService();
+
+  static Uint8List _encoded(String pin) {
+    final out = Uint8List(kPinHashLengthBytes);
+    for (var i = 0; i < pin.length && i < out.length; i++) {
+      out[i] = pin.codeUnitAt(i);
+    }
+    return out;
+  }
+
+  @override
+  Future<PinRecord> createPin(String pin) async {
+    requireValidPinFormat(pin);
+    return PinRecord(
+      salt: List<int>.filled(kPinSaltLengthBytes, 7),
+      hash: _encoded(pin),
+    );
+  }
+
+  @override
+  Future<bool> verifyPin({
+    required String pin,
+    required PinRecord record,
+    DateTime? now,
+  }) async {
+    if (!isValidPinFormat(pin)) {
+      return false;
+    }
+    final candidate = _encoded(pin);
+    for (var i = 0; i < candidate.length; i++) {
+      if (candidate[i] != record.hash[i]) {
+        return false;
+      }
+    }
+    return true;
   }
 }
 

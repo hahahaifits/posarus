@@ -853,12 +853,15 @@ number +1 (`0.10.0-alpha+9` -> `0.11.0-alpha+10`).
   dan cold start APK rilis sudah ✅ 22 Des 2026 (cold start: lihat
   `### Polish pasca-Bagian 8`).
 
-## ▶ 0.11.0-alpha+10 — RBAC 4 peran & 4 beranda (Slice 1: fondasi domain) (22 Des 2026)
+## ▶ 0.11.0-alpha+10 — RBAC 4 peran & 4 beranda (Slice 1 ✅, Slice 2 repo ✅ menunggu uji fisik) (22 Des 2026)
 
-Status 22 Des 2026: **Slice 1 (fondasi domain + skema v004) selesai di branch
-`feat/rbac-role-home`, belum di-commit**; menunggu verifikasi pemilik. Versi
-tetap `0.11.0-alpha+10` untuk Slice 1–3 dan baru naik ke `0.12.0-alpha+11`
-pada Slice 4 (UI 4 beranda penuh). Rincian keputusan di
+Status 22 Des 2026: **Slice 1 (fondasi domain + skema v004) selesai** dan
+**Slice 2 (pemilih operator, Ganti Staf vs Kunci Toko, perbaikan Buka Cepat)
+selesai di sisi repo**, keduanya di branch `feat/rbac-role-home`, belum
+di-commit, menunggu verifikasi pemilik. Perbaikan Buka Cepat **belum boleh
+dinyatakan tuntas** sampai diuji di perangkat Infinix Hot 40i `X6528B`.
+Versi tetap `0.11.0-alpha+10` untuk Slice 1–3 dan baru naik ke
+`0.12.0-alpha+11` pada Slice 4 (UI 4 beranda penuh). Rincian keputusan di
 `docs/adr/0005-rbac-4-beranda.md` (`0004` sudah dipakai ADR idempotency).
 
 - **Skema v004:** token peran `owner`/`admin`/`warehouse`/`cashier` dengan
@@ -897,19 +900,56 @@ pada Slice 4 (UI 4 beranda penuh). Rincian keputusan di
   khusus Pemilik; jalur restore sebelum sesi tetap memakai kata sandi/kunci
   pemulihan paket.
 - **Buka Cepat:** penawaran otomatis dan toggle Pengaturan diperiksa dengan
-  `quickUnlock` (Pemilik/Admin). Pemisahan **Ganti Staf** vs **Kunci Toko**
-  serta audit `kDeviceVaultClearAndroidOptions` dijadwalkan di Slice 2.
+  `quickUnlock` (Pemilik/Admin).
+- **Slice 2 — pemilih operator:** `OperatorGateScreen`
+  (`lib/features/auth/operator_gate_screen.dart`) tampil setelah DEK terbuka
+  bila sesi belum punya operator (≥2 staf aktif). Staf dipilih dari daftar,
+  PIN diverifikasi lewat `StaffPinService.verifyPin` (pesan salah/backoff
+  ramah), lalu `AppSession.activateStaff`. Staf tanpa PIN mendapat panduan
+  untuk meminta Pemilik mengatur PIN di Kelola Staf, dengan tombol **Pilih
+  Staf Lain** dan **Kunci Toko**. Satu staf aktif tetap langsung dipilih dan
+  melewati layar ini (sama dengan aturan pembukaan sesi).
+- **Slice 2 — Ganti Staf vs Kunci Toko:** `HomeShell` memisahkan **Ganti
+  Staf** (`clearActiveStaff()`: DB tetap terbuka, DEK tidak dinolkan, pemilih
+  operator tampil, transaksi berikutnya mencatat `staff_id` baru) dari
+  **Kunci Toko** (`session.lock()`: DB ditutup, DEK dinolkan, kembali ke layar
+  masuk). Ikon bilah atas dan tombol di badan beranda memakai aksi yang sama.
+- **Slice 2 — Buka Cepat 1st-run/2nd-run:** `AuthScreen` menerima
+  `autoPrompt`; gerbang mengirim `false` setelah **Kunci Toko** manual
+  (termasuk penutupan dari Tawaran #1/#2) sehingga prompt biometrik otomatis
+  tidak muncul ulang, sementara tombol sidik jari tetap manual. Prompt
+  otomatis hanya untuk start aplikasi sebenarnya (dan sekali lagi setelah
+  kembali dari latar belakang pada start normal). Login kata sandi tidak lagi
+  menulis ulang DEK ke vault bila entri ada dan fingerprint binding
+  (`posarus.device_vault.binding.v1`) cocok.
+- **Slice 2 — audit `kDeviceVaultClearAndroidOptions`:** penyebab ditemukan
+  di `flutter_secure_storage 11.2.0` — `initialize()` early-return saat
+  preferensi sudah ada dan `getOrCreateStorage()` meng-cache satu instance per
+  `namespace|keyPrefix`, sehingga konfigurasi pertama (termasuk `clear()` yang
+  dulu `enforceBiometrics: false`) menempel untuk operasi `store()`/`read()`
+  berikutnya. Perbaikan: `clear()` memakai opsi biometrik penuh yang sama
+  dengan `store()`/`read()`, plus penanda kehadiran/binding di namespace
+  metadata. Format entri vault dan `auth_meta.json` tidak berubah. **Bukti
+  teknis + perbaikan menunggu uji fisik Infinix Hot 40i; belum diklaim ✅.**
 - **Dokumen:** `docs/architecture.md` §5.1, `docs/rules.md` §9.1,
   `docs/acceptance_tests.md` AT-06 + matriks bukti, `docs/threat_model.md`
   (mitigasi RBAC), dan ADR `0005-rbac-4-beranda.md`. `README.md`,
   `docs/adr/0003-*`, dan `pubspec.*` tidak diubah.
 - **Tes:** matriks kapabilitas 4 peran (`test/domain/staff_roles_test.dart`) +
   penegakan lintas layanan, deny by default, auto-aktivasi, aktor/approver
-  void, dan direktori staf (`test/features/rbac_guards_test.dart`).
-- **Sisa Slice 1:** verifikasi pemilik. **Slice 2:** UI 4 beranda, pemilih
-  "Ganti Staf" vs "Kunci Toko", dan penutupan bug Buka Cepat 1st-run/2nd-run.
-  **Slice 3:** tes penerimaan RBAC penuh. **Slice 4:** naik versi ke
-  `0.12.0-alpha+11` dan build rilis.
+  void, dan direktori staf (`test/features/rbac_guards_test.dart`). Slice 2:
+  `test/features/operator_gate_screen_test.dart` (pilih staf, PIN salah/benar,
+  staf tanpa PIN, satu staf), `test/features/gate_session_flow_test.dart`
+  (login → pemilih operator → beranda, Ganti Staf menjaga `isOpen`, Kunci Toko
+  menutup DB/menolkan DEK, kunci manual tidak memicu prompt otomatis),
+  `test/features/auth_fast_unlock_screen_test.dart` (`autoPrompt: false`),
+  dan `test/features/device_key_vault_*` (opsi `clear()` penuh, tanpa tulis
+  ulang vault saat binding cocok).
+- **Sisa:** verifikasi pemilik + **uji fisik Infinix Hot 40i** untuk bug Buka
+  Cepat 1st-run/2nd-run (repo-side sudah diperbaiki, belum diklaim ✅).
+  **Slice 3:** UI 4 beranda + tes penerimaan RBAC penuh. **Slice 4:** layar
+  Kelola Staf, pemisahan Pengaturan/Backup, naik versi ke
+  `0.12.0-alpha+11`, dan build rilis.
 
 ## Backlog Lanjutan (di luar alur aktif Bagian 0–8)
 
@@ -2421,23 +2461,30 @@ dokumen arsitektur/ADR sebelum merge ke `main`.**
   maupun `docs/acceptance_tests.md`. Tidak ada `git add`/`git commit`/
   `git push`.
 
-### Backlog minor — Buka Cepat 1st-run/2nd-run (ditunda ke fase RBAC, 22 Des 2026)
+### Backlog minor — Buka Cepat 1st-run/2nd-run (perbaikan repo ✅, uji fisik tertunda) (22 Des 2026)
 
 - **Bug 1st-run/2nd-run Buka Cepat setelah aktivasi dari Tawaran #1 atau #2:**
   jika pengguna mengaktifkan Buka Cepat dari halaman penuh Tawaran #1 atau
   dialog Tawaran #2 lalu menekan Keluar/Kunci tanpa me-restart aplikasi lebih
   dulu, halaman kunci tampil tetapi tidak benar-benar terkunci (menekan tombol
   biometrik langsung masuk tanpa verifikasi ulang). Setelah aplikasi
-  di-restart, perilaku kembali normal. **Dugaan awal untuk diaudit nanti:**
-  cek apakah status kunci/sesi di RAM masih aktif, atau apakah
-  `flutter_secure_storage 11.2.0` masih memegang autentikasi/cipher dari
-  operasi `store()` pada proses yang sama walau
-  `requireBiometricsPerOperation: true` aktif.
-  **Status/penjadwalan (22 Des 2026):** **ditunda** — dijadwalkan dekat fase
-  jalur role (RBAC / 4 beranda: Owner, Admin, Gudang, Kasir) dan Better Auth
-  sesuai keputusan pemilik 22 Des 2026. Rujukan cek saat alur auth/role
-  dirombak: lihat butir **Kesiapan fase berikutnya (RBAC & 4 halaman beranda
-  awal)** di `Keputusan pemilik pasca-spike Buka Cepat (22 Des 2026)`.
+  di-restart, perilaku kembali normal.
+  **Perbaikan repo (22 Des 2026, Slice 2 RBAC):** gerbang menandai kunci
+  manual (`_manualLock`) dan mengirim `AuthScreen(autoPrompt: false)` supaya
+  prompt biometrik otomatis tidak dijadwalkan ulang setelah kunci manual;
+  tombol sidik jari tetap manual. Audit `clear()` menemukan jebakan cache
+  `flutter_secure_storage 11.2.0`: `initialize()` early-return saat preferensi
+  sudah ada dan `getOrCreateStorage()` menyimpan satu instance per
+  `namespace|keyPrefix`, sehingga opsi konfigurasi pertama menempel untuk
+  operasi berikutnya. `kDeviceVaultClearAndroidOptions` kini memakai opsi
+  biometrik penuh (sama dengan `store()`/`read()`), jadi urutan
+  `clear()` → `store()` tidak lagi merusak `enforceBiometrics: true` /
+  `requireBiometricsPerOperation: true`. Login kata sandi juga tidak menulis
+  ulang DEK bila entri + fingerprint binding cocok. Format entri vault dan
+  `auth_meta.json` tidak berubah.
+  **Status:** repo-side diperbaiki dan diuji unit/widget; **uji fisik di
+  Infinix Hot 40i `X6528B` (SDK 33) belum dilakukan**, jadi item ini belum
+  ditutup ✅.
 
 ### Audit `spike/windows-hello-audit` — Windows Hello ditunda (skip, Opsi A) (22 Des 2026)
 
