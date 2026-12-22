@@ -10,7 +10,9 @@ import 'package:kasir_app/core/utils/clock.dart';
 import 'package:kasir_app/core/utils/id_gen.dart';
 import 'package:kasir_app/domain/services/app_bootstrap.dart';
 import 'package:kasir_app/domain/services/diagnostic_log_service.dart';
+import 'package:kasir_app/domain/services/staff_directory_service.dart';
 import 'package:kasir_app/domain/services/staff_pin_service.dart';
+import 'package:kasir_app/domain/services/staff_roles.dart';
 import 'package:kasir_app/domain/services/store_settings_service.dart';
 import 'package:kasir_app/features/auth/fast_unlock_offer_dialog.dart';
 import 'package:kasir_app/features/common/loading_texts.dart';
@@ -537,7 +539,7 @@ void main() {
     expect(clipboardCalls.single.arguments['text'], files.last.path);
   });
 
-  testWidgets('info sistem menampilkan versi aplikasi 0.11.0-alpha', (
+  testWidgets('info sistem menampilkan versi aplikasi 0.12.0-alpha', (
     WidgetTester tester,
   ) async {
     useTallViewport(tester);
@@ -553,7 +555,7 @@ void main() {
         matching: find.text(kAppVersion),
       ),
     );
-    expect(version.data, '0.11.0-alpha');
+    expect(version.data, '0.12.0-alpha');
   });
 
   testWidgets('ganti kata sandi salah tampil ramah, yang benar berhasil', (
@@ -953,4 +955,70 @@ void main() {
       outcome.session.lock();
     },
   );
+
+  testWidgets(
+    'Admin: tanpa Ganti Kata Sandi/Kelola Staf, tetap Profil/PIN/Buka Cepat',
+    (WidgetTester tester) async {
+      useTallViewport(tester);
+      final admin = await StaffDirectoryService(
+        session: setup.session,
+        staffPinService: const StaffPinService(pinService: TestPinService()),
+      ).createStaff(name: 'Rina', role: StaffRole.admin, pin: '1234');
+      setup.session.activateStaff(staffId: admin.id);
+      final vault = FakeDeviceVault();
+      final bootstrap = AppBootstrap(deviceVault: vault);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SettingsScreen(
+            session: setup.session,
+            paths: paths,
+            service: service,
+            diagnostics: diagnostics,
+            clock: Clock.fixed(fixedNow),
+            loadDeviceVaultStatus: bootstrap.deviceVaultStatus,
+            onSetDeviceVaultEnabled: (enabled, password) async {},
+          ),
+        ),
+      );
+      await pumpUntilIo(
+        tester,
+        () =>
+            find.byKey(const Key('settings-pin-status')).evaluate().isNotEmpty,
+      );
+
+      expect(find.byKey(const Key('settings-change-password')), findsNothing);
+      expect(find.byKey(const Key('settings-manage-staff')), findsNothing);
+      expect(find.text('Ganti Kata Sandi Admin'), findsNothing);
+      expect(find.text('Kelola Staf'), findsNothing);
+
+      expect(find.byKey(const Key('settings-store-name')), findsOneWidget);
+      expect(find.byKey(const Key('settings-save-receipt')), findsOneWidget);
+      expect(find.byKey(const Key('settings-pin')), findsOneWidget);
+      expect(find.text('PIN Saya'), findsOneWidget);
+      expect(
+        find.byKey(const Key('settings-fast-unlock-toggle')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('settings-export-diagnostics')),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets('Pemilik melihat pintu masuk Kelola Staf', (
+    WidgetTester tester,
+  ) async {
+    useTallViewport(tester);
+    await tester.pumpWidget(screen());
+    await pumpUntilIo(
+      tester,
+      () => find.byKey(const Key('settings-pin-status')).evaluate().isNotEmpty,
+    );
+
+    expect(find.byKey(const Key('settings-manage-staff')), findsOneWidget);
+    expect(find.text('Kelola Staf'), findsOneWidget);
+    expect(find.byKey(const Key('settings-change-password')), findsOneWidget);
+  });
 }

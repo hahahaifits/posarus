@@ -42,6 +42,7 @@ Legenda: ✅ selesai | ▶ sedang dikerjakan | ⏭ berikutnya | ⬜ nanti | ⛔ 
 | `0.9.1-alpha+8` | Pemilih berkas `.enc` + restore Android SAF | ✅ | 444/444; `ca03bf6` + `0093251`; APK arm64 30.757.123 byte |
 | `0.10.0-alpha+9` | Buka Cepat (vault harian) + ekspor `.enc` | ✅ | 550/550; `d75e611` + `cbd2f5b` + `c9d4f39`; APK arm64 30.922.300 byte |
 | `0.11.0-alpha+10` | Skema v003 (nomor HP pelanggan) + struk WhatsApp | ✅ di branch, uji fisik ✅ | 563/563; `bd78bb2` + branch `feat/wa-receipt`; APK arm64 30.923.301 byte (`versionCode` 2010) |
+| `0.12.0-alpha+11` | RBAC 4 peran, 4 beranda, Kelola Staf + pemisahan Pengaturan/Cadangan | ✅ di branch, uji fisik menunggu | 613/613; `feat/rbac-role-home`; APK arm64 31.055.433 byte (`versionCode` 2011) |
 
 ## Bagian 0: Scaffold proyek, folder, dependensi ✅
 - Proyek Flutter `kasir_app`: folder `docs/ spike/ lib/core lib/domain lib/features test/`.
@@ -853,16 +854,17 @@ number +1 (`0.10.0-alpha+9` -> `0.11.0-alpha+10`).
   dan cold start APK rilis sudah ✅ 22 Des 2026 (cold start: lihat
   `### Polish pasca-Bagian 8`).
 
-## ▶ 0.11.0-alpha+10 — RBAC 4 peran & 4 beranda (Slice 1 ✅, Slice 2 repo ✅ menunggu uji fisik, Slice 3 repo ✅) (22 Des 2026)
+## ▶ 0.12.0-alpha+11 — RBAC 4 peran, 4 beranda, Kelola Staf (Slice 1–4 repo ✅, uji fisik menunggu) (22 Des 2026)
 
-Status 22 Des 2026: **Slice 1 (fondasi domain + skema v004) selesai**,
-**Slice 2 (pemilih operator, Ganti Staf vs Kunci Toko, perbaikan Buka Cepat)
-selesai di sisi repo**, dan **Slice 3 (beranda tunggal 4 peran) selesai di
-sisi repo**, semuanya di branch `feat/rbac-role-home`, belum di-commit,
-menunggu verifikasi pemilik. Perbaikan Buka Cepat **belum boleh dinyatakan
-tuntas** sampai diuji di perangkat Infinix Hot 40i `X6528B`.
-Versi tetap `0.11.0-alpha+10` untuk Slice 1–3 dan baru naik ke
-`0.12.0-alpha+11` pada Slice 4 (UI 4 beranda penuh). Rincian keputusan di
+Status 22 Des 2026: **Slice 1 (fondasi domain + skema v004)**, **Slice 2
+(pemilih operator, Ganti Staf vs Kunci Toko, perbaikan Buka Cepat)**, dan
+**Slice 3 (beranda tunggal 4 peran)** selesai di sisi repo; **Slice 4 (layar
+Kelola Staf, pemisahan Pengaturan/Cadangan/Produk, naik versi)** juga selesai
+di sisi repo. Semua perubahan ada di branch `feat/rbac-role-home` dan menunggu
+verifikasi pemilik. Perbaikan Buka Cepat **belum boleh dinyatakan tuntas**
+sampai diuji di perangkat Infinix Hot 40i `X6528B`.
+Versi rilis ini `0.12.0-alpha+11` (`versionName='0.12.0-alpha'`,
+`versionCode` arm64 `2011`). Rincian keputusan di
 `docs/adr/0005-rbac-4-beranda.md` (`0004` sudah dipakai ADR idempotency).
 
 - **Skema v004:** token peran `owner`/`admin`/`warehouse`/`cashier` dengan
@@ -963,10 +965,40 @@ Versi tetap `0.11.0-alpha+10` untuk Slice 1–3 dan baru naik ke
   fallback tanpa operator, penawaran Buka Cepat), dan
   `test/features/gate_session_flow_test.dart` menambah bukti bahwa checkout
   setelah **Ganti Staf** ke kasir kedua mencatat `staff_id` kasir kedua.
+- **Slice 4 — layar Kelola Staf:** `lib/features/staff/staff_directory_screen.dart`
+  (alias `staff_screen.dart`) menampilkan staf aktif/nonaktif beserta label
+  peran dan status PIN (sudah diatur/belum/terkunci, tanpa hash/salt/PIN),
+  tombol **Tambah Staf**, **Ubah** (nama + peran), **Reset PIN**, **Buka
+  Kunci**, dan **Aktifkan/Nonaktifkan**. Tambah staf memakai `PinDotField`
+  4-6 angka; pesan duplikat nama, Pemilik aktif terakhir, dan staf yang
+  menonaktifkan diri saat bertugas tampil ramah dari
+  `StaffDirectoryService`. Layar menolak peran non-Pemilik walau dibuka
+  langsung, dan pintu masuknya ada di Pengaturan (`settings-manage-staff`,
+  hanya `manageStaff`).
+- **Slice 4 — pemisahan Pengaturan:** `settings_screen.dart` menyembunyikan
+  **Ganti Kata Sandi Admin** dan **Kelola Staf** untuk Admin, menampilkan
+  **Buka Cepat** hanya untuk `quickUnlock`, serta mengikuti matriks untuk
+  Profil Toko, Identitas Struk, PIN sendiri, Diagnostik, dan Info Sistem.
+- **Slice 4 — pemisahan Cadangan:** `backup_screen.dart` menyembunyikan
+  **Pulihkan** (berkas, path manual, pemilih `.enc`) dan **Retensi/hapus
+  cadangan lama** untuk Admin; **Buat/Ekspor/Jadwal** tetap tersedia untuk
+  Pemilik dan Admin. Label persetujuan retensi kini **Pemilik** (bukan
+  `Admin`), termasuk judul dialog PIN `PIN Pemilik`.
+- **Slice 4 — hapus produk permanen:** `products_screen.dart` hanya
+  meneruskan `canDeletePermanently` (dari `deleteProductPermanently`) ke
+  `product_form_screen.dart` untuk Pemilik; Admin/Gudang tidak melihat bagian
+  **Hapus Produk** sama sekali.
+- **Slice 4 — tes:** `test/features/staff_screen_test.dart` (tambah, ubah
+  peran, reset PIN, buka kunci, nama duplikat, Pemilik terakhir, nonaktif
+  diri, peran non-Pemilik), pemisahan Pengaturan untuk Admin
+  (`settings_screen_test.dart`), pemisahan Cadangan + label Pemilik
+  (`backup_screen_test.dart`), dan hapus permanen tersembunyi untuk
+  Admin/Gudang (`products_screen_test.dart`).
 - **Dokumen:** `docs/architecture.md` §5.1, `docs/rules.md` §9.1,
   `docs/acceptance_tests.md` AT-06 + matriks bukti, `docs/threat_model.md`
-  (mitigasi RBAC), dan ADR `0005-rbac-4-beranda.md`. `README.md`,
-  `docs/adr/0003-*`, dan `pubspec.*` tidak diubah.
+  (mitigasi RBAC + label rilis `0.12.0`), dan ADR
+  `0005-rbac-4-beranda.md`. `README.md`, `docs/adr/0003-*`, dan format
+  `auth_meta.json`/vault tidak diubah.
 - **Tes:** matriks kapabilitas 4 peran (`test/domain/staff_roles_test.dart`) +
   penegakan lintas layanan, deny by default, auto-aktivasi, aktor/approver
   void, dan direktori staf (`test/features/rbac_guards_test.dart`). Slice 2:
@@ -977,10 +1009,11 @@ Versi tetap `0.11.0-alpha+10` untuk Slice 1–3 dan baru naik ke
   `test/features/auth_fast_unlock_screen_test.dart` (`autoPrompt: false`),
   dan `test/features/device_key_vault_*` (opsi `clear()` penuh, tanpa tulis
   ulang vault saat binding cocok).
-- **Sisa:** verifikasi pemilik + **uji fisik Infinix Hot 40i** untuk bug Buka
-  Cepat 1st-run/2nd-run (repo-side sudah diperbaiki, belum diklaim ✅).
-  **Slice 4:** layar Kelola Staf, pemisahan Pengaturan/Backup, naik versi ke
-  `0.12.0-alpha+11`, dan build rilis.
+- **Sisa:** verifikasi pemilik + **uji fisik Infinix Hot 40i** untuk (a) bug
+  Buka Cepat 1st-run/2nd-run dan `clear()` vault (repo-side sudah diperbaiki,
+  belum diklaim ✅), serta (b) alur multi-staf + 4 beranda + Kelola Staf di
+  perangkat (belum diuji fisik). Build rilis `0.12.0-alpha+11` (APK
+  `--split-per-abi` + Windows) sudah dibuat di repo.
 
 ## Backlog Lanjutan (di luar alur aktif Bagian 0–8)
 

@@ -10,6 +10,7 @@ import '../../core/utils/clock.dart';
 import '../../domain/backup/backup_manifest.dart';
 import '../../domain/services/app_bootstrap.dart';
 import '../../domain/services/staff_pin_service.dart';
+import '../../domain/services/staff_roles.dart';
 import '../../domain/services/store_backup_service.dart';
 import '../../domain/services/store_settings_service.dart';
 import '../auth/staff_pin_dialog.dart';
@@ -65,6 +66,15 @@ class _BackupScreenState extends State<BackupScreen> {
   bool _busy = false;
   String? _busyMessage;
   String? _error;
+
+  /// Restore/preview hanya untuk Pemilik; Admin tetap boleh membuat,
+  /// mengekspor, dan menjadwalkan cadangan.
+  bool get _canRestore =>
+      widget.session.activeStaffRole?.can(Capability.restoreBackup) ?? false;
+
+  /// Retensi/hapus berkas lama hanya untuk Pemilik.
+  bool get _canDeleteBackup =>
+      widget.session.activeStaffRole?.can(Capability.deleteBackup) ?? false;
 
   @override
   void initState() {
@@ -252,13 +262,17 @@ class _BackupScreenState extends State<BackupScreen> {
     );
   }
 
-  /// Memastikan aksi retensi disetujui admin (PIN bila sudah diatur).
+  /// Memastikan aksi retensi disetujui Pemilik (PIN bila sudah diatur).
   Future<bool> _verifyAdmin() async {
+    if (!_canDeleteBackup) {
+      _showSnack('Retensi cadangan hanya untuk peran Pemilik.');
+      return false;
+    }
     StaffPinStatus status;
     try {
       status = await _controller.readAdminPinStatus();
     } on Object {
-      _showSnack('Status PIN admin tidak dapat dibaca. Coba lagi.');
+      _showSnack('Status PIN Pemilik tidak dapat dibaca. Coba lagi.');
       return false;
     }
     if (!mounted) {
@@ -267,7 +281,7 @@ class _BackupScreenState extends State<BackupScreen> {
     if (status.hasPin) {
       return showStaffPinDialog(
         context,
-        staffName: 'Admin',
+        staffName: 'Pemilik',
         onVerify: _controller.verifyAdminPin,
       );
     }
@@ -275,9 +289,10 @@ class _BackupScreenState extends State<BackupScreen> {
       context: context,
       barrierDismissible: false,
       builder: (context) => AlertDialog(
-        title: const Text('Konfirmasi Admin'),
+        key: const Key('retention-owner-confirm'),
+        title: const Text('Konfirmasi Pemilik'),
         content: const Text(
-          'PIN admin belum diatur. Sebagai admin, saya menyetujui '
+          'PIN Pemilik belum diatur. Sebagai Pemilik, saya menyetujui '
           'perubahan aturan pembersihan berkas cadangan lama.',
         ),
         actions: [
@@ -288,7 +303,7 @@ class _BackupScreenState extends State<BackupScreen> {
           FilledButton(
             key: const Key('retention-admin-confirm'),
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Saya Admin, Lanjutkan'),
+            child: const Text('Saya Pemilik, Lanjutkan'),
           ),
         ],
       ),
@@ -309,6 +324,10 @@ class _BackupScreenState extends State<BackupScreen> {
   }
 
   Future<void> _saveRetention() async {
+    if (!_canDeleteBackup) {
+      _showSnack('Retensi cadangan hanya untuk peran Pemilik.');
+      return;
+    }
     final config = _retentionForm();
     if (config == null) {
       return;
@@ -329,6 +348,10 @@ class _BackupScreenState extends State<BackupScreen> {
   }
 
   Future<void> _runRetention() async {
+    if (!_canDeleteBackup) {
+      _showSnack('Retensi cadangan hanya untuk peran Pemilik.');
+      return;
+    }
     if (!await _verifyAdmin() || !mounted) {
       return;
     }
@@ -354,6 +377,10 @@ class _BackupScreenState extends State<BackupScreen> {
   /// atau pemulihan gagal. Membatalkan dialog tidak mengubah state layar.
   Future<void> _pickAndRestore() async {
     if (_busy) {
+      return;
+    }
+    if (!_canRestore) {
+      _showSnack('Pemulihan cadangan hanya untuk peran Pemilik.');
       return;
     }
     StagedBackupFile? staged;
@@ -383,6 +410,10 @@ class _BackupScreenState extends State<BackupScreen> {
   }
 
   Future<void> _restoreFromPath(String path) async {
+    if (!_canRestore) {
+      _showSnack('Pemulihan cadangan hanya untuk peran Pemilik.');
+      return;
+    }
     final trimmed = path.trim();
     if (trimmed.isEmpty) {
       setState(() => _error = 'Ketik atau tempel path berkas `.enc` dulu.');
@@ -392,6 +423,10 @@ class _BackupScreenState extends State<BackupScreen> {
   }
 
   Future<void> _restoreFlow(String path) async {
+    if (!_canRestore) {
+      _showSnack('Pemulihan cadangan hanya untuk peran Pemilik.');
+      return;
+    }
     final secret = await showDialog<_RestoreSecret>(
       context: context,
       barrierDismissible: false,
@@ -662,7 +697,7 @@ class _BackupScreenState extends State<BackupScreen> {
         Text(
           'Hanya berkas `.enc` di folder cadangan aplikasi yang disentuh. '
           'Cadangan terbaru selalu disisakan, dan perubahan butuh izin '
-          'admin.',
+          'Pemilik.',
           style: theme.textTheme.bodySmall,
         ),
         const SizedBox(height: 12),
@@ -700,8 +735,8 @@ class _BackupScreenState extends State<BackupScreen> {
             !automation!.retentionAuthorized) ...[
           const SizedBox(height: 6),
           Text(
-            'Aturan tersimpan belum disetujui admin. Simpan ulang dengan '
-            'izin admin sebelum pembersihan berjalan otomatis.',
+            'Aturan tersimpan belum disetujui Pemilik. Simpan ulang dengan '
+            'izin Pemilik sebelum pembersihan berjalan otomatis.',
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.error,
             ),
@@ -716,7 +751,7 @@ class _BackupScreenState extends State<BackupScreen> {
               key: const Key('retention-save'),
               onPressed: _busy ? null : _saveRetention,
               icon: const Icon(Icons.admin_panel_settings_outlined),
-              label: const Text('Simpan dengan Izin Admin'),
+              label: const Text('Simpan dengan Izin Pemilik'),
             ),
             TextButton.icon(
               key: const Key('retention-run'),
@@ -733,6 +768,9 @@ class _BackupScreenState extends State<BackupScreen> {
         padding: const EdgeInsets.all(16),
         child: LayoutBuilder(
           builder: (context, constraints) {
+            if (!_canDeleteBackup) {
+              return scheduleColumn;
+            }
             if (constraints.maxWidth >= 720) {
               return Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -859,14 +897,19 @@ class _BackupScreenState extends State<BackupScreen> {
                     ),
                   ),
                 const SizedBox(height: 16),
-                Text('Pulihkan Cadangan', style: theme.textTheme.titleMedium),
-                const SizedBox(height: 6),
                 Text(
-                  'Pilih berkas `.enc` dari perangkat, pilih dari folder cadangan, '
-                  'atau tempel path berkas yang Anda salin dari tempat lain.',
-                  style: theme.textTheme.bodySmall,
+                  _canRestore ? 'Pulihkan Cadangan' : 'Berkas Cadangan',
+                  style: theme.textTheme.titleMedium,
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 6),
+                if (_canRestore)
+                  Text(
+                    'Pilih berkas `.enc` dari perangkat, pilih dari folder '
+                    'cadangan, atau tempel path berkas yang Anda salin dari '
+                    'tempat lain.',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                if (_canRestore) const SizedBox(height: 4),
                 Text(
                   'Tombol Ekspor (.enc) menyimpan salinan berkas ke folder '
                   'pilihan (mis. Download) tanpa membuka isinya.',
@@ -908,13 +951,14 @@ class _BackupScreenState extends State<BackupScreen> {
                                   icon: const Icon(Icons.download_outlined),
                                   label: const Text('Ekspor (.enc)'),
                                 ),
-                                OutlinedButton(
-                                  key: Key('backup-restore-${file.name}'),
-                                  onPressed: _busy
-                                      ? null
-                                      : () => _restoreFlow(file.path),
-                                  child: const Text('Pulihkan'),
-                                ),
+                                if (_canRestore)
+                                  OutlinedButton(
+                                    key: Key('backup-restore-${file.name}'),
+                                    onPressed: _busy
+                                        ? null
+                                        : () => _restoreFlow(file.path),
+                                    child: const Text('Pulihkan'),
+                                  ),
                               ],
                             ),
                           ),
@@ -922,54 +966,57 @@ class _BackupScreenState extends State<BackupScreen> {
                     ],
                   ),
                 ),
-                const SizedBox(height: 12),
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        TextField(
-                          key: const Key('backup-manual-path'),
-                          controller: _manualPath,
-                          decoration: const InputDecoration(
-                            labelText: 'Path berkas cadangan manual',
-                            hintText: r'Contoh: D:\Cadangan\posarus_....enc',
-                            border: OutlineInputBorder(),
+                if (_canRestore) ...[
+                  const SizedBox(height: 12),
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          TextField(
+                            key: const Key('backup-manual-path'),
+                            controller: _manualPath,
+                            decoration: const InputDecoration(
+                              labelText: 'Path berkas cadangan manual',
+                              hintText: r'Contoh: D:\Cadangan\posarus_....enc',
+                              border: OutlineInputBorder(),
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            FilledButton.icon(
-                              key: const Key('backup-pick-file'),
-                              onPressed: _busy ? null : _pickAndRestore,
-                              icon: const Icon(Icons.folder_open),
-                              label: const Text('Pilih berkas `.enc`'),
-                            ),
-                            OutlinedButton.icon(
-                              key: const Key('backup-manual-restore'),
-                              onPressed: _busy
-                                  ? null
-                                  : () => _restoreFromPath(_manualPath.text),
-                              icon: const Icon(Icons.restore),
-                              label: const Text('Pulihkan dari Path Ini'),
-                            ),
-                          ],
-                        ),
-                      ],
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              FilledButton.icon(
+                                key: const Key('backup-pick-file'),
+                                onPressed: _busy ? null : _pickAndRestore,
+                                icon: const Icon(Icons.folder_open),
+                                label: const Text('Pilih berkas `.enc`'),
+                              ),
+                              OutlinedButton.icon(
+                                key: const Key('backup-manual-restore'),
+                                onPressed: _busy
+                                    ? null
+                                    : () => _restoreFromPath(_manualPath.text),
+                                icon: const Icon(Icons.restore),
+                                label: const Text('Pulihkan dari Path Ini'),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  'Pemulihan selalu menutup aplikasi lebih dulu, membuat cadangan '
-                  'pengaman, lalu mengganti data toko. Setelah selesai Anda masuk '
-                  'kembali dengan kata sandi admin dari cadangan tersebut.',
-                  style: theme.textTheme.bodySmall,
-                ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Pemulihan selalu menutup aplikasi lebih dulu, membuat '
+                    'cadangan pengaman, lalu mengganti data toko. Setelah '
+                    'selesai Anda masuk kembali dengan kata sandi admin dari '
+                    'cadangan tersebut.',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ],
               ],
             ),
           ),

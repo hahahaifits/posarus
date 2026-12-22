@@ -16,7 +16,9 @@ import '../../core/crypto/pin_service.dart';
 import '../../core/utils/clock.dart';
 import '../../domain/services/app_bootstrap.dart';
 import '../../domain/services/diagnostic_log_service.dart';
+import '../../domain/services/staff_directory_service.dart';
 import '../../domain/services/staff_pin_service.dart';
+import '../../domain/services/staff_roles.dart';
 import '../../domain/services/store_settings_service.dart';
 import '../auth/fast_unlock_offer_dialog.dart';
 import '../common/keyboard_dismiss.dart';
@@ -24,6 +26,7 @@ import '../common/loading_texts.dart';
 import '../common/password_field.dart';
 import '../common/pin_dot_field.dart';
 import '../setup/setup_screen.dart';
+import '../staff/staff_directory_screen.dart';
 import 'settings_controller.dart';
 
 /// Kode alasan yang layak ditampilkan, atau null untuk platform desktop.
@@ -79,6 +82,7 @@ class SettingsScreen extends StatefulWidget {
     this.appVersion = kAppVersion,
     this.loadDeviceVaultStatus,
     this.onSetDeviceVaultEnabled,
+    this.staffDirectoryService,
   });
 
   final AppSession session;
@@ -88,6 +92,9 @@ class SettingsScreen extends StatefulWidget {
   final DiagnosticLogService? diagnostics;
   final Clock? clock;
   final String appVersion;
+
+  /// Direktori staf untuk layar Kelola Staf; bawaan memakai sesi ini.
+  final StaffDirectoryService? staffDirectoryService;
 
   /// Membaca status Buka Cepat; null menyembunyikan kartu Buka Cepat.
   final Future<DeviceVaultStatus> Function()? loadDeviceVaultStatus;
@@ -304,6 +311,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _showSnack('Kata sandi admin sudah diganti.');
   }
 
+  Future<void> _openManageStaff() async {
+    final role = widget.session.activeStaffRole;
+    if (role == null || !role.can(Capability.manageStaff)) {
+      _showSnack('Kelola Staf hanya untuk peran Pemilik.', error: true);
+      return;
+    }
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => StaffDirectoryScreen(
+          session: widget.session,
+          service: widget.staffDirectoryService,
+          clock: widget.clock,
+        ),
+      ),
+    );
+    if (!mounted) {
+      return;
+    }
+    await _controller.refreshPinStatus();
+  }
+
   Future<void> _loadVaultStatus() async {
     final load = widget.loadDeviceVaultStatus;
     if (load == null) {
@@ -407,20 +435,45 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget _buildBody(BuildContext context) {
     final theme = Theme.of(context);
     final wide = MediaQuery.sizeOf(context).width >= 900;
+    final role = widget.session.activeStaffRole;
+    final canManageProfile = role?.can(Capability.manageStoreProfile) ?? false;
+    final canChangePassword =
+        role?.can(Capability.changeStorePassword) ?? false;
+    final canManageStaff = role?.can(Capability.manageStaff) ?? false;
+    final canChangeOwnPin = role?.can(Capability.changeOwnPin) ?? false;
+    final canViewDiagnostics = role?.can(Capability.viewDiagnostics) ?? false;
+    final canQuickUnlock = role?.can(Capability.quickUnlock) ?? false;
+
     final leftColumn = <Widget>[
-      _profileCard(context),
-      const SizedBox(height: 12),
-      _receiptCard(context),
+      if (canManageProfile) ...[
+        _profileCard(context),
+        const SizedBox(height: 12),
+        _receiptCard(context),
+      ],
     ];
     final rightColumn = <Widget>[
-      _securityCard(context),
-      if (widget.loadDeviceVaultStatus != null) ...[
-        const SizedBox(height: 12),
+      if (canChangePassword || canChangeOwnPin) _securityCard(context),
+      if (widget.loadDeviceVaultStatus != null && canQuickUnlock) ...[
+        if (canChangePassword || canChangeOwnPin) const SizedBox(height: 12),
         _fastUnlockCard(context),
       ],
-      const SizedBox(height: 12),
-      _diagnosticsCard(context),
+      if (canManageStaff) ...[
+        if (canChangePassword ||
+            canChangeOwnPin ||
+            (widget.loadDeviceVaultStatus != null && canQuickUnlock))
+          const SizedBox(height: 12),
+        _staffCard(context),
+      ],
+      if (canViewDiagnostics) ...[
+        if (canChangePassword ||
+            canChangeOwnPin ||
+            canManageStaff ||
+            (widget.loadDeviceVaultStatus != null && canQuickUnlock))
+          const SizedBox(height: 12),
+        _diagnosticsCard(context),
+      ],
     ];
+    final noSections = leftColumn.isEmpty && rightColumn.isEmpty;
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 960),
@@ -453,22 +506,39 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               const SizedBox(height: 12),
             ],
-            if (wide)
+            if (noSections)
+              Card(
+                key: const Key('settings-denied'),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Text(
+                    role == null
+                        ? 'Pilih staf yang bertugas untuk membuka pengaturan.'
+                        : 'Pengaturan ini tidak tersedia untuk peran '
+                              '${role.label}.',
+                  ),
+                ),
+              )
+            else if (wide)
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Expanded(child: Column(children: leftColumn)),
-                  const SizedBox(width: 16),
+                  if (leftColumn.isNotEmpty && rightColumn.isNotEmpty)
+                    const SizedBox(width: 16),
                   Expanded(child: Column(children: rightColumn)),
                 ],
               )
             else ...[
               ...leftColumn,
-              const SizedBox(height: 12),
+              if (leftColumn.isNotEmpty && rightColumn.isNotEmpty)
+                const SizedBox(height: 12),
               ...rightColumn,
             ],
-            const SizedBox(height: 12),
-            _systemInfoCard(context),
+            if (canViewDiagnostics) ...[
+              const SizedBox(height: 12),
+              _systemInfoCard(context),
+            ],
             const SizedBox(height: 16),
           ],
         ),
@@ -583,74 +653,115 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget _securityCard(BuildContext context) {
     final theme = Theme.of(context);
     final pinStatus = _controller.pinStatus;
+    final role = widget.session.activeStaffRole;
+    final canChangePassword =
+        role?.can(Capability.changeStorePassword) ?? false;
+    final canChangeOwnPin = role?.can(Capability.changeOwnPin) ?? false;
+    final pinTitle = canChangePassword ? 'PIN Admin' : 'PIN Saya';
     return _card(
       context,
       Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('Keamanan Admin', style: theme.textTheme.titleMedium),
-          const SizedBox(height: 8),
-          OutlinedButton.icon(
-            key: const Key('settings-change-password'),
-            onPressed: _controller.busy ? null : _changePassword,
-            icon: const Icon(Icons.password),
-            label: const Text('Ganti Kata Sandi Admin'),
-          ),
-          const Divider(height: 24),
-          Text('PIN Admin', style: theme.textTheme.titleSmall),
-          const SizedBox(height: 4),
           Text(
-            pinStatus == null
-                ? 'Status PIN belum dibaca.'
-                : _pinStatusText(pinStatus),
-            key: const Key('settings-pin-status'),
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: _controller.isPinLocked ? theme.colorScheme.error : null,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            pinStatus?.hasPin == false
-                ? 'Atur PIN 4-6 angka'
-                : 'PIN baru 4-6 angka',
-            style: theme.textTheme.bodySmall,
-          ),
-          const SizedBox(height: 4),
-          PinDotField(
-            key: const Key('settings-pin'),
-            controller: _pin,
-            fieldKey: const Key('settings-pin-field'),
-            status: _pinStatus,
-            enabled: !_controller.busy,
-            onSubmitted: (_) => _savePin(),
-          ),
-          const SizedBox(height: 4),
-          FilledButton.icon(
-            key: const Key('settings-save-pin'),
-            onPressed: _controller.busy ? null : _savePin,
-            icon: const Icon(Icons.pin),
-            label: Text(
-              pinStatus?.hasPin == false ? 'Atur PIN Admin' : 'Simpan PIN Baru',
-            ),
+            canChangePassword ? 'Keamanan Admin' : 'Keamanan',
+            style: theme.textTheme.titleMedium,
           ),
           const SizedBox(height: 8),
-          OutlinedButton.icon(
-            key: const Key('settings-unlock-pin'),
-            onPressed:
-                _controller.busy ||
-                    pinStatus == null ||
-                    (pinStatus.failedAttempts == 0 && !_controller.isPinLocked)
-                ? null
-                : _unlockPin,
-            icon: const Icon(Icons.lock_open),
-            label: const Text('Buka Kunci PIN'),
-          ),
+          if (canChangePassword) ...[
+            OutlinedButton.icon(
+              key: const Key('settings-change-password'),
+              onPressed: _controller.busy ? null : _changePassword,
+              icon: const Icon(Icons.password),
+              label: const Text('Ganti Kata Sandi Admin'),
+            ),
+            const Divider(height: 24),
+          ],
+          if (canChangeOwnPin) ...[
+            Text(pinTitle, style: theme.textTheme.titleSmall),
+            const SizedBox(height: 4),
+            Text(
+              pinStatus == null
+                  ? 'Status PIN belum dibaca.'
+                  : _pinStatusText(pinStatus),
+              key: const Key('settings-pin-status'),
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: _controller.isPinLocked ? theme.colorScheme.error : null,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              pinStatus?.hasPin == false
+                  ? 'Atur PIN 4-6 angka'
+                  : 'PIN baru 4-6 angka',
+              style: theme.textTheme.bodySmall,
+            ),
+            const SizedBox(height: 4),
+            PinDotField(
+              key: const Key('settings-pin'),
+              controller: _pin,
+              fieldKey: const Key('settings-pin-field'),
+              status: _pinStatus,
+              enabled: !_controller.busy,
+              onSubmitted: (_) => _savePin(),
+            ),
+            const SizedBox(height: 4),
+            FilledButton.icon(
+              key: const Key('settings-save-pin'),
+              onPressed: _controller.busy ? null : _savePin,
+              icon: const Icon(Icons.pin),
+              label: Text(
+                pinStatus?.hasPin == false
+                    ? (canChangePassword ? 'Atur PIN Admin' : 'Atur PIN Saya')
+                    : 'Simpan PIN Baru',
+              ),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              key: const Key('settings-unlock-pin'),
+              onPressed:
+                  _controller.busy ||
+                      pinStatus == null ||
+                      (pinStatus.failedAttempts == 0 &&
+                          !_controller.isPinLocked)
+                  ? null
+                  : _unlockPin,
+              icon: const Icon(Icons.lock_open),
+              label: const Text('Buka Kunci PIN'),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Buka Kunci PIN hanya mereset jumlah percobaan gagal '
+              'dan waktu kunci. PIN tetap sama. Hanya lakukan setelah '
+              'Anda yakin perangkat aman.',
+              style: theme.textTheme.bodySmall,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _staffCard(BuildContext context) {
+    final theme = Theme.of(context);
+    return _card(
+      context,
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('Kelola Staf', style: theme.textTheme.titleMedium),
           const SizedBox(height: 6),
           Text(
-            'Buka Kunci PIN hanya mereset jumlah percobaan gagal '
-            'dan waktu kunci. PIN tetap sama. Hanya lakukan setelah '
-            'Anda yakin perangkat aman.',
+            'Tambah staf, ubah nama/peran, atur ulang PIN, buka kunci PIN, '
+            'dan aktif/nonaktifkan staf.',
             style: theme.textTheme.bodySmall,
+          ),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            key: const Key('settings-manage-staff'),
+            onPressed: _openManageStaff,
+            icon: const Icon(Icons.manage_accounts_outlined),
+            label: const Text('Buka Kelola Staf'),
           ),
         ],
       ),
