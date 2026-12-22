@@ -1,12 +1,14 @@
 /// Helper bersama untuk tes `test/features/`.
 library;
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kasir_app/core/crypto/device_key_vault.dart';
 import 'package:kasir_app/domain/services/app_bootstrap.dart';
+import 'package:kasir_app/features/backup/backup_export_saver.dart';
 import 'package:kasir_app/features/backup/backup_file_picker.dart';
 import 'package:kasir_app/features/pos/continuous_scan_screen.dart';
 import 'package:material_ui/material_ui.dart';
@@ -204,6 +206,43 @@ class FakeBackupFilePicker implements BackupFilePicker {
       throw failure;
     }
     return staged;
+  }
+}
+
+/// Penyimpan `.enc` palsu: tidak pernah menyentuh channel platform.
+class FakeBackupExportSaver implements BackupExportSaver {
+  FakeBackupExportSaver({this.result, this.error, this.gate});
+
+  /// Hasil yang dikembalikan; `null` berarti dialog dibatalkan pengguna.
+  BackupExportResult? result;
+
+  /// Bila diisi, [saveEncryptedBackup] melempar kesalahan ini.
+  BackupExportException? error;
+
+  /// Bila diisi, pemanggilan menunggu gerbang ini (untuk uji state sibuk).
+  Completer<BackupExportResult?>? gate;
+
+  /// Jumlah pemanggilan dialog simpan.
+  int saveCount = 0;
+
+  /// Path sumber terakhir yang diterima.
+  String? lastSourcePath;
+
+  @override
+  Future<BackupExportResult?> saveEncryptedBackup({
+    required String sourcePath,
+  }) async {
+    saveCount++;
+    lastSourcePath = sourcePath;
+    final pending = gate;
+    if (pending != null) {
+      return pending.future;
+    }
+    final failure = error;
+    if (failure != null) {
+      throw failure;
+    }
+    return result;
   }
 }
 

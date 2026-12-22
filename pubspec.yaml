@@ -45,6 +45,9 @@ dependencies:
   # Eksperimen Buka Cepat: menyimpan DEK harian di Android Keystore
   # (RSA-OAEP + AES-GCM). Nonaktif di platform lain.
   flutter_secure_storage: ^11.2.0
+  # Dialog simpan SAF Android untuk mengekspor `.enc` ke folder pilihan
+  # pengguna (Download/kartu SD) lewat stream, bukan ke RAM.
+  flutter_file_dialog: ^3.3.8
 
 dev_dependencies:
   flutter_test:

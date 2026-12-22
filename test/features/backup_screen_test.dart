@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -10,6 +11,7 @@ import 'package:kasir_app/domain/services/app_bootstrap.dart';
 import 'package:kasir_app/domain/services/diagnostic_log_service.dart';
 import 'package:kasir_app/domain/services/store_backup_service.dart';
 import 'package:kasir_app/domain/services/store_settings_service.dart';
+import 'package:kasir_app/features/backup/backup_export_saver.dart';
 import 'package:kasir_app/features/backup/backup_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -193,6 +195,7 @@ void main() {
   Widget screen({
     VoidCallback? onRestoreComplete,
     FakeBackupFilePicker? filePicker,
+    FakeBackupExportSaver? exportSaver,
   }) => MaterialApp(
     home: BackupScreen(
       session: setup.session,
@@ -200,6 +203,7 @@ void main() {
       service: service,
       clock: clock,
       filePicker: filePicker,
+      exportSaver: exportSaver,
       onRestoreComplete: onRestoreComplete ?? () {},
     ),
   );
@@ -499,5 +503,110 @@ void main() {
     expect(find.byKey(const Key('backup-pick-file')), findsOneWidget);
     expect(find.byKey(const Key('backup-manual-restore')), findsOneWidget);
     expect(find.byKey(const Key('backup-manual-path')), findsOneWidget);
+  });
+
+  group('ekspor .enc ke luar folder aplikasi', () {
+    final exportButton = find.byKey(const Key('backup-export-source.enc'));
+
+    testWidgets('tombol ekspor tampil pada daftar cadangan', (
+      WidgetTester tester,
+    ) async {
+      useTallViewport(tester);
+      final saver = FakeBackupExportSaver();
+      await tester.pumpWidget(screen(exportSaver: saver));
+      await tester.pumpAndSettle();
+
+      expect(exportButton, findsOneWidget);
+      expect(find.text('Ekspor (.enc)'), findsWidgets);
+      expect(
+        find.textContaining('Tombol Ekspor (.enc) menyimpan salinan'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('sukses menampilkan nama berkas tujuan', (
+      WidgetTester tester,
+    ) async {
+      useTallViewport(tester);
+      final saver = FakeBackupExportSaver(
+        result: const BackupExportResult(fileName: 'posarus_salinan.enc'),
+      );
+      await tester.pumpWidget(screen(exportSaver: saver));
+      await tester.pumpAndSettle();
+
+      await tester.tap(exportButton);
+      await tester.pumpAndSettle();
+
+      expect(saver.saveCount, 1);
+      expect(saver.lastSourcePath, service.files.first.path);
+      expect(find.textContaining('posarus_salinan.enc'), findsOneWidget);
+      expect(find.textContaining('/data/'), findsNothing);
+    });
+
+    testWidgets('batal ekspor tenang tanpa snackbar error', (
+      WidgetTester tester,
+    ) async {
+      useTallViewport(tester);
+      final saver = FakeBackupExportSaver();
+      await tester.pumpWidget(screen(exportSaver: saver));
+      await tester.pumpAndSettle();
+
+      await tester.tap(exportButton);
+      await tester.pumpAndSettle();
+
+      expect(saver.saveCount, 1);
+      expect(find.byType(SnackBar), findsNothing);
+      expect(find.textContaining('gagal'), findsNothing);
+      expect(find.textContaining('tidak dapat'), findsNothing);
+      expect(setup.session.isOpen, isTrue);
+    });
+
+    testWidgets('gagal ekspor memakai pesan ramah tanpa detail mentah', (
+      WidgetTester tester,
+    ) async {
+      useTallViewport(tester);
+      final saver = FakeBackupExportSaver(
+        error: const BackupExportException(kBackupExportNotBackupMessage),
+      );
+      await tester.pumpWidget(screen(exportSaver: saver));
+      await tester.pumpAndSettle();
+
+      await tester.tap(exportButton);
+      await tester.pumpAndSettle();
+
+      expect(find.text(kBackupExportNotBackupMessage), findsOneWidget);
+      expect(find.textContaining('Exception'), findsNothing);
+      expect(find.textContaining('/data/'), findsNothing);
+    });
+
+    testWidgets('state sibuk mencegah klik ganda saat menyalin', (
+      WidgetTester tester,
+    ) async {
+      useTallViewport(tester);
+      final gate = Completer<BackupExportResult?>();
+      final saver = FakeBackupExportSaver(gate: gate);
+      await tester.pumpWidget(screen(exportSaver: saver));
+      await tester.pumpAndSettle();
+
+      await tester.tap(exportButton);
+      await tester.pump();
+
+      expect(saver.saveCount, 1);
+      final busyButton = tester.widget<OutlinedButton>(exportButton);
+      expect(busyButton.onPressed, isNull);
+      expect(find.text(kBackupExportBusyText), findsOneWidget);
+
+      await tester.tap(exportButton);
+      await tester.pump();
+      expect(saver.saveCount, 1);
+
+      gate.complete(const BackupExportResult(fileName: 'posarus_salinan.enc'));
+      await tester.pumpAndSettle();
+
+      expect(saver.saveCount, 1);
+      final idleButton = tester.widget<OutlinedButton>(exportButton);
+      expect(idleButton.onPressed, isNotNull);
+      expect(find.textContaining('posarus_salinan.enc'), findsOneWidget);
+    });
   });
 }

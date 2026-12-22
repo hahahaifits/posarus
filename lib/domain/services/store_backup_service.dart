@@ -786,7 +786,7 @@ class StoreBackupService {
         );
       } else {
         final normalized = normalizeRecoveryKey(recoveryKey!.trim());
-        final authMeta = _readHeaderAuthMeta(bytes);
+        final authMeta = readBackupHeaderAuthMeta(bytes);
         recoveryDek = await authMetaService.unwrapDek(
           meta: authMeta,
           slot: kSlotRecovery,
@@ -1162,7 +1162,12 @@ class StoreBackupService {
     return candidate.path;
   }
 
-  AuthMeta _readHeaderAuthMeta(List<int> bytes) {
+  /// Memvalidasi header paket `.enc` lalu mengembalikan `auth_meta`-nya.
+  ///
+  /// Dipakai alur pemulihan maupun ekspor `.enc` agar aturan header tetap satu
+  /// sumber: magic `PSRBAK01`, versi format, panjang header, dan `auth_meta`.
+  /// [bytes] boleh hanya awalan berkas (header + body nonce).
+  static AuthMeta readBackupHeaderAuthMeta(List<int> bytes) {
     const magicLength = 8;
     const fixedHeaderLength = magicLength + 1 + 4;
     if (bytes.length < fixedHeaderLength + 12) {

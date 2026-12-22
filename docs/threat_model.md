@@ -108,6 +108,7 @@ paksaan fisik terhadap pemilik.
 | **Prompt biometrik berulang 3x setelah kunci layar baru dipasang** | Kemungkinan beberapa operasi plugin berurutan dengan `requireBiometricsPerOperation: true`; belum diukur ulang di perangkat | Ukur di perangkat nyata; jangan turunkan `enforceBiometrics`/`requireBiometricsPerOperation` pada entri DEK |
 | **Verifikasi restore `.enc` saat Buka Cepat aktif** | Jalur kode sudah menghapus entri + mematikan opt-in, tetapi belum diuji pada perangkat yang masih punya entri lama | Uji di perangkat: pastikan entri terhapus, DEK di-zero, dan login kata sandi menyiapkan ulang |
 | **Ekspor/bagikan `.enc` ke luar folder aplikasi** | Saat ini cadangan hanya di `<data>/backups`; belum ada SAF/share sheet | Tambah aksi ekspor (SAF `ACTION_CREATE_DOCUMENT`/dialog simpan Windows) tanpa membuka isi `.enc` |
+| **Bug 1st-run/2nd-run Buka Cepat setelah aktivasi Tawaran #1/#2** | Aktivasi dari halaman/dialog tawaran lalu Keluar/Kunci tanpa restart: halaman kunci tampil tetapi sesi di RAM masih terbuka, sehingga tombol biometrik langsung masuk tanpa verifikasi ulang; normal lagi setelah restart | Audit `file:baris` status sesi di RAM dan autentikasi plugin pada proses yang sama; jangan menurunkan `requireBiometricsPerOperation` |
 | **Windows Hello / Buka Cepat Windows** | Adapter vault hanya Android; Windows melaporkan `platform` dan tetap PBKDF2 600k | Ditunda sampai ada adapter Windows yang teruji |
 | **Kalibrasi KDF PIN** | PIN masih memakai 600.000 iterasi dan jumlah iterasi belum disimpan di `PinRecord`; jauh di atas target < 0,5 dtk | Simpan parameter iterasi di `PinRecord`, turunkan ke level sedang, uji backoff di perangkat nyata |
 | **Asesmen keamanan independen** | Belum ada anggaran/waktu sebelum pilot | Dilakukan sebelum 1.0; temuan kritis/tinggi wajib tuntas |
@@ -132,6 +133,10 @@ paksaan fisik terhadap pemilik.
 - Kode alasan vault (`DeviceVaultUnavailableCode`) dan state tawaran
   (`fast_unlock_offer_state.json`) adalah metadata non-rahasia. Mengubah state
   tawaran hanya memengaruhi apakah penawaran ditampilkan, bukan akses data.
+- Entri vault warisan sebelum penanda `posarus.device_vault.present.v1` tidak
+  disentuh `clear()` karena namespace biometrik tidak dibuka tanpa penanda.
+  Entri itu tetap tidak terpakai: `read()` diikat ke fingerprint
+  `auth_meta.json` aktif dan opt-in berada di namespace metadata terpisah.
 - Perbandingan performa uji fisik Infinix X6528B: baseline `12.669 ms` (PIN) /
   `12.839 ms` (kata sandi), Opsi B `3.512 ms` tetapi UI freeze, Opsi C
   `21–47 ms` (median `29 ms`) tanpa PBKDF2. Build Windows release memerlukan

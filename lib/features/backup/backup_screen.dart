@@ -16,6 +16,7 @@ import '../auth/staff_pin_dialog.dart';
 import '../common/loading_texts.dart';
 import '../common/password_field.dart';
 import 'backup_controller.dart';
+import 'backup_export_saver.dart';
 import 'backup_file_picker.dart';
 
 class BackupScreen extends StatefulWidget {
@@ -28,6 +29,7 @@ class BackupScreen extends StatefulWidget {
     this.service,
     this.clock,
     this.filePicker,
+    this.exportSaver,
   });
 
   final AppSession session;
@@ -41,6 +43,10 @@ class BackupScreen extends StatefulWidget {
   /// channel platform asli.
   final BackupFilePicker? filePicker;
 
+  /// Penyimpan `.enc` ke folder pilihan pengguna; di widget test diganti palsu
+  /// agar tidak memanggil channel platform asli.
+  final BackupExportSaver? exportSaver;
+
   @override
   State<BackupScreen> createState() => _BackupScreenState();
 }
@@ -49,6 +55,7 @@ class _BackupScreenState extends State<BackupScreen> {
   late final BackupController _controller;
   late final bool _ownsController;
   late final BackupFilePicker _filePicker;
+  late final BackupExportSaver _exportSaver;
   final _manualPath = TextEditingController();
   final _autoCustomDays = TextEditingController(text: '7');
   final _retentionValue = TextEditingController(text: '5');
@@ -76,6 +83,7 @@ class _BackupScreenState extends State<BackupScreen> {
       _ownsController = false;
     }
     _filePicker = widget.filePicker ?? PlatformBackupFilePicker();
+    _exportSaver = widget.exportSaver ?? PlatformBackupExportSaver();
     _controller.addListener(_onChanged);
     _loadAutomation();
   }
@@ -167,6 +175,46 @@ class _BackupScreenState extends State<BackupScreen> {
         ],
       ),
     );
+  }
+
+  /// Menyimpan satu berkas `.enc` ke folder pilihan pengguna.
+  ///
+  /// Tidak menyentuh biometrik/vault: hanya menyalin berkas cadangan yang
+  /// sudah terenkripsi. Batal dialog tidak menampilkan apa pun; kegagalan
+  /// memakai pesan ramah tanpa path/isi berkas.
+  Future<void> _exportBackup(BackupFileInfo file) async {
+    if (_busy) {
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _busyMessage = kBackupExportBusyText;
+      _error = null;
+    });
+    try {
+      final result = await _exportSaver.saveEncryptedBackup(
+        sourcePath: file.path,
+      );
+      if (!mounted || result == null) {
+        return;
+      }
+      _showSnack('Berkas cadangan disimpan: ${result.fileName}');
+    } on BackupExportException catch (error) {
+      if (mounted) {
+        _showSnack(error.message);
+      }
+    } on Object {
+      if (mounted) {
+        _showSnack(kBackupExportSaveFailedMessage);
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _busyMessage = null;
+        });
+      }
+    }
   }
 
   void _showSnack(String message) {
@@ -818,6 +866,12 @@ class _BackupScreenState extends State<BackupScreen> {
                   'atau tempel path berkas yang Anda salin dari tempat lain.',
                   style: theme.textTheme.bodySmall,
                 ),
+                const SizedBox(height: 4),
+                Text(
+                  'Tombol Ekspor (.enc) menyimpan salinan berkas ke folder '
+                  'pilihan (mis. Download) tanpa membuka isinya.',
+                  style: theme.textTheme.bodySmall,
+                ),
                 const SizedBox(height: 8),
                 Card(
                   child: Column(
@@ -829,7 +883,7 @@ class _BackupScreenState extends State<BackupScreen> {
                           ),
                         )
                       else
-                        for (final file in _controller.files)
+                        for (final file in _controller.files) ...[
                           ListTile(
                             leading: Icon(
                               file.isPreRestore ? Icons.shield : Icons.lock,
@@ -839,14 +893,32 @@ class _BackupScreenState extends State<BackupScreen> {
                               '${formatFileSize(file.sizeBytes)} • '
                               '${formatStoreDateTime(file.modifiedAt.toUtc(), profile?.storeTimezone ?? widget.session.storeTimezone)}${file.isPreRestore ? ' • cadangan pengaman' : ''}',
                             ),
-                            trailing: OutlinedButton(
-                              key: Key('backup-restore-${file.name}'),
-                              onPressed: _busy
-                                  ? null
-                                  : () => _restoreFlow(file.path),
-                              child: const Text('Pulihkan'),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(72, 0, 16, 12),
+                            child: Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                OutlinedButton.icon(
+                                  key: Key('backup-export-${file.name}'),
+                                  onPressed: _busy
+                                      ? null
+                                      : () => _exportBackup(file),
+                                  icon: const Icon(Icons.download_outlined),
+                                  label: const Text('Ekspor (.enc)'),
+                                ),
+                                OutlinedButton(
+                                  key: Key('backup-restore-${file.name}'),
+                                  onPressed: _busy
+                                      ? null
+                                      : () => _restoreFlow(file.path),
+                                  child: const Text('Pulihkan'),
+                                ),
+                              ],
                             ),
                           ),
+                        ],
                     ],
                   ),
                 ),
