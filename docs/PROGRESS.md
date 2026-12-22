@@ -2248,3 +2248,8 @@ dokumen arsitektur/ADR sebelum merge ke `main`.**
   `flutter_secure_storage 11.2.0` masih memegang autentikasi/cipher dari
   operasi `store()` pada proses yang sama walau
   `requireBiometricsPerOperation: true` aktif.
+  **Status/penjadwalan (22 Des 2026):** **ditunda** — dijadwalkan dekat fase
+  jalur role (RBAC / 4 beranda: Owner, Admin, Gudang, Kasir) dan Better Auth
+  sesuai keputusan pemilik 22 Des 2026. Rujukan cek saat alur auth/role
+  dirombak: lihat butir **Kesiapan fase berikutnya (RBAC & 4 halaman beranda
+  awal)** di `Keputusan pemilik pasca-spike Buka Cepat (22 Des 2026)`.
