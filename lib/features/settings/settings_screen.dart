@@ -60,8 +60,8 @@ String _fastUnlockUnavailableHint(String code) {
       return 'Sensor biometrik sedang tidak bisa dipakai. Coba lagi nanti.';
     case DeviceVaultUnavailableCode.keystoreInvalidated:
       return 'Kunci Buka Cepat sudah tidak berlaku (misalnya setelah sidik '
-          'jari baru didaftarkan). Tekan "Atur Ulang Buka Cepat", lalu masuk '
-          'dengan kata sandi admin.';
+          'jari baru didaftarkan). Masuk dengan kata sandi admin, lalu '
+          'matikan dan aktifkan ulang Buka Cepat.';
     default:
       return 'Buka Cepat (biometrik) belum tersedia di perangkat ini.';
   }
@@ -79,7 +79,6 @@ class SettingsScreen extends StatefulWidget {
     this.appVersion = kAppVersion,
     this.loadDeviceVaultStatus,
     this.onSetDeviceVaultEnabled,
-    this.onResetDeviceVault,
   });
 
   final AppSession session;
@@ -99,9 +98,6 @@ class SettingsScreen extends StatefulWidget {
   /// meneruskan kata sandi dan tidak pernah menerima DEK.
   final Future<void> Function(bool enabled, String password)?
   onSetDeviceVaultEnabled;
-
-  /// Mengatur ulang Buka Cepat: hapus entri, matikan opt-in, reset tawaran.
-  final Future<void> Function()? onResetDeviceVault;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -219,6 +215,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _showSnack('PIN admin harus 4-6 angka.', error: true);
       return;
     }
+    if (_controller.pinStatus?.hasPin == true) {
+      await _changePinWithPassword(value);
+      return;
+    }
     final saved = await _controller.saveAdminPin(value);
     if (!mounted) {
       return;
@@ -238,6 +238,28 @@ class _SettingsScreenState extends State<SettingsScreen> {
       setState(() => _pinStatus = PinDotFieldStatus.idle);
       _showSnack('PIN admin sudah disimpan.');
     });
+  }
+
+  /// Mengganti PIN yang sudah ada: kata sandi admin diverifikasi lebih dulu,
+  /// baru derivasi PBKDF2 PIN baru dijalankan (sekuensial, bukan paralel).
+  Future<void> _changePinWithPassword(String value) async {
+    final changed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => _PinPasswordDialog(
+        onChange: (password, onStage) => _controller.changeAdminPin(
+          pin: value,
+          adminPassword: password,
+          onStage: onStage,
+        ),
+      ),
+    );
+    if (!mounted || changed != true) {
+      return;
+    }
+    _pin.clear();
+    setState(() => _pinStatus = PinDotFieldStatus.idle);
+    _showSnack('PIN admin sudah diganti.');
   }
 
   Future<void> _unlockPin() async {
@@ -342,63 +364,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     } else {
       // Prompt biometrik/kunci layar dibatalkan: state lama tidak diubah.
       _showSnack('Aktivasi Buka Cepat dibatalkan. Pengaturan tidak berubah.');
-    }
-  }
-
-  Future<void> _resetFastUnlock() async {
-    final reset = widget.onResetDeviceVault;
-    if (reset == null || _vaultBusy) {
-      return;
-    }
-    FocusScope.of(context).unfocus();
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        key: const Key('settings-fast-unlock-reset-dialog'),
-        title: const Text('Atur Ulang Buka Cepat?'),
-        content: const Text(
-          'Kunci harian di perangkat ini akan dihapus dan status Buka Cepat '
-          'dimatikan. Kata sandi admin tetap sama.',
-        ),
-        actions: [
-          TextButton(
-            key: const Key('settings-fast-unlock-reset-cancel'),
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Batal'),
-          ),
-          FilledButton(
-            key: const Key('settings-fast-unlock-reset-confirm'),
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Atur Ulang'),
-          ),
-        ],
-      ),
-    );
-    if (!mounted || confirmed != true) {
-      return;
-    }
-    setState(() => _vaultBusy = true);
-    try {
-      await reset();
-      await _loadVaultStatus();
-      if (!mounted) {
-        return;
-      }
-      setState(() => _vaultBusy = false);
-      _showSnack(
-        'Buka Cepat diatur ulang. Kunci harian di perangkat sudah dihapus.',
-      );
-    } catch (error) {
-      if (!mounted) {
-        return;
-      }
-      setState(() => _vaultBusy = false);
-      _showSnack(
-        error is BootstrapException
-            ? error.message
-            : 'Buka Cepat gagal diatur ulang. Coba lagi.',
-        error: true,
-      );
     }
   }
 
@@ -750,15 +715,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
               'langsung menghapus kunci harian dari perangkat.',
             ),
             secondary: const Icon(Icons.fingerprint),
-          ),
-          const SizedBox(height: 8),
-          OutlinedButton.icon(
-            key: const Key('settings-fast-unlock-reset'),
-            onPressed: _vaultBusy || widget.onResetDeviceVault == null
-                ? null
-                : _resetFastUnlock,
-            icon: const Icon(Icons.restart_alt),
-            label: const Text('Atur Ulang Buka Cepat'),
           ),
           const SizedBox(height: 8),
           Text(
@@ -1205,6 +1161,146 @@ class _FastUnlockPasswordDialogState extends State<_FastUnlockPasswordDialog> {
           key: const Key('settings-fast-unlock-password-submit'),
           onPressed: _busy ? null : _submit,
           child: Text(widget.enabled ? 'Aktifkan' : 'Matikan'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Dialog konfirmasi kata sandi admin saat mengganti PIN.
+///
+/// Hasil `showDialog`:
+/// * `true`  - kata sandi benar dan PIN baru sudah disimpan;
+/// * `null`  - dialog ditutup tanpa memproses apa pun (PIN lama tetap).
+class _PinPasswordDialog extends StatefulWidget {
+  const _PinPasswordDialog({required this.onChange});
+
+  /// Dipanggil dengan kata sandi dan pelapor tahap untuk teks loading.
+  final Future<void> Function(
+    String password,
+    void Function(AdminPinSaveStage stage) onStage,
+  )
+  onChange;
+
+  @override
+  State<_PinPasswordDialog> createState() => _PinPasswordDialogState();
+}
+
+class _PinPasswordDialogState extends State<_PinPasswordDialog> {
+  final _password = TextEditingController();
+  bool _busy = false;
+  String? _error;
+  AdminPinSaveStage _stage = AdminPinSaveStage.verifyingPassword;
+
+  @override
+  void dispose() {
+    _password.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    FocusScope.of(context).unfocus();
+    if (_busy) {
+      return;
+    }
+    if (_password.text.isEmpty) {
+      setState(() => _error = 'Isi kata sandi admin dulu.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+      _stage = AdminPinSaveStage.verifyingPassword;
+    });
+    try {
+      await widget.onChange(_password.text, (stage) {
+        if (mounted && stage != _stage) {
+          setState(() => _stage = stage);
+        }
+      });
+      if (!mounted) {
+        return;
+      }
+      Navigator.of(context).pop(true);
+    } on SettingsException catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _busy = false;
+        _stage = AdminPinSaveStage.verifyingPassword;
+        _error = error.message;
+      });
+    } on Object {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _busy = false;
+        _stage = AdminPinSaveStage.verifyingPassword;
+        _error = 'Kata sandi gagal diverifikasi. Coba lagi.';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return AlertDialog(
+      key: const Key('settings-pin-password-dialog'),
+      title: const Text('Simpan PIN Baru'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Masukkan kata sandi admin untuk mengganti PIN. Kata sandi '
+            'diverifikasi lebih dulu, baru PIN baru disimpan.',
+            style: theme.textTheme.bodyMedium,
+          ),
+          const SizedBox(height: 12),
+          PasswordField(
+            controller: _password,
+            fieldKey: const Key('settings-pin-password'),
+            labelText: 'Kata sandi admin',
+            enabled: !_busy,
+            onSubmitted: (_) => _submit(),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 12),
+            Text(
+              _error!,
+              key: const Key('settings-pin-password-error'),
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.error,
+              ),
+            ),
+          ],
+          if (_busy) ...[
+            const SizedBox(height: 12),
+            const LinearProgressIndicator(),
+            const SizedBox(height: 6),
+            Text(
+              _stage == AdminPinSaveStage.verifyingPassword
+                  ? kVerifyPasswordText
+                  : kSavePinText,
+              key: const Key('settings-pin-password-loading'),
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodySmall,
+            ),
+          ],
+        ],
+      ),
+      actions: [
+        TextButton(
+          key: const Key('settings-pin-password-cancel'),
+          onPressed: _busy ? null : () => Navigator.of(context).pop(),
+          child: const Text('Batal'),
+        ),
+        FilledButton(
+          key: const Key('settings-pin-password-submit'),
+          onPressed: _busy ? null : _submit,
+          child: const Text('Simpan'),
         ),
       ],
     );

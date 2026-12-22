@@ -34,7 +34,6 @@ class HomeShell extends StatefulWidget {
     this.showReadyBanner = false,
     this.loadDeviceVaultStatus,
     this.onSetDeviceVaultEnabled,
-    this.onResetDeviceVault,
     this.onTakeFastUnlockOffer,
     this.onRecordFastUnlockOfferChoice,
   });
@@ -59,9 +58,6 @@ class HomeShell extends StatefulWidget {
   /// input pengguna dan tidak pernah menerima DEK.
   final Future<void> Function(bool enabled, String password)?
   onSetDeviceVaultEnabled;
-
-  /// Mengatur ulang Buka Cepat dari Pengaturan.
-  final Future<void> Function()? onResetDeviceVault;
 
   /// Penawaran Buka Cepat #2 setelah login kata sandi berikutnya.
   final Future<FastUnlockOffer?> Function()? onTakeFastUnlockOffer;
@@ -253,7 +249,6 @@ class _HomeShellState extends State<HomeShell> {
           paths: widget.paths,
           loadDeviceVaultStatus: widget.loadDeviceVaultStatus,
           onSetDeviceVaultEnabled: widget.onSetDeviceVaultEnabled,
-          onResetDeviceVault: widget.onResetDeviceVault,
         ),
       ),
     );

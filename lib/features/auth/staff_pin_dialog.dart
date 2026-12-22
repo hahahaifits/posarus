@@ -43,6 +43,7 @@ class _StaffPinDialogState extends State<_StaffPinDialog> {
 
   final _pin = TextEditingController();
   bool _busy = false;
+  bool _autoSubmitted = false;
   PinDotFieldStatus _pinStatus = PinDotFieldStatus.idle;
   String? _error;
 
@@ -52,6 +53,22 @@ class _StaffPinDialogState extends State<_StaffPinDialog> {
     super.dispose();
   }
 
+  /// Pemicu auto-submit: hanya saat input mencapai batas maksimum 6 digit.
+  ///
+  /// Guard [_autoSubmitted] mencegah kiriman ganda saat rebuild; guard direset
+  /// ketika isian dikosongkan (mis. setelah PIN salah) atau verifikasi gagal.
+  void _onPinChanged(String value) {
+    if (value.length < kPinMaxLength) {
+      _autoSubmitted = false;
+      return;
+    }
+    if (_autoSubmitted) {
+      return;
+    }
+    _autoSubmitted = true;
+    _submit();
+  }
+
   Future<void> _submit() async {
     if (_busy || _pinStatus == PinDotFieldStatus.success) {
       return;
@@ -59,6 +76,7 @@ class _StaffPinDialogState extends State<_StaffPinDialog> {
     final pin = _pin.text.trim();
     if (!const PinService().isValidPinFormat(pin)) {
       setState(() {
+        _autoSubmitted = false;
         _pinStatus = PinDotFieldStatus.error;
         _error = 'PIN harus 4-6 angka.';
       });
@@ -87,6 +105,7 @@ class _StaffPinDialogState extends State<_StaffPinDialog> {
       }
       setState(() {
         _busy = false;
+        _autoSubmitted = false;
         _pinStatus = PinDotFieldStatus.error;
         _error = _messageFor(check);
       });
@@ -96,6 +115,7 @@ class _StaffPinDialogState extends State<_StaffPinDialog> {
       }
       setState(() {
         _busy = false;
+        _autoSubmitted = false;
         _pinStatus = PinDotFieldStatus.error;
         _error = error is StaffPinDataException
             ? error.message
@@ -143,6 +163,7 @@ class _StaffPinDialogState extends State<_StaffPinDialog> {
                 status: _pinStatus,
                 enabled: !_busy,
                 autofocus: true,
+                onChanged: _onPinChanged,
                 onSubmitted: (_) => _submit(),
               ),
               if (_error != null) ...[

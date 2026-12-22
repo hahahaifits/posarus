@@ -211,14 +211,6 @@ class _AppGateState extends State<AppGate> {
     );
   }
 
-  Future<void> _resetDeviceVault() {
-    final paths = _paths;
-    if (paths == null) {
-      throw const BootstrapStateException('Folder data belum siap.');
-    }
-    return widget.bootstrap.resetDeviceVault(paths: paths);
-  }
-
   Future<FastUnlockOffer?> _takeSetupFastUnlockOffer() {
     final paths = _paths;
     if (paths == null) {
@@ -376,7 +368,6 @@ class _AppGateState extends State<AppGate> {
       },
       loadDeviceVaultStatus: _deviceVaultStatus,
       onSetDeviceVaultEnabled: _setDeviceVaultEnabledWithPassword,
-      onResetDeviceVault: _resetDeviceVault,
       onTakeFastUnlockOffer: _takeLoginFastUnlockOffer,
       onRecordFastUnlockOfferChoice: (offer, enabled) =>
           _recordFastUnlockOfferChoice(offer, enabled, session),
@@ -490,7 +481,6 @@ class _AppGateState extends State<AppGate> {
           showReadyBanner: _showReadyBanner,
           loadDeviceVaultStatus: _deviceVaultStatus,
           onSetDeviceVaultEnabled: _setDeviceVaultEnabledWithPassword,
-          onResetDeviceVault: _resetDeviceVault,
         );
       case _GateStage.error:
         return _ErrorScreen(

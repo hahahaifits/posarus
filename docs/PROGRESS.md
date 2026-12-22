@@ -2065,7 +2065,25 @@ commit tersebut.
    pembersihan otomatis saat entri rusak/kunci layar dicabut tetap
    dipertahankan.
 
+**Status 22 Des 2026 — selesai:** kelima item P0 di atas sudah
+diimplementasikan dan lulus `dart format`, `flutter analyze`,
+`flutter test` (**523/523** lulus), serta build APK rilis
+(**30.921.991 byte**).
+
 Urutan tindak lanjut: **commit checkpoint → kerjakan 5 item P0 ini (termasuk
 audit `file:baris` bug #3 & #4) → baru selesaikan blocker C++ ATL
 (`flutter_secure_storage_windows 4.2.2`) dan revisi dokumen arsitektur/ADR
 sebelum merge ke `main`.**
+
+### Backlog minor — Buka Cepat 1st-run/2nd-run (22 Des 2026)
+
+- **Bug 1st-run/2nd-run Buka Cepat setelah aktivasi dari Tawaran #1 atau #2:**
+  jika pengguna mengaktifkan Buka Cepat dari halaman penuh Tawaran #1 atau
+  dialog Tawaran #2 lalu menekan Keluar/Kunci tanpa me-restart aplikasi lebih
+  dulu, halaman kunci tampil tetapi tidak benar-benar terkunci (menekan tombol
+  biometrik langsung masuk tanpa verifikasi ulang). Setelah aplikasi
+  di-restart, perilaku kembali normal. **Dugaan awal untuk diaudit nanti:**
+  cek apakah status kunci/sesi di RAM masih aktif, atau apakah
+  `flutter_secure_storage 11.2.0` masih memegang autentikasi/cipher dari
+  operasi `store()` pada proses yang sama walau
+  `requireBiometricsPerOperation: true` aktif.

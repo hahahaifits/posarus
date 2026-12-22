@@ -1278,7 +1278,14 @@ class StoreBackupService {
 
   Future<void> _clearDeviceVault() async {
     try {
-      await deviceVault.clear();
+      // `auth_meta` dari paket bisa berasal dari instalasi lain. Opt-in lokal
+      // wajib dimatikan lebih dulu (metadata non-biometrik, tanpa prompt) agar
+      // status setelah restart tidak menawarkan Buka Cepat yang sudah basi.
+      try {
+        await deviceVault.setOptedIn(false);
+      } finally {
+        await deviceVault.clear();
+      }
     } on Object {
       // Vault gagal dibersihkan tidak boleh menutupi restore yang sudah sukses;
       // entri tetap tidak dipakai karena fingerprint auth_meta sudah berubah.

@@ -33,6 +33,7 @@ class FakeDeviceVault implements DeviceKeyVault {
   bool cancelStore = false;
   int storeCount = 0;
   int clearCount = 0;
+  int hasEntryCount = 0;
 
   /// Kode alasan aman saat [supported] false (default `platform`).
   String? unavailableCode;
@@ -63,6 +64,7 @@ class FakeDeviceVault implements DeviceKeyVault {
 
   @override
   Future<bool> hasEntry() async {
+    hasEntryCount++;
     final error = hasEntryError;
     if (error != null) {
       throw error;
