@@ -29,6 +29,12 @@ List<ForeignKeyViolation> foreignKeyViolations(Database db) {
 /// [statementsAfterRename] dipakai untuk membuat ulang indeks/trigger setelah
 /// nama tabel sementara diganti menjadi [table].
 ///
+/// [beforeCopy] dijalankan di dalam transaksi, setelah tabel sementara dibuat
+/// dan sebelum data disalin (mis. normalisasi nilai lama).
+///
+/// [setUserVersion] menulis `PRAGMA user_version` di dalam transaksi yang sama
+/// sehingga versi skema tidak pernah tertinggal dari DDL yang sudah diterapkan.
+///
 /// Wajib dipanggil di luar transaksi. `foreign_keys` selalu dipulihkan ke ON.
 void rebuildTable(
   Database db, {
@@ -36,6 +42,8 @@ void rebuildTable(
   required String createTableSql,
   required String copyDataSql,
   List<String> statementsAfterRename = const [],
+  void Function(Database db)? beforeCopy,
+  int? setUserVersion,
 }) {
   if (!db.autocommit) {
     throw StateError('rebuildTable harus dipanggil di luar transaksi.');
@@ -55,11 +63,15 @@ void rebuildTable(
     try {
       db.execute('DROP TABLE IF EXISTS "$tempTable"');
       db.execute(createTableSql);
+      beforeCopy?.call(db);
       db.execute(copyDataSql);
       db.execute('DROP TABLE "$table"');
       db.execute('ALTER TABLE "$tempTable" RENAME TO "$table"');
       for (final statement in statementsAfterRename) {
         db.execute(statement);
+      }
+      if (setUserVersion != null) {
+        db.userVersion = setUserVersion;
       }
 
       final violations = foreignKeyViolations(db);

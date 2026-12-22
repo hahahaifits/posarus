@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kasir_app/core/db/migrations/rebuild.dart';
 import 'package:kasir_app/core/db/migrations/v001_init.dart';
 import 'package:kasir_app/core/db/migrations/v002_product_price.dart';
+import 'package:kasir_app/core/db/migrations/v003_customer_phone.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 import '_support.dart';
@@ -52,11 +53,12 @@ void main() {
       }
     });
 
-    test('2. 11 indeks wajib ada', () {
+    test('2. 12 indeks wajib ada', () {
       const expected = {
         'idx_product_units_one_base_per_product',
         'idx_product_units_product_id',
         'idx_warehouses_one_default',
+        'idx_customers_phone',
         'idx_stock_movements_product_warehouse_created_at',
         'idx_stock_movements_ref_id',
         'idx_transactions_created_at_status',
@@ -98,7 +100,7 @@ void main() {
       expect(names, hasLength(13));
     });
 
-    test('4. DDL v001 + v002 identik dengan docs/schema_v2.sql', () {
+    test('4. DDL v001 + v002 + v003 identik dengan docs/schema_v2.sql', () {
       final file = File('docs/schema_v2.sql');
       expect(file.existsSync(), isTrue);
       final expected = parseSchemaStatements(file.readAsStringSync())
@@ -107,6 +109,7 @@ void main() {
       final actual = [
         ...v001Statements,
         ...v002Statements,
+        ...v003Statements,
       ].map(normalizeSql).toList();
 
       expect(actual, hasLength(expected.length));

@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kasir_app/core/db/migrations/migrator.dart';
 import 'package:kasir_app/core/db/migrations/rebuild.dart';
 import 'package:kasir_app/core/db/migrations/v001_init.dart';
+import 'package:kasir_app/core/db/migrations/v002_product_price.dart';
 import 'package:kasir_app/core/errors.dart';
 import 'package:sqlite3/sqlite3.dart';
 
@@ -23,6 +24,14 @@ void _applyV001(Database db) {
     db.execute(statement);
   }
   db.userVersion = 1;
+}
+
+/// Membuat DB persis seperti hasil rilis v002 (v001 + ALTER v002).
+void _applyV002(Database db) {
+  for (final statement in v002Statements) {
+    db.execute(statement);
+  }
+  db.userVersion = 2;
 }
 
 /// Data sampel v001: master, dokumen penjualan, ledger, dan cache produk.
@@ -95,7 +104,7 @@ void _seedV001Data(Database db) {
 }
 
 void main() {
-  test('migrate menaikkan user_version 0 -> 2 dan membuat 12 tabel', () {
+  test('migrate menaikkan user_version 0 -> 3 dan membuat 12 tabel', () {
     final db = sqlite3.openInMemory();
     addTearDown(db.close);
     db.execute('PRAGMA foreign_keys = ON');
@@ -104,7 +113,7 @@ void main() {
     migrate(db);
 
     expect(db.userVersion, currentSchemaVersion);
-    expect(db.userVersion, 2);
+    expect(db.userVersion, 3);
     expect(_count(db, 'table'), 12);
     expect(_count(db, 'trigger'), 13);
     expect(foreignKeyViolations(db), isEmpty);
@@ -122,7 +131,7 @@ void main() {
     migrate(db);
     migrate(db);
 
-    expect(db.userVersion, 2);
+    expect(db.userVersion, currentSchemaVersion);
     expect(_count(db, 'table'), tablesAfterFirst);
     expect(_count(db, 'trigger'), triggersAfterFirst);
   });
@@ -147,7 +156,7 @@ void main() {
     expect(db.userVersion, currentSchemaVersion + 1);
   });
 
-  test('migrate 1 -> 2 menjaga seluruh data v001 dan sell_price default 0', () {
+  test('migrate 1 -> 3 menjaga seluruh data v001 dan sell_price default 0', () {
     final db = sqlite3.openInMemory();
     addTearDown(db.close);
     db.execute('PRAGMA foreign_keys = ON');
@@ -182,8 +191,8 @@ void main() {
 
     migrate(db);
 
-    expect(db.userVersion, 2);
     expect(db.userVersion, currentSchemaVersion);
+    expect(db.userVersion, 3);
 
     // Data v001 tidak boleh berubah sedikit pun.
     expect(_rows(db, 'SELECT * FROM products ORDER BY id'), productsBefore);
@@ -229,6 +238,99 @@ void main() {
 
     expect(foreignKeyViolations(db), isEmpty);
     expect(db.select('PRAGMA integrity_check').first.columnAt(0), 'ok');
-    expect(db.select('PRAGMA user_version').first.columnAt(0), 2);
+    expect(db.select('PRAGMA user_version').first.columnAt(0), 3);
+  });
+
+  test('migrate 2 -> 3 menormalkan phone dan memasang batas unik', () {
+    final db = sqlite3.openInMemory();
+    addTearDown(db.close);
+    db.execute('PRAGMA foreign_keys = ON');
+
+    _applyV001(db);
+    _seedV001Data(db);
+    _applyV002(db);
+
+    void insertCustomer(String id, String? phone) {
+      db.execute(
+        'INSERT INTO customers (id, name, phone, is_active, created_at, '
+        'updated_at) VALUES (?, ?, ?, 1, ?, ?)',
+        [id, 'Pelanggan $id', phone, _t, _t],
+      );
+    }
+
+    insertCustomer('c1', '0812-3456-7890');
+    insertCustomer('c2', '+62 812 3456 7890');
+    insertCustomer('c3', '6281234567891');
+    insertCustomer('c4', '');
+    insertCustomer('c5', '021-555-0000');
+    insertCustomer('c6', null);
+
+    // FK anak harus tetap utuh setelah `customers` dibangun ulang.
+    db.execute(
+      'INSERT INTO transactions (id, invoice_number, warehouse_id, staff_id, '
+      'customer_id, status, payment_method, total_amount, paid_amount, '
+      'change_amount, created_at, updated_at) '
+      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [
+        't2',
+        'TS01-261201-0002',
+        'w1',
+        's1',
+        'c1',
+        'completed',
+        'cash',
+        5000,
+        5000,
+        0,
+        _t,
+        _t,
+      ],
+    );
+
+    migrate(db);
+
+    expect(db.userVersion, 3);
+    expect(
+      _rows(
+        db,
+        'SELECT id, phone FROM customers ORDER BY id',
+      ).map((row) => row['phone']).toList(),
+      ['6281234567890', null, '6281234567891', null, null, null],
+    );
+    expect(
+      _rows(
+        db,
+        "SELECT customer_id FROM transactions WHERE id = 't2'",
+      ).single['customer_id'],
+      'c1',
+    );
+    expect(foreignKeyViolations(db), isEmpty);
+    expect(db.select('PRAGMA integrity_check').first.columnAt(0), 'ok');
+
+    // Nomor baku wajib unik dan berformat `628...`.
+    expect(
+      () => db.execute(
+        'INSERT INTO customers (id, name, phone, created_at, updated_at) '
+        "VALUES ('c7', 'Duplikat', '6281234567890', ?, ?)",
+        [_t, _t],
+      ),
+      throwsA(isA<SqliteException>()),
+    );
+    expect(
+      () => db.execute(
+        'INSERT INTO customers (id, name, phone, created_at, updated_at) '
+        "VALUES ('c8', 'Format salah', '081234567890', ?, ?)",
+        [_t, _t],
+      ),
+      throwsA(isA<SqliteException>()),
+    );
+    expect(
+      () => db.execute(
+        'INSERT INTO customers (id, name, phone, created_at, updated_at) '
+        "VALUES ('c9', 'Tanpa nomor', NULL, ?, ?)",
+        [_t, _t],
+      ),
+      isNot(throwsA(anything)),
+    );
   });
 }

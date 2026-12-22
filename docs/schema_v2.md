@@ -79,18 +79,26 @@ Aturan barcode: **hanya** di `product_units.barcode`; tidak ada
 
 ### `customers`
 
-Tabel ada, UI ditunda.
+Tabel ada; UI pelanggan dan struk WhatsApp menyusul (backlog).
 
 | Kolom | Tipe | Null | Default | Constraint |
 |---|---|---|---|---|
 | `id` | `TEXT` | tidak | — | PK |
 | `name` | `TEXT` | tidak | — | — |
-| `phone` | `TEXT` | ya | — | — |
+| `phone` | `TEXT` | ya | — | `CHECK` baku `628...` (10-15 digit, hanya angka); indeks unik parsial `idx_customers_phone` |
 | `address` | `TEXT` | ya | — | — |
 | `notes` | `TEXT` | ya | — | — |
 | `is_active` | `INTEGER` | tidak | `1` | `CHECK (is_active IN (0,1))` |
 | `created_at` | `TEXT` | tidak | — | — |
 | `updated_at` | `TEXT` | tidak | — | — |
+
+Nomor HP disimpan baku `628...` tanpa `+`, spasi, atau tanda hubung. Indeks
+unik parsial hanya berlaku untuk nilai non-`NULL`, jadi pelanggan tanpa nomor
+tetap boleh banyak. Migrasi **v003** menormalkan data lama lewat
+`normalizePhoneNumber`: nilai yang tidak valid (kosong, nomor rumah, panjang
+di luar 10-15 digit) menjadi `NULL`, dan bila beberapa baris menjadi nomor
+yang sama, baris dengan `rowid` terkecil dipertahankan sedangkan sisanya
+`NULL`. Kebijakan ini menjaga migrasi tidak pernah gagal karena data lama.
 
 ### `staff_users`
 

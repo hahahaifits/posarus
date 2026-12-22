@@ -8,9 +8,10 @@ import '../database.dart';
 import 'rebuild.dart';
 import 'v001_init.dart';
 import 'v002_product_price.dart';
+import 'v003_customer_phone.dart';
 
 /// Versi skema terbaru yang dikenal aplikasi ini.
-const int currentSchemaVersion = v002Version;
+const int currentSchemaVersion = v003Version;
 
 /// Menaikkan `PRAGMA user_version` dari versi saat ini ke
 /// [currentSchemaVersion].
@@ -37,6 +38,19 @@ void migrate(Database db) {
   }
   if (from < v002Version) {
     _apply(db, v002Version, v002Statements);
+  }
+  if (from < v003Version) {
+    // Rebuild butuh `PRAGMA foreign_keys = OFF` di luar transaksi, jadi tidak
+    // memakai `_apply`. `setUserVersion` menjaga versi dan DDL tetap atomik.
+    rebuildTable(
+      db,
+      table: 'customers',
+      createTableSql: v003CreateCustomersSql,
+      copyDataSql: v003CopyCustomersSql,
+      statementsAfterRename: const [v003IndexSql],
+      beforeCopy: normalizeLegacyCustomerPhones,
+      setUserVersion: v003Version,
+    );
   }
 
   if (db.userVersion != currentSchemaVersion) {

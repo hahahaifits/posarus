@@ -125,7 +125,8 @@ Pintu keluar: `test/db/` lolos.
   `sqlite_master` untuk memunculkan `SQLITE_NOTADB`; koneksi ditutup bila gagal.
   `Database.inTransaction` (`BEGIN IMMEDIATE`, rollback saat error, tolak nested).
 - DDL: `tables/{master,ledger,docs}.dart` + `migrations/v001_init.dart`
-  (36 statement: 12 tabel STRICT, 11 indeks, 13 trigger). Tes membandingkan
+  (36 statement: 12 tabel STRICT, 11 indeks, 13 trigger pada v001; v003
+  menambah `idx_customers_phone`). Tes membandingkan
   statement Dart dengan `docs/schema_v2.sql` setelah normalisasi spasi/komentar.
 - `migrations/migrator.dart`: `user_version` 0 -> 1, idempoten, tolak downgrade.
   `migrations/rebuild.dart`: pola buat-salin-ganti-nama + rollback saat
@@ -134,7 +135,7 @@ Pintu keluar: `test/db/` lolos.
   cache vs `SUM` buku besar); `isStockCacheConsistent` untuk backup.
 - Tes `test/db/` (60 tes): openDb/SQLCipher, kunci salah `SQLITE_NOTADB`,
   format hex invalid, FK ON, WAL, header terenkripsi, `inTransaction`,
-  41 kontrak skema (12 tabel/11 indeks/13 trigger/FK/CHECK), migrasi, rebuild,
+  41 kontrak skema (12 tabel/11 indeks/13 trigger/FK/CHECK saat v001), migrasi, rebuild,
   audit cache sinkron vs dirusak, serta sanitasi pesan error agar DEK/SQL
   `PRAGMA key` tidak bocor.
 - Ringkasan audit: temuan **KRITIS** pada eksekusi `PRAGMA key` sudah di-patch
@@ -796,10 +797,13 @@ dan build number naik satu (`0.9.1-alpha+8` -> `0.10.0-alpha+9`).
 ### MVP ringan (rencana Bagian 5 & 7)
 - Nomor HP pelanggan baku `628...` (`phone_norm.dart`, kosong wajib `NULL`) +
   kirim struk WhatsApp manual (`wa.me`, boleh sekali jalan tanpa simpan kontak;
-  tanpa membocorkan `value_applied`/`cost_known`/ID staf). Catatan skema aktual:
-  `customers.is_active` sudah ada, tetapi `customers.phone` saat ini masih
-  nullable tanpa `UNIQUE` dan tanpa `CHECK` format `628...` -> rapikan lewat
-  migrasi bernomor lanjutan sebelum UI pelanggan/struk.
+  tanpa membocorkan `value_applied`/`cost_known`/ID staf).
+  **Skema ✅ 22 Des 2026 (v003):** `normalizePhoneNumber`
+  (`lib/core/utils/phone_norm.dart`), `customers.phone` ber-`CHECK` baku
+  `628...` (10-15 digit, hanya angka) + indeks unik parsial
+  `idx_customers_phone`; migrasi v003 menormalkan data lama (nilai tidak valid
+  atau duplikat -> `NULL`, baris `rowid` terkecil dipertahankan). **Sisa:** UI
+  pelanggan dan struk WhatsApp (butuh keputusan dependensi pembuka `wa.me`).
 - QRIS Mode 1 (offline / EMVCo client-side: ubah Tag `01` `11` -> `12`, sisipkan
   Tag `54` integer rupiah, hitung ulang CRC16-CCITT; wajib validasi CRC16 saat
   simpan `qris_static_payload` di `settings`; konfirmasi tetap manual oleh kasir).
@@ -2355,3 +2359,13 @@ dokumen arsitektur/ADR sebelum merge ke `main`.**
   toko) dan modifikasi payload QRIS tetap ditahan. Verifikasi: `git diff`
   hanya menyentuh `docs/PROGRESS.md` dan `ROADMAP.md`; tidak ada build/tes
   karena docs-only, sehingga versi tetap `0.10.0-alpha+9`.
+- 22 Desember 2026: **Skema v003 - nomor HP pelanggan baku `628...` + unik.**
+  `lib/core/utils/phone_norm.dart` (`normalizePhoneNumber`), migrasi
+  `lib/core/db/migrations/v003_customer_phone.dart` (pola rebuild
+  `docs/rules.md` §14, normalisasi Dart sebelum salin, `setUserVersion` atomik
+  di `rebuildTable`), `docs/schema_v2.sql` + `docs/schema_v2.md` sinkron, tes
+  `test/utils/phone_norm_test.dart` dan kasus migrasi 2 -> 3 (normalisasi,
+  duplikat, `CHECK`, FK utuh). Verifikasi: `dart format` 7 file (1 changed),
+  `flutter analyze` bersih, `flutter test` **553/553**. Tidak ada dependensi
+  baru; versi belum diubah (usulan `0.11.0-alpha+10` menunggu keputusan
+  pemilik sesuai `docs/rules.md` §19).

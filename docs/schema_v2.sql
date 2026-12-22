@@ -376,3 +376,43 @@ END;
 
 ALTER TABLE product_units
     ADD COLUMN sell_price INTEGER NOT NULL DEFAULT 0 CHECK (sell_price >= 0);
+
+------------------------------------------------------------------------------
+-- Migrasi v003: nomor HP pelanggan baku `628...` + unik.
+-- Normalisasi data lama (nilai tidak valid/duplikat menjadi NULL, baris
+-- `rowid` terkecil dipertahankan) dijalankan di
+-- `lib/core/db/migrations/v003_customer_phone.dart` sebelum penyalinan data.
+------------------------------------------------------------------------------
+
+CREATE TABLE customers__rebuild (
+    id         TEXT    PRIMARY KEY NOT NULL,
+    name       TEXT    NOT NULL,
+    phone      TEXT,
+    address    TEXT,
+    notes      TEXT,
+    is_active  INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+    created_at TEXT    NOT NULL,
+    updated_at TEXT    NOT NULL,
+    CHECK (
+        phone IS NULL
+        OR (
+            length(phone) BETWEEN 10 AND 15
+            AND phone GLOB '628*'
+            AND phone NOT GLOB '*[^0-9]*'
+        )
+    )
+) STRICT;
+
+INSERT INTO customers__rebuild (
+    id, name, phone, address, notes, is_active, created_at, updated_at
+)
+SELECT id, name, phone, address, notes, is_active, created_at, updated_at
+FROM customers;
+
+DROP TABLE customers;
+
+ALTER TABLE customers__rebuild RENAME TO customers;
+
+CREATE UNIQUE INDEX idx_customers_phone
+    ON customers (phone)
+    WHERE phone IS NOT NULL;
