@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 0.10.0-alpha+9
+version: 0.11.0-alpha+10
 
 environment:
   sdk: ^3.14.3
@@ -48,6 +48,10 @@ dependencies:
   # Dialog simpan SAF Android untuk mengekspor `.enc` ke folder pilihan
   # pengguna (Download/kartu SD) lewat stream, bukan ke RAM.
   flutter_file_dialog: ^3.3.8
+  # Membuka tautan `wa.me` struk WhatsApp di aplikasi eksternal
+  # (Android/Windows). Tidak memakai `canLaunchUrl`, jadi tidak perlu
+  # `<queries>` di manifest.
+  url_launcher: ^6.3.3
 
 dev_dependencies:
   flutter_test:

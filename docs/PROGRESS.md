@@ -41,6 +41,7 @@ Legenda: ✅ selesai | ▶ sedang dikerjakan | ⏭ berikutnya | ⬜ nanti | ⛔ 
 | `0.9.0-alpha` | Fondasi rilis signed & offline-strict | ✅ | 420/420; `2621ec4`; APK arm64 30.752.958 byte + EXE |
 | `0.9.1-alpha+8` | Pemilih berkas `.enc` + restore Android SAF | ✅ | 444/444; `ca03bf6` + `0093251`; APK arm64 30.757.123 byte |
 | `0.10.0-alpha+9` | Buka Cepat (vault harian) + ekspor `.enc` | ✅ | 550/550; `d75e611` + `cbd2f5b` + `c9d4f39`; APK arm64 30.922.300 byte |
+| `0.11.0-alpha+10` | Skema v003 (nomor HP pelanggan) + struk WhatsApp | ✅ di branch, uji fisik ⬜ | 563/563; `bd78bb2` + branch `feat/wa-receipt`; APK arm64 30.923.301 byte |
 
 ## Bagian 0: Scaffold proyek, folder, dependensi ✅
 - Proyek Flutter `kasir_app`: folder `docs/ spike/ lib/core lib/domain lib/features test/`.
@@ -792,6 +793,48 @@ dan build number naik satu (`0.9.1-alpha+8` -> `0.10.0-alpha+9`).
 - **Batas sesi:** hanya `docs/PROGRESS.md`, `README.md`, `pubspec.yaml`,
   `kAppVersion`, dan tes versi yang berubah; tidak ada perubahan skema.
 
+## ✅ 0.11.0-alpha+10 — Skema v003 + Struk WhatsApp (22 Des 2026)
+
+Status 22 Des 2026: **selesai di branch `feat/wa-receipt`, belum di-commit**
+(HEAD `bd78bb2`), menunggu uji fisik Infinix untuk `wa.me` dan pengukuran cold
+start APK rilis. Perubahan skema + dependensi baru tergolong perubahan besar
+menurut `docs/rules.md` §19, sehingga titik ke-2 naik dan build number +1
+(`0.10.0-alpha+9` -> `0.11.0-alpha+10`).
+
+- **Skema v003 (nomor HP pelanggan):** `bd78bb2`. `normalizePhoneNumber`
+  (`lib/core/utils/phone_norm.dart`) membakukan `0812...`/`812...`/`+62...`
+  menjadi `628...`; `customers` dibangun ulang dengan `CHECK` format (10-15
+  digit, hanya angka) + indeks unik parsial `idx_customers_phone`; migrasi
+  menormalkan data lama (tidak valid/duplikat -> `NULL`, `rowid` terkecil
+  dipertahankan). `docs/schema_v2.sql` + `docs/schema_v2.md` sinkron.
+- **Struk WhatsApp:** `url_launcher: ^6.3.3` (tanpa izin baru, tanpa
+  `<queries>`, tanpa `canLaunchUrl`) membuka
+  `https://wa.me/<628...>?text=...` dari dialog struk
+  (`lib/features/pos/wa_receipt.dart`, `receipt_dialog.dart`). Nomor diisi
+  manual per transaksi, **tidak disimpan** ke DB.
+- **Fallback Salin struk:** tombol `Clipboard` tanpa dependensi, dipakai bila
+  WhatsApp tidak terpasang, tautan gagal dibuka, atau struk melebihi
+  `kMaxWhatsAppUrlLength` (1.900 karakter) agar kasir tidak menunggu tautan
+  yang pasti ditolak.
+- **Privasi struk:** hanya nama toko, invoice, item, total, dibayar, dan
+  kembalian. Peringatan `stockShortage`, `value_applied`/`cost_known`, serta ID
+  staf tidak ikut terkirim (diuji).
+- **Tes restore `.enc` v2 -> v3:** `test/backup/restore_service_test.dart`
+  memulihkan paket ber-`user_version` 2, membuka sesi (`openDb` + `migrate`),
+  lalu memastikan `user_version` 3, `phone` ternormalisasi, FK bersih, dan
+  nomor duplikat ditolak indeks unik.
+- **Versi:** `pubspec.yaml` `0.11.0-alpha+10`, `kAppVersion '0.11.0-alpha'`,
+  tes Pengaturan disesuaikan. `README.md` **tidak diubah** pada sesi ini
+  (dikelola manual pemilik di GitHub).
+- **Verifikasi rilis:** `dart format` 168 file (0 changed), `flutter analyze`
+  bersih, `flutter test` **563/563**, APK release signed `arm64-v8a`
+  **30.923.301 byte** (+1.001 dari `30.922.300`), `aapt` tetap 3 izin
+  (`CAMERA`, `USE_BIOMETRIC`, `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`),
+  build Windows `posarus.exe` + `url_launcher_windows_plugin.dll`
+  (98.304 byte) hijau offline tanpa NuGet.
+- **Sisa terbuka:** UI pelanggan (form + daftar) belum ada, uji fisik `wa.me`
+  dan cold start APK rilis menunggu perangkat Infinix.
+
 ## Backlog Lanjutan (di luar alur aktif Bagian 0–8)
 
 ### MVP ringan (rencana Bagian 5 & 7)
@@ -802,8 +845,12 @@ dan build number naik satu (`0.9.1-alpha+8` -> `0.10.0-alpha+9`).
   (`lib/core/utils/phone_norm.dart`), `customers.phone` ber-`CHECK` baku
   `628...` (10-15 digit, hanya angka) + indeks unik parsial
   `idx_customers_phone`; migrasi v003 menormalkan data lama (nilai tidak valid
-  atau duplikat -> `NULL`, baris `rowid` terkecil dipertahankan). **Sisa:** UI
-  pelanggan dan struk WhatsApp (butuh keputusan dependensi pembuka `wa.me`).
+  atau duplikat -> `NULL`, baris `rowid` terkecil dipertahankan).
+  **Struk WhatsApp ✅ 22 Des 2026:** tombol **Kirim via WhatsApp** memakai
+  `url_launcher ^6.3.3` (`wa.me/<628...>?text=...`) dengan fallback
+  **Salin struk** (`Clipboard`); nomor opsional sekali pakai dan tidak disimpan
+  ke DB, tautan dibatasi `kMaxWhatsAppUrlLength` (1.900 karakter).
+  **Sisa:** UI pelanggan (form + daftar) dan uji fisik `wa.me` di Infinix.
 - QRIS Mode 1 (offline / EMVCo client-side: ubah Tag `01` `11` -> `12`, sisipkan
   Tag `54` integer rupiah, hitung ulang CRC16-CCITT; wajib validasi CRC16 saat
   simpan `qris_static_payload` di `settings`; konfirmasi tetap manual oleh kasir).
@@ -2369,3 +2416,18 @@ dokumen arsitektur/ADR sebelum merge ke `main`.**
   `flutter analyze` bersih, `flutter test` **553/553**. Tidak ada dependensi
   baru; versi belum diubah (usulan `0.11.0-alpha+10` menunggu keputusan
   pemilik sesuai `docs/rules.md` §19).
+- 22 Desember 2026: **Struk WhatsApp + kenaikan versi `0.11.0-alpha+10`** di
+  branch `feat/wa-receipt` (HEAD `bd78bb2`, belum di-commit). Audit
+  `url_launcher`: `pub add --dry-run` hanya menambah 8 paket `url_launcher*`
+  (paket inti tetap), `url_launcher_android` tanpa izin/`<queries>`, dan
+  `url_launcher_windows` memakai `ShellExecuteW` tanpa fetch NuGet. Implementasi:
+  `lib/features/pos/wa_receipt.dart` (teks, URI, pembuka/penyalin) +
+  `receipt_dialog.dart` (nomor opsional sekali pakai, fallback **Salin struk**,
+  batas tautan 1.900 karakter) + injeksi `openUrl`/`copyText` di `PosScreen`.
+  Tes: `test/features/wa_receipt_test.dart`, tiga widget test struk di
+  `test/features/pos_screen_test.dart`, dan tes restore paket v2 -> v3.
+  Versi naik ke `0.11.0-alpha+10` (`pubspec.yaml` + `kAppVersion '0.11.0-alpha'`
+  + tes Pengaturan); `README.md` tidak diubah karena dikelola manual pemilik.
+  Verifikasi: `dart format` 168 file (0 changed), analyze
+  bersih, `flutter test` **563/563**, APK arm64 **30.923.301** byte, Windows
+  `url_launcher_windows_plugin.dll` 98.304 byte.

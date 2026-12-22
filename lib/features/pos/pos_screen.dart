@@ -17,6 +17,8 @@ import 'continuous_scan_screen.dart';
 import 'pos_cart_dialogs.dart';
 import 'pos_controller.dart';
 import 'pos_history_screen.dart';
+import 'receipt_dialog.dart';
+import 'wa_receipt.dart';
 
 /// Jeda singkat setelah ketikan terakhir sebelum barcode dicoba ditambahkan.
 ///
@@ -31,6 +33,8 @@ class PosScreen extends StatefulWidget {
     required this.session,
     this.service,
     this.scanCamera,
+    this.openUrl,
+    this.copyText,
   });
 
   final AppSession session;
@@ -38,6 +42,12 @@ class PosScreen extends StatefulWidget {
 
   /// Kamera layar scan barcode; diinjeksi pada tes, `null` = kamera asli.
   final ContinuousScanCamera? scanCamera;
+
+  /// Pembuka tautan struk WhatsApp; diinjeksi pada tes, `null` = url_launcher.
+  final ExternalUrlOpener? openUrl;
+
+  /// Penyalin teks struk; diinjeksi pada tes, `null` = `Clipboard`.
+  final TextCopier? copyText;
 
   @override
   State<PosScreen> createState() => _PosScreenState();
@@ -348,74 +358,11 @@ class _PosScreenState extends State<PosScreen> {
           const SingleActivator(LogicalKeyboardKey.escape): () =>
               navigator.pop(),
         },
-        child: AlertDialog(
-          title: const Text('Struk Pembayaran'),
-          content: SizedBox(
-            width: 420,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    receipt.invoiceNumber,
-                    style: Theme.of(context).textTheme.titleSmall,
-                  ),
-                  const Divider(),
-                  for (final line in receipt.lines)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 6),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: Text(
-                              '${line.productName} (${line.unitName})',
-                            ),
-                          ),
-                          Text('${line.qty} x ${formatRupiah(line.unitPrice)}'),
-                          const SizedBox(width: 8),
-                          Text(formatRupiah(line.lineTotal)),
-                        ],
-                      ),
-                    ),
-                  const Divider(),
-                  _AmountRow(
-                    label: 'Total',
-                    value: formatRupiah(receipt.totalAmount),
-                    emphasize: true,
-                  ),
-                  _AmountRow(
-                    label: 'Dibayar',
-                    value: formatRupiah(receipt.paidAmount),
-                  ),
-                  _AmountRow(
-                    label: 'Kembalian',
-                    value: formatRupiah(receipt.changeAmount),
-                    emphasize: true,
-                  ),
-                  if (receipt.stockShortage) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      'Peringatan: stok produk ini tercatat minus. Periksa stok '
-                      'fisik lewat opname.',
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
-          actions: [
-            FilledButton(
-              key: const Key('receipt-done'),
-              autofocus: true,
-              onPressed: () => navigator.pop(),
-              child: const Text('Selesai'),
-            ),
-          ],
+        child: ReceiptDialog(
+          storeName: widget.session.storeName,
+          receipt: receipt,
+          openUrl: widget.openUrl ?? openExternalUrl,
+          copyText: widget.copyText ?? copyTextToClipboard,
         ),
       ),
     );
@@ -790,34 +737,6 @@ class _PosScreenState extends State<PosScreen> {
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _AmountRow extends StatelessWidget {
-  const _AmountRow({
-    required this.label,
-    required this.value,
-    this.emphasize = false,
-  });
-
-  final String label;
-  final String value;
-  final bool emphasize;
-
-  @override
-  Widget build(BuildContext context) {
-    final style = emphasize
-        ? Theme.of(context).textTheme.titleMedium
-        : Theme.of(context).textTheme.bodyMedium;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Row(
-        children: [
-          Expanded(child: Text(label, style: style)),
-          Text(value, style: style),
-        ],
       ),
     );
   }

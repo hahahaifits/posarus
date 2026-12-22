@@ -2,7 +2,7 @@
 
 - **Status:** Hidup; diperbarui 22 Desember 2026 (Buka Cepat / `os_keystore`).
 - **Lingkup:** aplikasi kasir standalone Android + Windows, 100% offline.
-  Backend, cloud sync, mode LAN, dan printer thermal belum ada pada rilis 0.10.0.
+  Backend, cloud sync, mode LAN, dan printer thermal belum ada pada rilis 0.11.0.
   Buka Cepat hanya aktif di Android; Windows tetap kata sandi admin.
 - **Rujukan:** `docs/architecture.md` §6, §11; `docs/rules.md` §17;
   `docs/adr/0001`-`0004`.

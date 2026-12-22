@@ -35,7 +35,7 @@ import 'flutter_secure_storage_device_key_vault.dart';
 
 /// Versi aplikasi yang ditampilkan di Pengaturan dan ditulis ke manifest
 /// cadangan/diagnostik. Ubah bersama `version:` di `pubspec.yaml`.
-const String kAppVersion = '0.10.0-alpha';
+const String kAppVersion = '0.11.0-alpha';
 
 /// Nama file metadata kunci.
 const String kAuthMetaFileName = 'auth_meta.json';

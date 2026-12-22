@@ -3,13 +3,19 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kasir_app/core/crypto/aead.dart';
 import 'package:kasir_app/core/crypto/auth_meta.dart';
 import 'package:kasir_app/core/db/database.dart';
 import 'package:kasir_app/core/db/migrations/migrator.dart';
+import 'package:kasir_app/core/db/migrations/rebuild.dart';
+import 'package:kasir_app/core/db/migrations/v001_init.dart';
+import 'package:kasir_app/core/db/migrations/v002_product_price.dart';
 import 'package:kasir_app/domain/backup/backup_errors.dart';
 import 'package:kasir_app/domain/backup/backup_io.dart';
 import 'package:kasir_app/domain/backup/backup_package.dart';
+import 'package:kasir_app/domain/backup/backup_service.dart';
 import 'package:kasir_app/domain/backup/restore_service.dart';
+import 'package:sqlite3/sqlite3.dart';
 
 import '_support.dart';
 
@@ -581,5 +587,98 @@ void main() {
       equals(baseline),
     );
     expect(hasAutoBackupFile(fixture.root), isFalse);
+  });
+
+  test('restore paket skema v002 lalu buka sesi memigrasi ke v003 dan '
+      'menormalkan nomor pelanggan', () async {
+    // Paket lama: DB v002 (v001 + ALTER sell_price) dengan nomor HP mentah.
+    final sourceRoot = await Directory.systemTemp.createTemp(
+      'posarus_v2_package_',
+    );
+    addTearDown(() async {
+      if (await sourceRoot.exists()) {
+        await sourceRoot.delete(recursive: true);
+      }
+    });
+    final sourceDbPath = joinPath(sourceRoot.path, 'v2.db');
+    final sourceAuthMetaPath = joinPath(sourceRoot.path, 'auth_meta.json');
+    final dek = const Aead().generateKey();
+    final dekHex = bytesToHex(dek);
+    const packagePassword = 'admin-pass-123';
+
+    final legacy = openDb(sourceDbPath, dekHex: dekHex);
+    for (final statement in v001Statements) {
+      legacy.execute(statement);
+    }
+    for (final statement in v002Statements) {
+      legacy.execute(statement);
+    }
+    legacy.userVersion = 2;
+    seedBackupData(legacy);
+    legacy.execute(
+      'INSERT INTO customers (id, name, phone, is_active, created_at, '
+      'updated_at) VALUES (?, ?, ?, 1, ?, ?)',
+      ['c1', 'Bu Sri', '0812-3456-7890', fixtureTime, fixtureTime],
+    );
+    await saveAuthMetaAtomically(
+      sourceAuthMetaPath,
+      await const AuthMetaService().create(
+        adminPassword: packagePassword,
+        recoveryKey: 'recovery-secret-123',
+        dek: dek,
+        iterations: 1000,
+      ),
+    );
+    final packagePath = joinPath(sourceRoot.path, 'v2.enc');
+    final backup = await BackupService(clock: fixtureClock()).createBackup(
+      db: legacy,
+      dekHex: dekHex,
+      authMetaPath: sourceAuthMetaPath,
+      outputPath: packagePath,
+      appVersion: '0.10.0-alpha+9',
+    );
+    expect(backup.manifest.userVersion, 2);
+    legacy.close();
+
+    final target = await BackupFixture.create(label: 'v2-restore');
+    addTearDown(target.dispose);
+    await target.closeDb();
+    final tempRoot = await Directory(joinPath(target.root.path, 'temp'))
+        .create();
+
+    final restored = await RestoreService(clock: fixtureClock()).restore(
+      packagePath: packagePath,
+      databasePath: target.dbPath,
+      authMetaPath: target.authMetaPath,
+      packagePassword: packagePassword,
+      activeDbDekHex: target.dekHex,
+      tempRoot: tempRoot,
+    );
+    // Paket dipulihkan apa adanya; migrasi berjalan saat sesi dibuka. DB hasil
+    // restore memakai kunci paket (auth_meta ikut dipulihkan).
+    expect(restored.userVersion, 2);
+
+    final reopened = openDb(target.dbPath, dekHex: dekHex);
+    addTearDown(reopened.close);
+    expect(readUserVersion(reopened), 2);
+
+    migrate(reopened);
+
+    expect(readUserVersion(reopened), currentSchemaVersion);
+    expect(
+      reopened
+          .select("SELECT phone FROM customers WHERE id = 'c1'")
+          .single['phone'],
+      '6281234567890',
+    );
+    expect(foreignKeyViolations(reopened), isEmpty);
+    expect(
+      () => reopened.execute(
+        'INSERT INTO customers (id, name, phone, created_at, updated_at) '
+        "VALUES ('c2', 'Duplikat', '6281234567890', ?, ?)",
+        [fixtureTime, fixtureTime],
+      ),
+      throwsA(isA<SqliteException>()),
+    );
   });
 }
