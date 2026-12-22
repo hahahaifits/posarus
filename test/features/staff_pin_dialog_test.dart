@@ -100,4 +100,99 @@ void main() {
 
     expect(find.textContaining('PIN petugas ini belum diatur'), findsOneWidget);
   });
+
+  testWidgets('6 digit langsung auto-submit tepat sekali', (
+    WidgetTester tester,
+  ) async {
+    var calls = 0;
+    bool? result;
+    await tester.pumpWidget(
+      _host(
+        onVerify: (_) async {
+          calls++;
+          return const StaffPinCheck(
+            outcome: StaffPinOutcome.verified,
+            failedAttempts: 0,
+          );
+        },
+        onResult: (value) => result = value,
+      ),
+    );
+
+    await tester.tap(find.text('Buka PIN'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '123456');
+    await tester.pump();
+
+    expect(calls, 1);
+    // Rebuild status sukses tidak boleh mengirim ulang.
+    await tester.pump();
+    expect(calls, 1);
+
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pumpAndSettle();
+    expect(result, isTrue);
+    expect(find.text('PIN Admin'), findsNothing);
+  });
+
+  testWidgets('6 digit salah auto-submit sekali lalu input baru dicoba lagi', (
+    WidgetTester tester,
+  ) async {
+    var calls = 0;
+    await tester.pumpWidget(
+      _host(
+        onVerify: (_) async {
+          calls++;
+          return StaffPinCheck(
+            outcome: StaffPinOutcome.rejected,
+            failedAttempts: calls,
+          );
+        },
+        onResult: (_) {},
+      ),
+    );
+
+    await tester.tap(find.text('Buka PIN'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '111111');
+    await tester.pump();
+    expect(calls, 1);
+
+    // Rebuild/shake tidak mengirim ulang; setelah titik dikosongkan, input
+    // 6 digit berikutnya boleh memicu satu verifikasi baru.
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+    expect(calls, 1);
+    await tester.enterText(find.byType(TextField), '222222');
+    await tester.pump();
+    expect(calls, 2);
+  });
+
+  testWidgets('di bawah batas 6 digit tidak auto-submit', (
+    WidgetTester tester,
+  ) async {
+    var calls = 0;
+    await tester.pumpWidget(
+      _host(
+        onVerify: (_) async {
+          calls++;
+          return StaffPinCheck(
+            outcome: StaffPinOutcome.rejected,
+            failedAttempts: calls,
+          );
+        },
+        onResult: (_) {},
+      ),
+    );
+
+    await tester.tap(find.text('Buka PIN'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '1234');
+    await tester.pump();
+    expect(calls, 0);
+
+    await tester.tap(find.text('Setujui'));
+    await tester.pump();
+    expect(calls, 1);
+  });
 }

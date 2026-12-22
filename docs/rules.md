@@ -273,6 +273,95 @@ Setiap koneksi baru:
 - Dilarang memakai `sqlcipher_flutter_libs`, `sqlite3_flutter_libs`, `sqflite`,
   atau `sqlcipher_library_windows`.
 
+### 17.1 Buka Cepat (vault harian terpisah, Android)
+
+Buka Cepat adalah opt-in eksplisit; ia **bukan** slot ketiga di
+`auth_meta.json`. Bentuk `auth_meta.json` (`schema_version: 1`, slot `admin` +
+`recovery`), header/paket `.enc`, `kPbkdf2DefaultIterations` 600000, dan
+`pin_service.dart` tidak boleh berubah karena fitur ini.
+
+- **Pagar kriptografi tetap di OS.** Entri DEK disimpan di secure storage
+  perangkat yang dikunci biometrik/kunci layar. Siapa pun yang bisa membuka
+  kunci layar perangkat dapat membuka data toko; kata sandi admin tetap
+  berlaku sebagai cadangan.
+- **Pemisahan namespace wajib.** Entri DEK di `posarus_device_vault_v1`
+  (kunci `posarus.device_vault.entry.v1`); status opt-in dan penanda
+  keberadaan yang non-rahasia di `posarus_device_vault_meta_v1` (kunci
+  `posarus.device_vault.enabled.v1` dan `posarus.device_vault.present.v1`).
+  Jangan mencampur keduanya.
+- **Namespace biometrik tidak boleh disentuh saat opt-in mati.**
+  `hasEntry()`/`containsKey()`/`initialize()` dapat memunculkan
+  `BiometricPrompt` liar, jadi status login wajib memeriksa opt-in lebih dulu
+  dan berhenti tanpa membuka namespace biometrik bila opt-in `false`.
+- **Probe memakai opsi metadata non-enforcing.** `MethodChannel` resmi plugin
+  (`plugins.it_nomads.com/flutter_secure_storage`) hanya boleh dipanggil untuk
+  `isBiometricAvailable`/`isDeviceSecure`; jangan membuat channel atau kode
+  native baru. Opsi biometrik penuh pada probe membuat tombol Buka Cepat tampak
+  abu-abu di perangkat fisik.
+- **Operasi hapus tidak boleh memicu prompt.** Di jalur `clear()`,
+  `containsKey()` dan `delete()` memakai opsi non-enforcing
+  (`enforceBiometrics: false`) dengan namespace dan algoritma yang sama;
+  `store`/`read`/`hasEntry` tetap memakai opsi penuh (`enforceBiometrics: true`,
+  `requireBiometricsPerOperation: true`).
+- **Pengikat entri = SHA-256 byte mentah `auth_meta.json`.** Fingerprint tidak
+  cocok berarti entri dibuang dan pengguna kembali ke kata sandi admin; tidak
+  ada fallback diam-diam. Entri wajib dihapus pada: setup toko baru, ganti kata
+  sandi admin, reset kata sandi dengan recovery key, restore `.enc`, serta
+  kegagalan vault (entri rusak, `PlatformException`/`InvalidKeyException`,
+  pengikat tidak cocok).
+- **Urutan pembersihan:** `setOptedIn(false)` lebih dulu (namespace metadata,
+  tanpa prompt), lalu `clear()` entri DEK. Jangan membalik urutan ini.
+- **Sakelar tunggal.** Hanya satu toggle ON/OFF di Pengaturan; menyalakan
+  maupun mematikan wajib dikonfirmasi kata sandi admin yang diverifikasi di
+  lapisan domain (`unwrapDek`), bukan di UI. Tidak ada tombol "Atur Ulang Buka
+  Cepat" terpisah; pembersihan otomatis saat entri rusak/kunci layar dicabut
+  tetap dipertahankan.
+- **Prompt otomatis di layar Login** hanya boleh berjalan bila
+  `supported && optedIn && hasEntry && !entryInvalid`, paling banyak sekali per
+  layar login, dijadwalkan lewat `addPostFrameCallback` + `scheduleFrame()`.
+  Reset izin prompt hanya pada `paused`/`hidden` -> `resumed`; transisi
+  `inactive -> resumed` (dialog sistem/notifikasi) **tidak** mereset.
+- **State tawaran bukan rahasia.** `fast_unlock_offer_state.json`
+  (`schema_version: 1`, `offers_shown`, `done`) di folder data aplikasi, di luar
+  `auth_meta.json` dan `.enc`. Tawaran #1 = halaman penuh setelah rangkaian
+  setup toko baru (formulir, PIN opsional, kunci pemulihan), sebelum beranda;
+  tawaran #2 = dialog sekali di beranda pada login kata sandi berikutnya bila
+  #1 dilewati.
+- **Non-Android** (Windows/host tes) melaporkan
+  `DeviceVaultUnavailableCode.platform`, vault nonaktif, dan login memakai
+  kata sandi admin. Kode Android lain (`no_device_lock`, `no_enrollment`,
+  `no_hardware`, `hw_unavailable`, `permission`, `plugin_missing`,
+  `keystore_invalidated`, `unknown`) ditampilkan sebagai baris `Kode: <kode>`
+  tanpa pesan mentah plugin.
+- **DEK tidak pernah keluar dari domain** dan buffer 32 byte wajib di-zero
+  setelah dipakai. Manifest aplikasi menambah `android.permission.USE_BIOMETRIC`
+  di samping `CAMERA` yang sudah ada, dengan `android:allowBackup="false"`;
+  tanpa izin jaringan atau penyimpanan legacy.
+
+### 17.2 PIN admin dan dialog PIN staf
+
+- **Ganti/atur PIN admin bersifat sekuensial.** Saat PIN sudah ada, verifikasi
+  kata sandi admin (PBKDF2 600.000) dijalankan **lebih dulu** dan harus
+  berhasil; derivasi PIN baru dijalankan setelahnya. Dilarang
+  paralel/spekulatif: kata sandi salah tidak boleh mengubah PIN lama maupun
+  membuang komputasi. Tahap (`verifyingPassword`, `savingPin`) wajib
+  ditampilkan sebagai teks loading yang berbeda.
+- **Dialog PIN staf auto-submit pada batas panjang.** Saat input mencapai
+  `kPinMaxLength` (6 digit), verifikasi langsung dipicu tanpa menekan tombol.
+  Wajib ada guard sekali-jalan agar rebuild tidak mengirim ganda; guard direset
+  saat isian dikosongkan atau verifikasi gagal. Format tetap divalidasi
+  `PinService` (4-6 angka) sebelum verifikasi.
+- PIN staf tetap **otorisasi UI + jejak audit**, bukan enkripsi, dan tunduk
+  pada `failed_attempts`/`locked_until` (§17).
+
+### 17.3 Prasyarat build Windows
+
+`flutter_secure_storage_windows 4.2.2` (transitif dari
+`flutter_secure_storage`) membutuhkan komponen **C++ ATL** (`atlmfc`) pada
+Visual Studio Build Tools 2022; tanpa `atlbase.h`/`atlstr.h`/`atls.lib`,
+`flutter build windows --release` gagal `C1083`. Ini prasyarat toolchain, bukan
+izin menambah kode native kustom ke proyek.
+
 ## 18. Invariant DB yang harus dijaga
 
 - `stock_movements` append-only.

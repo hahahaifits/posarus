@@ -419,6 +419,43 @@ void main() {
   );
 
   test(
+    'restore dengan sesi mematikan opt-in Buka Cepat tanpa memeriksa entri',
+    () async {
+      final vault = FakeDeviceVault()
+        ..optedIn = true
+        ..binding = 'a' * 64
+        ..dek = Uint8List.fromList(List<int>.filled(32, 5));
+      final vaultService = StoreBackupService(
+        deviceVault: vault,
+        settings: settings,
+        clock: clock,
+        appVersion: '1.2.3',
+      );
+      final backup = await vaultService.createBackup(
+        session: setup.session,
+        paths: paths,
+      );
+      final preparation = await vaultService.prepareRestore(
+        packagePath: backup.file.path,
+        adminPassword: 'password-uji-123',
+      );
+
+      await vaultService.executeRestore(
+        session: setup.session,
+        paths: paths,
+        preparation: preparation,
+      );
+
+      expect(vault.optedIn, isFalse);
+      vault.hasEntryCount = 0;
+      final status = await AppBootstrap(deviceVault: vault).deviceVaultStatus();
+      expect(status.optedIn, isFalse);
+      expect(status.canFastUnlock, isFalse);
+      expect(vault.hasEntryCount, 0);
+    },
+  );
+
+  test(
     'cadangan pengaman gagal: sesi tetap terbuka sampai dikonfirmasi',
     () async {
       final backup = await service.createBackup(

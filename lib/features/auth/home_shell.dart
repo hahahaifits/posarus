@@ -11,6 +11,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/services/app_bootstrap.dart';
+import '../../domain/services/fast_unlock_offer_store.dart';
 import '../../domain/services/store_backup_service.dart';
 import '../backup/backup_screen.dart';
 import '../pos/pos_screen.dart';
@@ -20,6 +21,7 @@ import '../settings/settings_screen.dart';
 import '../setup/setup_screen.dart';
 import '../stock/stock_screen.dart';
 import 'change_password_dialog.dart';
+import 'fast_unlock_offer_dialog.dart';
 
 class HomeShell extends StatefulWidget {
   const HomeShell({
@@ -30,6 +32,10 @@ class HomeShell extends StatefulWidget {
     required this.onChangePassword,
     required this.onRestoreComplete,
     this.showReadyBanner = false,
+    this.loadDeviceVaultStatus,
+    this.onSetDeviceVaultEnabled,
+    this.onTakeFastUnlockOffer,
+    this.onRecordFastUnlockOfferChoice,
   });
 
   final AppSession session;
@@ -42,6 +48,23 @@ class HomeShell extends StatefulWidget {
   /// True tepat setelah toko baru selesai dibuat: tampilkan banner
   /// `Aplikasi siap digunakan` sekali saja (3 detik) lalu hilang.
   final bool showReadyBanner;
+
+  /// Status Buka Cepat untuk kartu Pengaturan.
+  final Future<DeviceVaultStatus> Function()? loadDeviceVaultStatus;
+
+  /// Menyalakan/mematikan Buka Cepat dari Pengaturan.
+  ///
+  /// Kata sandi admin diverifikasi di lapisan domain; UI hanya meneruskan
+  /// input pengguna dan tidak pernah menerima DEK.
+  final Future<void> Function(bool enabled, String password)?
+  onSetDeviceVaultEnabled;
+
+  /// Penawaran Buka Cepat #2 setelah login kata sandi berikutnya.
+  final Future<FastUnlockOffer?> Function()? onTakeFastUnlockOffer;
+
+  /// Menyimpan pilihan penawaran Buka Cepat #2.
+  final Future<void> Function(FastUnlockOffer offer, bool enabled)?
+  onRecordFastUnlockOfferChoice;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -86,7 +109,51 @@ class _HomeShellState extends State<HomeShell> {
           );
       }
       _runAutoBackupCheck();
+      _maybeOfferFastUnlock();
     });
+  }
+
+  /// Menampilkan penawaran Buka Cepat #2 sekali setelah login berhasil.
+  Future<void> _maybeOfferFastUnlock() async {
+    final take = widget.onTakeFastUnlockOffer;
+    if (take == null) {
+      return;
+    }
+    FastUnlockOffer? offer;
+    try {
+      offer = await take();
+    } on Object {
+      return;
+    }
+    if (!mounted || offer == null) {
+      return;
+    }
+    final enabled = await showFastUnlockOfferDialog(context, offer: offer);
+    if (!mounted) {
+      return;
+    }
+    final record = widget.onRecordFastUnlockOfferChoice;
+    if (record != null) {
+      try {
+        await record(offer, enabled);
+      } on Object {
+        // Gagal menyimpan preferensi tidak boleh mengganggu sesi berjalan.
+      }
+    }
+    if (!mounted) {
+      return;
+    }
+    if (enabled) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Buka Cepat aktif. Kunci harian disimpan di perangkat ini.',
+            ),
+          ),
+        );
+    }
   }
 
   /// Memeriksa jadwal cadangan otomatis setelah sesi admin terbuka.
@@ -177,7 +244,12 @@ class _HomeShellState extends State<HomeShell> {
   Future<void> _openSettings(BuildContext context) async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => SettingsScreen(session: session, paths: widget.paths),
+        builder: (_) => SettingsScreen(
+          session: session,
+          paths: widget.paths,
+          loadDeviceVaultStatus: widget.loadDeviceVaultStatus,
+          onSetDeviceVaultEnabled: widget.onSetDeviceVaultEnabled,
+        ),
       ),
     );
     if (mounted) {

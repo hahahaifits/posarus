@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kasir_app/domain/services/app_bootstrap.dart';
+import 'package:kasir_app/domain/services/fast_unlock_offer_store.dart';
 import 'package:kasir_app/features/common/loading_texts.dart';
 import 'package:kasir_app/features/common/pin_dot_field.dart';
 import 'package:kasir_app/features/setup/setup_screen.dart';
@@ -15,12 +16,20 @@ void main() {
     required Future<SetupResult> Function(SetupRequest request) onSetup,
     required void Function(AppSession session) onDone,
     Future<void> Function(AppSession session, String pin)? onSetPin,
+    Future<FastUnlockOffer?> Function()? onTakeFastUnlockOffer,
+    void Function(FastUnlockOffer offer, AppSession session)? onOfferFastUnlock,
   }) async {
     await tester.binding.setSurfaceSize(const Size(900, 1600));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
       MaterialApp(
-        home: SetupScreen(onSetup: onSetup, onDone: onDone, onSetPin: onSetPin),
+        home: SetupScreen(
+          onSetup: onSetup,
+          onDone: onDone,
+          onSetPin: onSetPin,
+          onTakeFastUnlockOffer: onTakeFastUnlockOffer,
+          onOfferFastUnlock: onOfferFastUnlock,
+        ),
       ),
     );
   }
@@ -328,5 +337,86 @@ void main() {
     expect(find.byKey(const Key('pin-dot-success')), findsNothing);
     // Titik dikosongkan setelah getar error, tahap tidak berpindah.
     expect(find.text('Atur PIN Admin (Opsional)'), findsOneWidget);
+  });
+
+  testWidgets('tawaran Buka Cepat #1 diteruskan ke gerbang, bukan dialog', (
+    WidgetTester tester,
+  ) async {
+    final directory = createTestDirectory('posarus_setup_offer');
+    addTearDown(() => deleteTestDirectory(directory));
+    final result = (await tester.runAsync(
+      () => fastSetup(testPaths(directory)),
+    ))!;
+    addTearDown(result.session.lock);
+    FastUnlockOffer? offered;
+    AppSession? offeredSession;
+    AppSession? opened;
+
+    await pumpSetup(
+      tester,
+      onSetup: (_) async => result,
+      onDone: (session) => opened = session,
+      onTakeFastUnlockOffer: () async =>
+          const FastUnlockOffer(stage: FastUnlockOfferStage.setup),
+      onOfferFastUnlock: (offer, session) {
+        offered = offer;
+        offeredSession = session;
+      },
+    );
+
+    await fillForm(tester);
+    await tester.tap(find.text('Buat Toko'));
+    await pumpUntil(
+      tester,
+      () => find.text('Catat Kunci Pemulihan').evaluate().isNotEmpty,
+    );
+    await tester.tap(find.byType(Checkbox));
+    await tester.pump();
+    await tester.tap(find.text('Masuk ke Aplikasi'));
+    await tester.pumpAndSettle();
+
+    // Setup menyerahkan tawaran ke halaman penuh; tidak ada dialog di sini dan
+    // beranda belum dibuka.
+    expect(find.byKey(const Key('fast-unlock-offer-dialog')), findsNothing);
+    expect(offered?.stage, FastUnlockOfferStage.setup);
+    expect(offeredSession, same(result.session));
+    expect(opened, isNull);
+  });
+
+  testWidgets('perangkat tidak didukung: langsung ke beranda tanpa tawaran', (
+    WidgetTester tester,
+  ) async {
+    final directory = createTestDirectory('posarus_setup_offer_skip');
+    addTearDown(() => deleteTestDirectory(directory));
+    final result = (await tester.runAsync(
+      () => fastSetup(testPaths(directory)),
+    ))!;
+    addTearDown(result.session.lock);
+    AppSession? opened;
+    var offerCalls = 0;
+
+    await pumpSetup(
+      tester,
+      onSetup: (_) async => result,
+      onDone: (session) => opened = session,
+      onTakeFastUnlockOffer: () async => null,
+      onOfferFastUnlock: (_, _) => offerCalls++,
+    );
+
+    await fillForm(tester);
+    await tester.tap(find.text('Buat Toko'));
+    await pumpUntil(
+      tester,
+      () => find.text('Catat Kunci Pemulihan').evaluate().isNotEmpty,
+    );
+    await tester.tap(find.byType(Checkbox));
+    await tester.pump();
+    await tester.tap(find.text('Masuk ke Aplikasi'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('fast-unlock-offer-dialog')), findsNothing);
+    expect(offerCalls, 0);
+    expect(opened, same(result.session));
+    opened!.lock();
   });
 }

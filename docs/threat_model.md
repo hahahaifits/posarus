@@ -1,8 +1,9 @@
 # Threat model posarus (ringkas, pra-1.0)
 
-- **Status:** Hidup; diperbarui 20 Desember 2026.
+- **Status:** Hidup; diperbarui 22 Desember 2026 (Buka Cepat / `os_keystore`).
 - **Lingkup:** aplikasi kasir standalone Android + Windows, 100% offline.
-  Backend, cloud sync, mode LAN, dan printer thermal belum ada pada rilis 0.8.
+  Backend, cloud sync, mode LAN, dan printer thermal belum ada pada rilis 0.9.1.
+  Buka Cepat hanya aktif di Android; Windows tetap kata sandi admin.
 - **Rujukan:** `docs/architecture.md` §6, §11; `docs/rules.md` §17;
   `docs/adr/0001`-`0004`.
 
@@ -14,8 +15,10 @@
 | Backup `.enc` (`PSRBAK01`) | Salinan penuh data; sering disalin ke luar perangkat |
 | `auth_meta.json` | Pembungkus DEK slot `admin`/`recovery` (salt, nonce, ciphertext) |
 | Kata sandi admin + recovery key | Satu-satunya jalan membuka DEK; recovery key hilang = data hilang |
-| DEK 32 byte | Kunci SQLCipher; hanya boleh hidup di RAM selama sesi |
+| DEK 32 byte | Kunci SQLCipher; hidup di RAM selama sesi, atau di vault perangkat hanya bila Buka Cepat aktif |
 | PIN staf + `failed_attempts` | Otorisasi void/koreksi dan jejak audit, bukan enkripsi |
+| Entri vault Buka Cepat (Android Keystore) | DEK 32 byte yang dilindungi kunci layar/biometrik; setara kunci data toko bagi pemegang perangkat |
+| `fast_unlock_offer_state.json` | Non-rahasia: `offers_shown`/`done`; tidak boleh memuat DEK/kredensial |
 | Log/ekspor diagnostik | Performa KDF, kode error; tidak boleh memuat rahasia/data pelanggan |
 
 ## 2. Aktor ancaman realistis (perangkat warung)
@@ -48,7 +51,34 @@ paksaan fisik terhadap pemilik.
   tanpa salah satu kredensial.
 - **DEK hanya di RAM.** `AppSession` memegang buffer DEK, `withDekHex()`
   ditandai `@internal`, dan `lock()` menutup DB serta menolkan buffer. UI tidak
-  pernah menerima DEK.
+  pernah menerima DEK. Buka Cepat adalah satu-satunya pengecualian yang
+  disengaja: DEK 32 byte disimpan di secure storage perangkat hanya setelah
+  opt-in eksplisit, dan tidak pernah keluar dari lapisan domain.
+- **Buka Cepat terpisah dari `auth_meta.json`.** Entri DEK di namespace
+  `posarus_device_vault_v1` (kunci `posarus.device_vault.entry.v1`) memakai
+  `AndroidOptions.biometric(... enforceBiometrics: true,
+  requireBiometricsPerOperation: true, requireBiometricConfirmation: true,
+  biometricType: AndroidBiometricType.biometricOrDeviceCredential,
+  resetOnError: true)`; status non-rahasia di `posarus_device_vault_meta_v1`
+  (kunci `posarus.device_vault.enabled.v1`/`posarus.device_vault.present.v1`).
+  Jalur hapus (`clear()`) memakai opsi non-enforcing (`enforceBiometrics:
+  false`) sehingga tidak pernah memunculkan prompt; `store`/`read`/`hasEntry`
+  tetap memakai opsi penuh.
+- **Pengikat SHA-256 byte mentah `auth_meta.json`.** Entri hanya dipakai bila
+  pengikat cocok; ganti kata sandi admin, setup toko baru, reset recovery key,
+  atau restore `.enc` menghapus/membatalkan entri lama. Kegagalan vault selalu
+  berujung pada login kata sandi admin, tanpa fallback diam-diam.
+- **Opt-in eksplisit + konfirmasi kata sandi.** Satu toggle di Pengaturan,
+  diverifikasi di domain lewat `unwrapDek`; menyalakan menyimpan DEK pada
+  operasi yang sama, mematikan menjalankan `setOptedIn(false)` lalu `clear()`.
+  Status login tidak membuka namespace biometrik saat opt-in mati, sehingga
+  tidak ada prompt liar setelah "Lewati"/Keluar/Kunci/restore.
+- **Prompt otomatis dibatasi.** Hanya bila
+  `supported && optedIn && hasEntry && !entryInvalid`, sekali per layar login,
+  dan hanya dijadwalkan ulang setelah `paused`/`hidden` -> `resumed`.
+- **Non-Android tertutup.** Windows/host melaporkan
+  `DeviceVaultUnavailableCode.platform`; tidak ada vault dan tidak ada
+  penyimpanan DEK di disk.
 - **Backup terenkripsi + terverifikasi.** Snapshot `VACUUM INTO`, paket
   `PSRBAK01`, kunci paket dari HKDF(DEK), AAD mengikat header, manifest berisi
   hash/jumlah transaksi/`cipher_version`. Restore memakai file temp,
@@ -74,7 +104,11 @@ paksaan fisik terhadap pemilik.
 
 | Risiko | Alasan ditunda | Rencana |
 |---|---|---|
-| **`os_keystore` untuk buka harian** | Login PBKDF2 600k masih ~4-6 dtk di perangkat uji (Android ~6 dtk > target 3 dtk); menambah dependensi native dan risiko platform | Slot `os_keystore` untuk buka harian, tetap fallback kata sandi; ukur di Infinix X6528B dan perangkat kelas bawah |
+| **Kunci layar perangkat menjadi pagar data (Buka Cepat)** | Opt-in eksplisit; PIN/kata sandi perangkat sering lebih lemah dari kata sandi admin, dan perangkat bersama membuat satu kunci layar membuka toko | Diterima sebagai batas jujur + teks batas di UI; rencana RBAC membatasi Buka Cepat hanya Owner/Admin pada ponsel kasir bersama |
+| **Prompt biometrik berulang 3x setelah kunci layar baru dipasang** | Kemungkinan beberapa operasi plugin berurutan dengan `requireBiometricsPerOperation: true`; belum diukur ulang di perangkat | Ukur di perangkat nyata; jangan turunkan `enforceBiometrics`/`requireBiometricsPerOperation` pada entri DEK |
+| **Verifikasi restore `.enc` saat Buka Cepat aktif** | Jalur kode sudah menghapus entri + mematikan opt-in, tetapi belum diuji pada perangkat yang masih punya entri lama | Uji di perangkat: pastikan entri terhapus, DEK di-zero, dan login kata sandi menyiapkan ulang |
+| **Ekspor/bagikan `.enc` ke luar folder aplikasi** | Saat ini cadangan hanya di `<data>/backups`; belum ada SAF/share sheet | Tambah aksi ekspor (SAF `ACTION_CREATE_DOCUMENT`/dialog simpan Windows) tanpa membuka isi `.enc` |
+| **Windows Hello / Buka Cepat Windows** | Adapter vault hanya Android; Windows melaporkan `platform` dan tetap PBKDF2 600k | Ditunda sampai ada adapter Windows yang teruji |
 | **Kalibrasi KDF PIN** | PIN masih memakai 600.000 iterasi dan jumlah iterasi belum disimpan di `PinRecord`; jauh di atas target < 0,5 dtk | Simpan parameter iterasi di `PinRecord`, turunkan ke level sedang, uji backoff di perangkat nyata |
 | **Asesmen keamanan independen** | Belum ada anggaran/waktu sebelum pilot | Dilakukan sebelum 1.0; temuan kritis/tinggi wajib tuntas |
 | **Hash-chained audit log** | Butuh desain keyed hash/anchoring dan pemulihan | Spike kecil di 1.x |
@@ -90,6 +124,18 @@ paksaan fisik terhadap pemilik.
   memadai.
 - PIN bukan enkripsi. Siapa pun yang memegang DB + DEK dapat membuka data dan
   memodifikasi PIN/role.
+- Buka Cepat memindahkan pagar ke kunci layar/biometrik OS. Setelah opt-in,
+  siapa pun yang dapat membuka kunci perangkat dapat membuka data toko tanpa
+  kata sandi admin; kata sandi admin tetap berlaku sebagai cadangan. Kunci
+  harian tidak ikut `.enc`, tidak disinkronkan, dan dihapus saat kredensial
+  berubah atau data dipulihkan.
+- Kode alasan vault (`DeviceVaultUnavailableCode`) dan state tawaran
+  (`fast_unlock_offer_state.json`) adalah metadata non-rahasia. Mengubah state
+  tawaran hanya memengaruhi apakah penawaran ditampilkan, bukan akses data.
+- Perbandingan performa uji fisik Infinix X6528B: baseline `12.669 ms` (PIN) /
+  `12.839 ms` (kata sandi), Opsi B `3.512 ms` tetapi UI freeze, Opsi C
+  `21–47 ms` (median `29 ms`) tanpa PBKDF2. Build Windows release memerlukan
+  komponen C++ ATL di VS Build Tools 2022 (`atlstr.h`).
 - Recovery key yang hilang tidak dapat dipulihkan. Dukungan pengguna tidak
   memiliki backdoor.
 - Angka performa (login, backup, cold start) belum final sampai diukur pada

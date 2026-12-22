@@ -9,6 +9,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import '../../core/crypto/auth_meta.dart';
+import '../../core/crypto/device_key_vault.dart';
 import '../../core/crypto/recovery_key.dart';
 import '../../core/db/migrations/migrator.dart';
 import '../../core/utils/clock.dart';
@@ -20,6 +21,7 @@ import '../backup/backup_service.dart';
 import '../backup/restore_service.dart';
 import 'app_bootstrap.dart';
 import 'diagnostic_log_service.dart';
+import 'flutter_secure_storage_device_key_vault.dart';
 import 'store_settings_service.dart';
 
 /// Ekstensi paket cadangan.
@@ -256,7 +258,9 @@ class StoreBackupService {
     this.codec = const BackupPackageCodec(),
     this.authMetaService = const AuthMetaService(),
     this.maxBackupFileBytes = kMaxBackupFileBytes,
+    DeviceKeyVault? deviceVault,
   }) : clock = clock ?? Clock(),
+       deviceVault = deviceVault ?? FlutterSecureStorageDeviceKeyVault(),
        backupService = backupService ?? BackupService(clock: clock),
        restoreService = restoreService ?? RestoreService(clock: clock);
 
@@ -283,6 +287,9 @@ class StoreBackupService {
 
   /// Layanan unwrap DEK recovery dari header paket.
   final AuthMetaService authMetaService;
+
+  /// Vault Buka Cepat; entri lama dihapus setelah restore sukses.
+  final DeviceKeyVault deviceVault;
 
   /// Batas ukuran berkas paket yang dibaca saat pratinjau.
   ///
@@ -911,6 +918,9 @@ class StoreBackupService {
         schemaVersion: schemaVersion,
         durationMs: stopwatch.elapsedMilliseconds,
       );
+      // auth_meta dari paket bisa berasal dari instalasi lain: entri Buka Cepat
+      // lama tidak boleh dipakai lagi.
+      await _clearDeviceVault();
       return StoreRestoreOutcome(
         result: result,
         safetyBackupPath: safetyPath,
@@ -1054,6 +1064,7 @@ class StoreBackupService {
         schemaVersion: currentSchemaVersion,
         durationMs: stopwatch.elapsedMilliseconds,
       );
+      await _clearDeviceVault();
       return StoreRestoreOutcome(
         result: result,
         safetyBackupPath: result.autoBackupPath,
@@ -1262,6 +1273,22 @@ class StoreBackupService {
           );
     } on Object {
       // Log tidak boleh menggagalkan backup/restore.
+    }
+  }
+
+  Future<void> _clearDeviceVault() async {
+    try {
+      // `auth_meta` dari paket bisa berasal dari instalasi lain. Opt-in lokal
+      // wajib dimatikan lebih dulu (metadata non-biometrik, tanpa prompt) agar
+      // status setelah restart tidak menawarkan Buka Cepat yang sudah basi.
+      try {
+        await deviceVault.setOptedIn(false);
+      } finally {
+        await deviceVault.clear();
+      }
+    } on Object {
+      // Vault gagal dibersihkan tidak boleh menutupi restore yang sudah sukses;
+      // entri tetap tidak dipakai karena fingerprint auth_meta sudah berubah.
     }
   }
 
