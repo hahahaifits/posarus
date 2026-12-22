@@ -379,3 +379,24 @@ izin menambah kode native kustom ke proyek.
 - Semua FK memakai `ON DELETE RESTRICT` kecuali yang eksplisit di skema
   (`product_units` -> produk `CASCADE`, `transactions.customer_id` -> customer
   `SET NULL`). `stock_transfer_items` -> transfer memakai `RESTRICT`.
+
+## 19. Versi aplikasi: cek dan perbarui sebelum merge/rilis
+
+- **Wajib** sebelum merge fitur ke `main` atau membuat build rilis baru:
+  cek dan perbarui versi aplikasi sampai sinkron di `version:` di
+  `pubspec.yaml`, `kAppVersion` di `lib/domain/services/app_bootstrap.dart`,
+  serta tes/dokumen yang menyebut versi. Jangan merge/build dengan versi
+  yang basi atau tidak sinkron.
+- **Perubahan besar** (fitur baru yang mengubah alur pengguna, penambahan
+  dependensi inti, atau perubahan arsitektur/format): naikkan angka **titik
+  ke-2** lalu reset angka titik ke-3 ke `0`. Contoh:
+  `0.9.1-alpha+8` -> `0.10.0-alpha+9`.
+- **Perubahan minor** (perbaikan bug, penyesuaian UI/teks, atau peningkatan
+  kecil tanpa mengubah alur inti): naikkan angka **titik ke-3**. Contoh:
+  `0.9.1-alpha+8` -> `0.9.2-alpha+9`.
+- **Build number (`+N`)** selalu naik pada setiap build/rilis baru agar
+  `versionCode` Android tidak bentrok. Angka titik ke-1 (`n.0.0`) hanya
+  berubah untuk rilis besar/stabil atau perubahan tidak kompatibel yang
+  disetujui pemilik.
+- Kenaikan versi menunggu keputusan pemilik: agen hanya mengaudit dan
+  mengusulkan, tidak menaikkan versi diam-diam.

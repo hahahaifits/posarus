@@ -689,6 +689,67 @@ berkas `.enc` asli yang lolos di Windows tidak lagi ditolak di Android.
   `android/key.properties` maupun `.jks`/`.keystore` tidak dibaca, tidak
   disentuh, dan tidak muncul di `git status`.
 
+## ✅ Ekspor `.enc` ke luar direktori aplikasi (branch `feat/backup-export-enc`, 22 Des 2026)
+
+Status 22 Des 2026: **selesai dan sudah di-commit** di branch
+`feat/backup-export-enc` (`cbd2f5b`, "export .enc via Android SAF and Windows
+save dialog"), berbasis `main` `d75e611` dengan versi `0.9.1-alpha+8`. Fokus:
+pengguna bisa menyimpan salinan berkas cadangan `.enc` ke folder pilihan
+(mis. `Download`) tanpa membuka isinya, tanpa izin penyimpanan legacy, dan
+tanpa memuat paket 128 MiB ke RAM.
+
+- **Abstraksi & implementasi:** `lib/features/backup/backup_export_saver.dart`
+  berisi `BackupExportSaver` (antarmuka), `PlatformBackupExportSaver`,
+  `BackupExportException`/`BackupExportResult`, dan fungsi salin/validasi.
+  Plugin dialog hanya diimpor di `lib/features/backup/`; `lib/domain/` tetap
+  bebas impor plugin UI. Widget/unit test memakai saver palsu sehingga tidak
+  memanggil channel platform asli.
+- **Validasi sumber sebelum dialog:** berkas ada, ukuran <=
+  `kMaxBackupFileBytes` (128 MiB), lalu header paket dibaca lewat
+  `StoreBackupService.readBackupHeaderAuthMeta` (sumber aturan header yang
+  sama dengan alur pemulihan: magic `PSRBAK01`, versi format, header <=
+  `kBackupMaxHeaderBytes` 1 MiB, `auth_meta`). Hanya awalan berkas (magic +
+  versi + panjang header + header JSON + nonce body) yang dibaca, bukan
+  seluruh isi.
+- **Android SAF:** `flutter_file_dialog: ^3.3.8` dipanggil
+  `FlutterFileDialog.saveFile(SaveFileDialogParams(sourceFilePath, fileName))`
+  sehingga dialog `ACTION_CREATE_DOCUMENT` menyalin langsung dari berkas
+  sumber ke URI pilihan pengguna lewat stream native (input stream ->
+  `contentResolver`), bukan dari RAM. Manifest plugin kosong: **0 izin baru**
+  (tetap `CAMERA`, `USE_BIOMETRIC`, dan izin signature
+  `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` di APK). Plugin hanya untuk
+  Android/iOS; Windows memakai jalur lain.
+- **Windows:** `file_selector` `getSaveLocation` dengan filter ekstensi
+  `['enc']`, lalu `copyBackupStream` menyalin lewat
+  `source.openRead()` -> `RandomAccessFile.writeFrom` dengan pagar ukuran yang
+  sama (berkas sumber yang tumbuh melewati batas tetap ditolak). Tujuan yang
+  menunjuk berkas sumber yang sama ditolak lewat `isSameBackupFile`
+  (resolusi symlink; perbandingan tidak peka huruf di Windows) dengan pesan
+  "Berkas tujuan sama dengan berkas cadangan di aplikasi." agar cadangan
+  tidak tertimpa. Berkas tujuan parsial dihapus bila penulisan gagal.
+- **UI:** `lib/features/backup/backup_screen.dart` menambah tombol
+  **Ekspor (.enc)** (`backup-export-<nama berkas>`) pada setiap berkas
+  cadangan di folder aplikasi, plus teks penjelas bahwa salinan disimpan ke
+  folder pilihan tanpa membuka isinya. Tombol nonaktif selama operasi sibuk;
+  nama berkas hasil dialog Android di-decode dan diambil sebagai segmen
+  terakhir, dengan fallback `posarus_cadangan.enc` bila nama URI tidak layak.
+- **Verifikasi:** `dart format` **164 file (0 changed)**; `flutter analyze`
+  **No issues found!**; `flutter test` **550/550 lulus**; APK release signed
+  `arm64-v8a` **30.922.300 byte** (**+309 byte** dari `30.921.991`);
+  `flutter build windows` (`posarus.exe`) **hijau**; `aapt dump badging`
+  menunjukkan izin manifest tepat 3 (`CAMERA`, `USE_BIOMETRIC`,
+  `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`); uji fisik di Infinix X6528B
+  dan Windows aman tanpa error maupun temuan backlog baru.
+- **Pengingat evaluasi versi:** sejak `0.9.1-alpha+8` sudah ada perubahan
+  besar: **Buka Cepat** (vault harian Android) di `main` `d75e611` dan
+  **Ekspor `.enc`** di branch ini. Menurut `docs/rules.md` §19 keduanya
+  tergolong perubahan besar, sehingga perlu keputusan pemilik untuk naik ke
+  **`0.10.0-alpha+9`** (titik ke-2 naik, titik ke-3 reset, build number +1).
+  Versi **belum diubah saat audit**, tetapi **sudah dinaikkan ke
+  `0.10.0-alpha+9`** sebelum merge ke `main` (`pubspec.yaml` +
+  `kAppVersion '0.10.0-alpha'`, 22 Des 2026) sesuai `docs/rules.md` §19.
+  Audit lokasi literal versi lama ada di `### Temuan`.
+
 ## Backlog Lanjutan (di luar alur aktif Bagian 0–8)
 
 ### MVP ringan (rencana Bagian 5 & 7)
@@ -1345,6 +1406,32 @@ int divRoundHalfUp(int a, int b) {
     immutable; buffer `Uint8List` yang dapat dijangkau sudah dibersihkan di
     `finally`. Paket `.enc` mengautentikasi isi, tetapi header plaintext dapat
     diubah sebelum ditolak AEAD/manifest (gagal aman, tanpa swap).
+- **Audit lokasi versi `0.9.1-alpha` / `0.9.1-alpha+8` (22 Des 2026,
+  sebelum kenaikan versi):**
+  - **Status 22 Des 2026:** versi **sudah dinaikkan ke `0.10.0-alpha+9`**
+    (`pubspec.yaml` + `kAppVersion '0.10.0-alpha'` + tes terkait). Lokasi di
+    bawah adalah keadaan saat audit, sebelum kenaikan. `README.md` tidak
+    diubah pada sesi ini (dikelola pemilik di GitHub) dan riwayat versi lama
+    di dokumen tetap dipertahankan.
+  - Sumber versi aplikasi: `pubspec.yaml:19`
+    (`version: 0.9.1-alpha+8`) dan
+    `lib/domain/services/app_bootstrap.dart:38`
+    (`kAppVersion = '0.9.1-alpha'`).
+  - Tes yang mengunci versi: `test/features/settings_screen_test.dart:540`
+    (nama tes) dan `:556` (ekspektasi `'0.9.1-alpha'`), serta
+    `test/features/backup_export_saver_test.dart:33`
+    (`appVersion: '0.9.1-alpha'`).
+  - Metadata build lokal (di-ignore, bukan sumber): `android/local.properties:4`
+    (`flutter.versionName=0.9.1-alpha`).
+  - Dokumen pengguna: `README.md:3` (badge `0.9.1--alpha%2B8`),
+    `README.md:12` (`Current version: 0.9.1-alpha+8`),
+    `docs/architecture.md:173` (basis `0.9.1-alpha+8`), dan
+    `docs/threat_model.md:5` (rilis `0.9.1`).
+  - Contoh aturan (bukan versi aplikasi aktif): `docs/rules.md:393` dan
+    `docs/rules.md:396`, serta `AGENTS.md:37` dan `AGENTS.md:40`.
+  - Riwayat: beberapa bagian `docs/PROGRESS.md` (bagian ✅ `0.9.1-alpha+8`,
+    Catatan 22 Des 2026, dan bagian ekspor `.enc` baru).
+  Saat kenaikan versi disetujui pemilik, sinkronkan semua lokasi di atas.
 
 ## Catatan
 - 19 Desember 2026: Bagian 1 ditutup. `spike/sqlcipher_check.dart` dijadikan
@@ -2009,13 +2096,43 @@ int divRoundHalfUp(int a, int b) {
     `unknown`) diteruskan ke `DeviceVaultStatus` lalu ditampilkan sebagai baris
     `Kode: <kode>` di Pengaturan (tanpa pesan mentah). `containsKey`/`hasEntry`
     ikut memanggil `initialize()`, jadi kegagalannya dipetakan ke kode aman.
+- 22 Desember 2026: **Ekspor `.enc` ke luar direktori aplikasi** dikerjakan di
+  branch `feat/backup-export-enc` (commit `cbd2f5b`, basis `main` `d75e611`;
+  saat dikerjakan versi masih `0.9.1-alpha+8`, kini dinaikkan ke
+  `0.10.0-alpha+9`). Isi: `BackupExportSaver` +
+  `PlatformBackupExportSaver` di `lib/features/backup/backup_export_saver.dart`
+  (validasi ada/ukuran <= 128 MiB/header lewat
+  `StoreBackupService.readBackupHeaderAuthMeta`), tombol **Ekspor (.enc)** di
+  `lib/features/backup/backup_screen.dart`, Android SAF
+  `flutter_file_dialog: ^3.3.8` (`sourceFilePath`, salinan stream, 0 izin
+  baru, Android/iOS saja), dan Windows `file_selector` `getSaveLocation` +
+  salinan streaming `RandomAccessFile` yang menolak menimpa berkas sumber.
+  Verifikasi: `dart format` 164 file (0 changed), `flutter analyze` bersih,
+  `flutter test` **550/550**, APK `arm64-v8a` **30.922.300 byte** (+309 byte
+  dari `30.921.991`), build Windows `posarus.exe` hijau, izin manifest tepat 3
+  (`CAMERA`, `USE_BIOMETRIC`, `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`),
+  serta uji fisik Infinix X6528B dan Windows aman tanpa error/temuan backlog
+  baru. **Pengingat versi:** perubahan besar sejak `0.9.1-alpha+8` (Buka Cepat
+  di `main` dan Ekspor `.enc` di branch ini) **sudah dinaikkan ke
+  `0.10.0-alpha+9`** sebelum merge (22 Des 2026) sesuai `docs/rules.md` §19.
+  Rincian di bagian
+  **✅ Ekspor `.enc` ke luar direktori aplikasi**.
 
 ### Tindak lanjut uji fisik Android (22 Des 2026)
-- **Prioritas tinggi - ekspor/bagikan `.enc` ke luar folder aplikasi:**
+- ~~**Prioritas tinggi - ekspor/bagikan `.enc` ke luar folder aplikasi:**
   cadangan saat ini hanya tersimpan di `<data>/backups`. Tambahkan aksi
   ekspor/bagikan memakai SAF Android (`ACTION_CREATE_DOCUMENT`) dan dialog
   simpan Windows, atau share sheet OS; tanpa izin penyimpanan legacy dan tanpa
-  membuka isi `.enc`.
+  membuka isi `.enc`.~~ **✅ SELESAI 22 Des 2026 di branch
+  `feat/backup-export-enc` (`cbd2f5b`):** tombol **Ekspor (.enc)** menyimpan
+  salinan berkas cadangan ke folder pilihan pengguna. Android memakai SAF
+  `ACTION_CREATE_DOCUMENT` lewat `flutter_file_dialog: ^3.3.8`
+  (`sourceFilePath`, salinan stream native); Windows memakai
+  `file_selector` `getSaveLocation` lalu salinan streaming
+  `RandomAccessFile` dan menolak menimpa berkas sumber. Tanpa izin penyimpanan
+  legacy, tanpa membuka isi `.enc`, dan tanpa memicu vault biometrik. Rincian
+  di bagian **✅ Ekspor `.enc` ke luar direktori aplikasi (branch
+  `feat/backup-export-enc`, 22 Des 2026)**.
 - **Minor - prompt biometrik berulang 3x setelah kunci layar baru dipasang:**
   kemungkinan beberapa operasi plugin berurutan (`store`, `setOptedIn`,
   `containsKey`) dengan `requireBiometricsPerOperation: true`. Perlu diukur di

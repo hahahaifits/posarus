@@ -223,8 +223,9 @@ itu `flutter build windows --release` gagal di `atlstr.h`. Kode proyek tetap
 tanpa native kustom; `MethodChannel` hanya dipakai untuk memanggil channel
 resmi plugin (probe), bukan channel buatan sendiri.
 
-Belum diimplementasikan (backlog): ekspor/bagikan `.enc` ke luar folder
-aplikasi, deteksi Windows Hello, Better Auth/multi-role, dan cloud sync.
+Ekspor `.enc` ke luar folder aplikasi **sudah tersedia** (§8.3). Belum
+diimplementasikan (backlog): deteksi Windows Hello, Better Auth/multi-role,
+dan cloud sync.
 
 ## 7. SQLCipher dan build hooks
 
@@ -275,6 +276,30 @@ aplikasi, deteksi Windows Hello, Better Auth/multi-role, dan cloud sync.
 4. Backup DB aktif yang lama secara otomatis.
 5. Baru lakukan swap file DB. Jika swap gagal, kembalikan DB lama.
 6. Setelah sukses, jalankan audit cache dan `PRAGMA foreign_key_check`.
+
+### 8.3 Ekspor `.enc` ke luar direktori aplikasi
+
+1. Pilih berkas `.enc` dari folder cadangan aplikasi, lalu validasi sumber
+   **sebelum** dialog dibuka: berkas ada, ukuran <= `kMaxBackupFileBytes`
+   (128 MiB), dan header paket dibaca lewat
+   `StoreBackupService.readBackupHeaderAuthMeta` (magic `PSRBAK01`, versi
+   format, header <= 1 MiB, `auth_meta`). Hanya awalan berkas yang dibaca,
+   bukan seluruh isi.
+2. Android: `flutter_file_dialog: ^3.3.8` membuka SAF
+   (`ACTION_CREATE_DOCUMENT`) dengan `sourceFilePath` + `fileName`; plugin
+   menyalin langsung dari berkas sumber ke URI pilihan pengguna lewat stream
+   native, jadi paket tidak dimuat ke RAM. Manifest plugin kosong: tidak ada
+   izin baru. Plugin hanya untuk Android/iOS; Windows memakai jalur lain.
+3. Windows: `file_selector` `getSaveLocation` (filter `enc`) memilih tujuan,
+   lalu `copyBackupStream` menyalin lewat `source.openRead()` ->
+   `RandomAccessFile.writeFrom` dengan pagar ukuran yang sama. Tujuan yang
+   menunjuk berkas sumber yang sama ditolak (`kBackupExportSamePathMessage`)
+   agar cadangan tidak tertimpa.
+4. Berkas sumber hanya dibaca; berkas tujuan parsial dihapus bila gagal.
+   Abstraksi `BackupExportSaver`/`PlatformBackupExportSaver` dan plugin dialog
+   hidup di `lib/features/backup/backup_export_saver.dart`, sehingga
+   `lib/domain/` tetap bebas impor plugin UI. Manifest Android tetap tanpa
+   izin penyimpanan lama maupun jaringan.
 
 ## 9. Migrasi
 

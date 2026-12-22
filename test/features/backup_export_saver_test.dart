@@ -30,7 +30,7 @@ Future<File> writeBackupPackage(
   );
   final manifest = BackupManifest(
     userVersion: 2,
-    appVersion: '0.9.1-alpha',
+    appVersion: '0.10.0-alpha',
     snapshotSha256: 'a' * 64,
     snapshotBytes: snapshotBytes,
     transactionCount: 0,

@@ -2,7 +2,7 @@
 
 - **Status:** Hidup; diperbarui 22 Desember 2026 (Buka Cepat / `os_keystore`).
 - **Lingkup:** aplikasi kasir standalone Android + Windows, 100% offline.
-  Backend, cloud sync, mode LAN, dan printer thermal belum ada pada rilis 0.9.1.
+  Backend, cloud sync, mode LAN, dan printer thermal belum ada pada rilis 0.10.0.
   Buka Cepat hanya aktif di Android; Windows tetap kata sandi admin.
 - **Rujukan:** `docs/architecture.md` §6, §11; `docs/rules.md` §17;
   `docs/adr/0001`-`0004`.
@@ -86,6 +86,11 @@ paksaan fisik terhadap pemilik.
   audit cache + `foreign_key_check`.
 - **Cadangan pengaman pra-restore.** `pre_restore_*.enc` dibuat sebelum swap;
   bila gagal, pengguna harus menyetujui risiko secara eksplisit.
+- **Ekspor `.enc` tanpa membuka isi.** Aksi **Ekspor (.enc)** menyalin berkas
+  terenkripsi ke lokasi pilihan pengguna (SAF Android lewat
+  `flutter_file_dialog`, dialog simpan Windows lewat `file_selector`) setelah
+  memvalidasi ukuran <= 128 MiB dan header paket. Tidak ada izin penyimpanan
+  baru, tidak ada dekripsi, dan tidak ada pemicu vault biometrik.
 - **Batas masukan.** Berkas pratinjau > 128 MiB ditolak sebelum dibaca penuh;
   panjang header/manifest dibatasi 1 MiB; pesan error ke UI/log disanitasi.
 - **PIN + backoff.** PIN staf memakai salt per user, verifikasi constant-time,
@@ -107,7 +112,7 @@ paksaan fisik terhadap pemilik.
 | **Kunci layar perangkat menjadi pagar data (Buka Cepat)** | Opt-in eksplisit; PIN/kata sandi perangkat sering lebih lemah dari kata sandi admin, dan perangkat bersama membuat satu kunci layar membuka toko | Diterima sebagai batas jujur + teks batas di UI; rencana RBAC membatasi Buka Cepat hanya Owner/Admin pada ponsel kasir bersama |
 | **Prompt biometrik berulang 3x setelah kunci layar baru dipasang** | Kemungkinan beberapa operasi plugin berurutan dengan `requireBiometricsPerOperation: true`; belum diukur ulang di perangkat | Ukur di perangkat nyata; jangan turunkan `enforceBiometrics`/`requireBiometricsPerOperation` pada entri DEK |
 | **Verifikasi restore `.enc` saat Buka Cepat aktif** | Jalur kode sudah menghapus entri + mematikan opt-in, tetapi belum diuji pada perangkat yang masih punya entri lama | Uji di perangkat: pastikan entri terhapus, DEK di-zero, dan login kata sandi menyiapkan ulang |
-| **Ekspor/bagikan `.enc` ke luar folder aplikasi** | Saat ini cadangan hanya di `<data>/backups`; belum ada SAF/share sheet | Tambah aksi ekspor (SAF `ACTION_CREATE_DOCUMENT`/dialog simpan Windows) tanpa membuka isi `.enc` |
+| **Ekspor `.enc` ke luar folder aplikasi (risiko minor sisa)** | Ekspor sudah tersedia dan memitigasi jalur lama: hanya salinan `.enc` terenkripsi (tanpa membuka isi), validasi ukuran <= `kMaxBackupFileBytes` + header paket sebelum dialog, tolak menimpa berkas sumber di Windows, tanpa izin penyimpanan lama, dan tanpa memicu vault biometrik. Sisa risiko: `Log.d` native `flutter_file_dialog` mencetak path/nama berkas ekspor ke logcat (tanpa isi berkas atau kunci) | Jaga nama berkas ekspor bebas nama toko/data pelanggan; plugin resmi tidak diubah |
 | **Bug 1st-run/2nd-run Buka Cepat setelah aktivasi Tawaran #1/#2** | Aktivasi dari halaman/dialog tawaran lalu Keluar/Kunci tanpa restart: halaman kunci tampil tetapi sesi di RAM masih terbuka, sehingga tombol biometrik langsung masuk tanpa verifikasi ulang; normal lagi setelah restart | Audit `file:baris` status sesi di RAM dan autentikasi plugin pada proses yang sama; jangan menurunkan `requireBiometricsPerOperation` |
 | **Windows Hello / Buka Cepat Windows** | Adapter vault hanya Android; Windows melaporkan `platform` dan tetap PBKDF2 600k | Ditunda sampai ada adapter Windows yang teruji |
 | **Kalibrasi KDF PIN** | PIN masih memakai 600.000 iterasi dan jumlah iterasi belum disimpan di `PinRecord`; jauh di atas target < 0,5 dtk | Simpan parameter iterasi di `PinRecord`, turunkan ke level sedang, uji backoff di perangkat nyata |
