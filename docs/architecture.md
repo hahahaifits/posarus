@@ -8,8 +8,10 @@ keputusan teknis proyek. `docs/spec.md` tidak dipakai.
 
 - Local-first dan 100% offline. Tidak ada server, akun cloud, atau sinkronisasi
   pada rilis ini.
-- Flutter untuk Android dan Windows. Tanpa kode native kustom (tanpa
-  MethodChannel, C++, Kotlin, CMake, NDK).
+- Flutter untuk Android dan Windows. Tanpa kode native kustom milik proyek
+  (tanpa C++, Kotlin, CMake, NDK). Satu-satunya pemakaian `MethodChannel` di
+  Dart adalah channel resmi plugin `flutter_secure_storage` untuk probe
+  kesiapan Buka Cepat; tidak ada channel atau kode native baru.
 - SQLCipher 4 lewat `package:sqlite3` 3.x dan build hooks.
 - Uang dan qty adalah integer. Semua waktu disimpan UTC.
 - Buku besar append-only. Koreksi dilakukan dengan mutasi baru, bukan edit/hapus.
@@ -21,7 +23,8 @@ keputusan teknis proyek. `docs/spec.md` tidak dipakai.
 ```text
 lib/
   core/
-    crypto/        # KDF, HKDF, AES-256-GCM, key slot, recovery key, PIN
+    crypto/        # KDF, HKDF, AES-256-GCM, key slot, recovery key, PIN,
+                   # abstraksi DeviceKeyVault (murni Dart)
     db/            # SATU-SATUNYA tempat SQL tulis; open/pragma/migrasi/audit
     errors.dart
     utils/         # clock UTC, UUIDv7, generator nomor invoice
@@ -29,6 +32,7 @@ lib/
     backup/        # snapshot, paket .enc, manifest, restore
     queries/       # query baca khusus (lihat §4)
     services/      # costing + post_sale/post_purchase/post_void/...
+                   # + adapter vault perangkat & state tawaran Buka Cepat
   features/        # UI per fitur; TIDAK boleh impor core/db
 docs/
   architecture.md  # file ini
@@ -55,13 +59,17 @@ features/  ──>  domain/services/  ──>  core/db/
                      │
                      └────────>  core/crypto/  ──>  (tanpa UI, tanpa DB)
 
+features/  ──>  domain/services/  ──>  core/crypto/  (DeviceKeyVault)
 features/  ──>  domain/queries/  ──>  core/db/
 ```
 
 Aturan arah:
 
 - `core/crypto/` tidak bergantung pada UI maupun DB. Murni Dart + primitif
-  kripto.
+  kripto, termasuk antarmuka `DeviceKeyVault`.
+- Adapter platform `flutter_secure_storage_device_key_vault.dart` berada di
+  `domain/services/` dan mengimplementasikan `DeviceKeyVault`, sehingga
+  `core/crypto/` tidak pernah mengimpor plugin platform.
 - `core/db/` tidak bergantung pada `domain/` atau `features/`.
 - `domain/services/` memakai `core/db/` dan fungsi murni `costing.dart`.
 - `domain/backup/` memakai `core/crypto/` dan `core/db/`.
@@ -158,6 +166,66 @@ dibuat ulang. Rekey dilakukan saat WAL aktif dengan hati-hati dan diakhiri
   kriptografi. Siapa pun yang memegang file DB dan kunci DB dapat membuka data;
   PIN tidak menambah lapisan enkripsi. Void tetap tercatat di `audit_log`.
 
+### 6.5 Buka Cepat (vault harian `os_keystore`, Android)
+
+Buka Cepat adalah opt-in eksplisit untuk membuka sesi harian **tanpa PBKDF2
+600.000** dengan memindahkan proteksi lokal ke kunci layar/biometrik OS.
+Implementasinya ada di branch `spike/kdf-os-keystore` (basis `0.9.1-alpha+8`)
+sebagai vault terpisah, bukan slot baru di `auth_meta.json`.
+
+- **Abstraksi murni Dart:** `DeviceKeyVault` di
+  `lib/core/crypto/device_key_vault.dart` berisi kontrak `isSupported`,
+  `probe`, `isOptedIn`, `setOptedIn`, `hasEntry`, `store`, `read`, `clear`,
+  `DisabledDeviceKeyVault`, `DeviceVaultRecord` (JSON versi 1, pengikat 64 hex,
+  DEK 32 byte, di-zero saat `dispose`), dan `deviceVaultBindingForAuthMeta()`.
+- **Adapter platform:** `FlutterSecureStorageDeviceKeyVault` di
+  `lib/domain/services/flutter_secure_storage_device_key_vault.dart` memakai
+  `flutter_secure_storage ^11.2.0` (resolusi 11.2.0).
+- **Layanan domain:** `AppBootstrap.deviceVaultStatus()`,
+  `setDeviceVaultEnabled()`, `setFastUnlockWithPassword()`, dan
+  `unlockWithDeviceVault()` (Stopwatch -> event diagnostik
+  `vault_unlock_timing`, tanpa `unwrapDek`) mengembalikan `DeviceVaultStatus`
+  dan `FastUnlockOutcome`; DEK tidak pernah melewati lapisan UI.
+- **Probe:** `MethodChannel('plugins.it_nomads.com/flutter_secure_storage')`
+  memanggil `isBiometricAvailable` lalu `isDeviceSecure` memakai opsi metadata
+  non-enforcing; plugin 11.2.0 mengekspos kedua metode itu. Kegagalan dipetakan
+  ke allowlist `DeviceVaultUnavailableCode`, bukan pesan mentah.
+- **Pemisahan total:** `auth_meta.json` tidak berubah bentuk
+  (`schema_version: 1`, slot tetap `admin` dan `recovery`), header/paket `.enc`
+  tidak berubah, dan entri DEK tidak ikut keduanya.
+- **Namespace berbeda:** entri DEK berbiometrik di `posarus_device_vault_v1`
+  (kunci `posarus.device_vault.entry.v1`); status opt-in non-rahasia dan
+  penanda keberadaan di `posarus_device_vault_meta_v1` (kunci
+  `posarus.device_vault.enabled.v1` dan `posarus.device_vault.present.v1`).
+  Pemeriksaan status tidak membuka namespace biometrik saat opt-in mati.
+- **Pengikat:** setiap entri menyimpan SHA-256 byte mentah `auth_meta.json`.
+  Ganti kata sandi admin, setup toko baru, atau restore `.enc` mengubah
+  fingerprint sehingga entri lama otomatis tidak cocok.
+- **State tawaran lokal:** `fast_unlock_offer_state.json` (`schema_version: 1`,
+  `offers_shown`, `done`) di folder data aplikasi, di luar `auth_meta.json` dan
+  `.enc`. Tawaran #1 tampil sebagai halaman penuh setelah rangkaian setup toko
+  baru (formulir, PIN opsional, kunci pemulihan), **sebelum** beranda; tawaran
+  #2 tampil sekali sebagai dialog di beranda pada login kata sandi berikutnya
+  bila #1 dilewati.
+- **Kontrol tunggal:** hanya satu sakelar ON/OFF di Pengaturan dan setiap
+  perubahan wajib dikonfirmasi kata sandi admin. Tidak ada tombol reset manual
+  terpisah; entri rusak dibersihkan otomatis di jalur buka cepat
+  (`unlockWithDeviceVault`).
+- **Non-Android:** adapter mengembalikan
+  `DeviceVaultProbe.unavailable(DeviceVaultUnavailableCode.platform)`, vault
+  nonaktif, dan login tetap memakai kata sandi admin.
+
+Prasyarat build Windows: `flutter_secure_storage_windows 4.2.2` (transitif)
+membutuhkan komponen **C++ ATL** (`atlmfc`) dari Visual Studio Build Tools
+2022. Mesin build terverifikasi memakai VS Build Tools 2022 `17.14.47` (MSVC
+`14.44.35207`) dengan `atlbase.h`, `atlstr.h`, dan `atls.lib`; tanpa komponen
+itu `flutter build windows --release` gagal di `atlstr.h`. Kode proyek tetap
+tanpa native kustom; `MethodChannel` hanya dipakai untuk memanggil channel
+resmi plugin (probe), bukan channel buatan sendiri.
+
+Belum diimplementasikan (backlog): ekspor/bagikan `.enc` ke luar folder
+aplikasi, deteksi Windows Hello, Better Auth/multi-role, dan cloud sync.
+
 ## 7. SQLCipher dan build hooks
 
 - `pubspec.yaml` memakai `sqlite3: ^3.9.3` dengan:
@@ -225,7 +293,10 @@ Ditunda sampai keputusan baru; jangan dikerjakan diam-diam:
 - FIFO / lapisan biaya per batch.
 - UI multi-satuan lanjutan dan decimal place (DP) unbounded. Skema hanya
   menyimpan `conversion_factor` integer.
-- `os_keystore`, sinkronisasi server, dan multi-perangkat.
+- Windows Hello dan Buka Cepat di luar Android. `os_keystore` **sudah
+  diimplementasikan** sebagai Opsi C terbatas Android (`DeviceKeyVault`, lihat
+  §6.5), bukan lagi slot `auth_meta.json`.
+- Sinkronisasi server dan multi-perangkat.
 - Utang/piutang, retur, dan UI `customers` (tabelnya sudah ada).
 - `catalog_templates`.
 - Argon2id dan distribusi Play Store.
@@ -236,5 +307,10 @@ Ditunda sampai keputusan baru; jangan dikerjakan diam-diam:
   terbuka, data ada di memori proses.
 - PIN staf bukan enkripsi; ia mengatur alur otorisasi dan audit.
 - Recovery key yang hilang tidak bisa dipulihkan. Tidak ada backdoor.
+- Buka Cepat memindahkan pagar ke kunci layar/biometrik OS: siapa pun yang bisa
+  membuka kunci layar perangkat dapat membuka data toko tanpa kata sandi admin.
+  Kunci harian tidak ikut cadangan, tidak disinkronkan, dan dihapus saat kata
+  sandi admin diganti atau data dipulihkan. Di luar Android fitur tidak aktif,
+  sehingga login selalu memakai PBKDF2 600.000.
 - Perlindungan terhadap malware/perangkat yang sudah di-root di luar lingkup
   aplikasi.

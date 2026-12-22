@@ -92,7 +92,72 @@ sebelum database dibuka, dan tidak boleh ikut berubah bila data toko berubah.
   dibuka.
 - **Menyimpan DEK di disk/keystore pada rilis ini.** `os_keystore` ditunda ke
   pra-1.0 karena menambah dependensi native dan risiko platform.
+  *(Diamandemen 22 Des 2026: lihat "Amandemen" di bawah — diadopsi terbatas
+  Android sebagai vault terpisah, bukan slot `auth_meta.json`.)*
 - **Backup = salin berkas `.db`.** Ditolak: WAL dapat kehilangan transaksi
   terbaru dan salinan tidak punya manifest/integritas.
 - **Paket backup tanpa manifest/integrity check.** Ditolak: restore rusak harus
   gagal sebelum swap, bukan setelah data lama tertimpa.
+
+## Amandemen 22 Desember 2026 — Buka Cepat (Opsi C)
+
+Keputusan di atas tetap berlaku untuk `auth_meta.json` dan format paket
+`PSRBAK01`. Amandemen ini **menambah** jalur buka harian opsional di Android dan
+tidak mengubah satu byte pun format yang sudah ada.
+
+### Konteks
+
+Uji fisik Infinix X6528B (release `0.9.0-alpha`) menunjukkan login kata sandi
+`12.839 ms` dan login PIN `12.669 ms`; keduanya terasa lambat untuk pembukaan
+harian. Dua opsi diuji:
+
+- **Opsi B — `cryptography_flutter`:** paritas 5/5 vektor non-kosong `OK` dan
+  derivasi native `3.512 ms`, tetapi memblokir UI (`UI tick 1`). Ditolak.
+- **Opsi C — vault harian `os_keystore` terpisah:** `29 ms`, `47 ms`, `21 ms`
+  tanpa PBKDF2 (`vault_unlock_timing`, median `29 ms`). Diterima sebagai opt-in
+  eksplisit, terbatas Android.
+
+### Keputusan
+
+1. **Vault terpisah, bukan slot ketiga.** `auth_meta.json` tetap
+   `schema_version: 1` dengan slot `admin` + `recovery`; header/paket `.enc`
+   tidak berubah. Entri DEK hidup di secure storage perangkat.
+2. **Abstraksi murni Dart.** `DeviceKeyVault` di
+   `lib/core/crypto/device_key_vault.dart`; adapter
+   `FlutterSecureStorageDeviceKeyVault` di `lib/domain/services/` memakai
+   `flutter_secure_storage ^11.2.0` (resolusi 11.2.0), sehingga `core/crypto/`
+   tidak mengimpor plugin platform.
+3. **Namespace terpisah.** Entri DEK berbiometrik di
+   `posarus_device_vault_v1` (kunci `posarus.device_vault.entry.v1`); status
+   non-rahasia di `posarus_device_vault_meta_v1` (kunci
+   `posarus.device_vault.enabled.v1`, `posarus.device_vault.present.v1`).
+   Namespace biometrik tidak dibuka saat opt-in mati.
+4. **Pengikat SHA-256.** Setiap entri menyimpan SHA-256 byte mentah
+   `auth_meta.json`. Ganti kata sandi admin, setup toko baru, reset dengan
+   recovery key, atau restore `.enc` mengubah pengikat sehingga entri lama
+   otomatis tidak cocok dan dihapus.
+5. **Opt-in eksplisit + konfirmasi kata sandi.** Menyalakan/mematikan hanya
+   lewat satu toggle di Pengaturan yang wajib dikonfirmasi kata sandi admin
+   (diverifikasi di domain lewat `unwrapDek`). Menyalakan menyimpan DEK pada
+   operasi yang sama; mematikan menjalankan `setOptedIn(false)` lalu `clear()`.
+6. **Tidak ada fallback diam-diam.** Entri rusak, pengikat tidak cocok, atau
+   kegagalan plugin selalu berakhir dengan entri dihapus dan pesan yang meminta
+   kata sandi admin; tidak pernah membuka SQLite biasa.
+7. **Non-Android tidak aktif.** Adapter melaporkan
+   `DeviceVaultUnavailableCode.platform`; Windows/host tetap memakai PBKDF2
+   600.000.
+8. **Prasyarat build Windows.** `flutter_secure_storage_windows 4.2.2`
+   membutuhkan komponen **C++ ATL** (`atlmfc`) di VS Build Tools 2022; tanpa
+   `atlbase.h`/`atlstr.h`/`atls.lib` build Windows gagal `C1083`. Tidak ada
+   kode native kustom milik proyek.
+
+### Konsekuensi amandemen
+
+- Pagar keamanan harian berpindah ke kunci layar/biometrik OS: siapa pun yang
+  bisa membuka kunci perangkat dapat membuka data toko tanpa kata sandi admin.
+  Kata sandi admin tetap berlaku sebagai cadangan.
+- Kunci harian tidak ikut `.enc`, tidak disinkronkan, dan hilang saat kredensial
+  berubah atau data dipulihkan; pengguna harus menyiapkannya lagi lewat login
+  kata sandi.
+- `docs/architecture.md` §6.5/§10/§11, `docs/rules.md` §17.1–§17.3, dan
+  `docs/threat_model.md` menjadi rujukan operasional amandemen ini.
