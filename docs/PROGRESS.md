@@ -1985,14 +1985,14 @@ int divRoundHalfUp(int a, int b) {
   - Timing host (n=15, SQLCipher nyata): buka cepat **median 4 ms** (3-4 ms)
     vs login kata sandi 600k **median 3.667 ms** (PBKDF2 saja 3.600 ms),
     dengan 0 panggilan `unwrapDek`. Angka release Android menunggu uji fisik.
-  - Temuan/blocker: `flutter build windows --release` **gagal** -
-    `flutter_secure_storage_windows` 4.2.2 butuh komponen **C++ ATL**
-    (`atlstr.h`); VS 2022 BuildTools 14.44.35207 di mesin ini tidak punya
-    `atlmfc`. Windows tetap aman secara kode (vault nonaktif), tetapi build
-    Windows baru hijau setelah komponen ATL dipasang lewat VS Installer.
+  - Temuan/blocker (**✅ teratasi 22 Des 2026**): `flutter build windows
+    --release` sempat **gagal** - `flutter_secure_storage_windows` 4.2.2 butuh
+    komponen **C++ ATL** (`atlstr.h`); VS 2022 BuildTools 14.44.35207 saat itu
+    belum punya `atlmfc`. Windows tetap aman secara kode (vault nonaktif).
     Sesuai keputusan pemilik, build Windows dibiarkan merah di branch spike
-    sampai uji fisik Android selesai; tanpa stub override dan tanpa
-    instalasi komponen.
+    sampai uji fisik Android selesai; tanpa stub override dan tanpa instalasi
+    komponen. Komponen C++ ATL kini sudah terpasang dan build Windows release
+    hijau - rincian di **Blocker C++ ATL Windows — teratasi (22 Des 2026)**.
   - Dependensi: hanya `flutter_secure_storage ^11.2.0`
     (+ `flutter_secure_storage_{darwin,linux,web,windows}`,
     `flutter_secure_storage_platform_interface`, `ffi_leak_tracker`, dan
@@ -2030,7 +2030,8 @@ int divRoundHalfUp(int a, int b) {
 
 ### Prioritas P0 — Perbaikan Segera (setelah commit checkpoint)
 
-Diurutkan sebelum blocker C++ ATL Windows. Semua item dikerjakan setelah commit
+Diurutkan sebelum blocker C++ ATL Windows (blocker itu sudah teratasi
+22 Des 2026; lihat bagian di bawah). Semua item dikerjakan setelah commit
 checkpoint branch `spike/kdf-os-keystore`; tidak ada perubahan kode sebelum
 commit tersebut.
 
@@ -2071,9 +2072,52 @@ diimplementasikan dan lulus `dart format`, `flutter analyze`,
 (**30.921.991 byte**).
 
 Urutan tindak lanjut: **commit checkpoint → kerjakan 5 item P0 ini (termasuk
-audit `file:baris` bug #3 & #4) → baru selesaikan blocker C++ ATL
-(`flutter_secure_storage_windows 4.2.2`) dan revisi dokumen arsitektur/ADR
-sebelum merge ke `main`.**
+audit `file:baris` bug #3 & #4) → selesaikan blocker C++ ATL
+(`flutter_secure_storage_windows 4.2.2`, **✅ teratasi 22 Des 2026**) → revisi
+dokumen arsitektur/ADR sebelum merge ke `main`.**
+
+### Blocker C++ ATL Windows — teratasi (22 Des 2026)
+
+- **Status:** `flutter_secure_storage_windows 4.2.2` (C++ ATL) **teratasi**.
+  Penyebab lama `error C1083: Cannot open include file: 'atlstr.h'` adalah
+  komponen **C++ ATL** (`atlmfc`) belum terpasang di VS 2022 BuildTools, bukan
+  masalah kode aplikasi.
+- **Toolchain terpasang di mesin ini:** Visual Studio Build Tools 2022
+  `17.14.47` (`17.14.38010.16`, `installationPath`
+  `C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools`), MSVC
+  toolset `14.44.35207`, dengan:
+  - `VC\Tools\MSVC\14.44.35207\atlmfc\include\atlbase.h` (214.478 byte) dan
+    `atlstr.h` (34.708 byte);
+  - `VC\Tools\MSVC\14.44.35207\atlmfc\lib\x64\atls.lib` (815.728 byte) dan
+    `atlmfc\lib\x86\atls.lib` (1.151.340 byte).
+- **Prasyarat toolchain build Windows (mesin baru/CI):** wajib memasang
+  komponen **C++ ATL** (`C++ ATL for latest v143 build tools`) bersama
+  Desktop development with C++ lewat Visual Studio Installer. Tanpa `atlmfc`,
+  `flutter build windows --release` tetap gagal di `atlstr.h` walau kode
+  aplikasi tidak berubah. Tidak ada `dependency_overrides`/stub Dart-only yang
+  dipakai.
+- **Hasil `flutter build windows --release`:** **sukses** (8,5 dtk),
+  `√ Built build\windows\x64\runner\Release\posarus.exe`. Isi folder Release:
+  `posarus.exe` (119.808 byte), `flutter_windows.dll` (21.333.504 byte),
+  `sqlcipher.dll` (4.860.928 byte),
+  `flutter_secure_storage_windows_plugin.dll` (159.744 byte),
+  `file_selector_windows_plugin.dll` (111.616 byte), `dartjni.dll`
+  (61.952 byte), dan folder `data`.
+- **Cek singkat `.exe`:** dijalankan dari folder Release, jendela berjudul
+  `Posarus` hidup dan `Responding=True` setelah 10 dtk, lalu dihentikan
+  manual; tidak ada galat DLL hilang (tidak ada `0xc0000135` dan tidak ada
+  dialog DLL), jadi `flutter_secure_storage_windows_plugin.dll` termuat
+  normal.
+- **Buka Cepat di Windows tetap tidak tersedia (sesuai desain):** adapter
+  `flutter_secure_storage_device_key_vault.dart` mengembalikan
+  `DeviceVaultProbe.unavailable(DeviceVaultUnavailableCode.platform)` untuk
+  platform non-Android, sehingga vault nonaktif dan login tetap lewat kata
+  sandi; tidak ada galat saat startup.
+- **Lingkup perubahan:** hanya `docs/PROGRESS.md`; tidak ada perubahan
+  `lib/`, `test/`, `android/`, `windows/`, `pubspec.yaml`/`pubspec.lock`,
+  `docs/schema_v2.*`, `docs/architecture.md`, `docs/rules.md`, `docs/adr/`,
+  maupun `docs/acceptance_tests.md`. Tidak ada `git add`/`git commit`/
+  `git push`.
 
 ### Backlog minor — Buka Cepat 1st-run/2nd-run (22 Des 2026)
 
