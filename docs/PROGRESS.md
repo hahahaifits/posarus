@@ -2027,3 +2027,45 @@ int divRoundHalfUp(int a, int b) {
 - **Selesai 22 Des 2026 - konfirmasi kata sandi admin untuk Buka Cepat ON/OFF
   dan halaman penuh tawaran #1 sebelum beranda:** keduanya sudah
   diimplementasikan dan dites; dicatat sebagai riwayat tindak lanjut.
+
+### Prioritas P0 — Perbaikan Segera (setelah commit checkpoint)
+
+Diurutkan sebelum blocker C++ ATL Windows. Semua item dikerjakan setelah commit
+checkpoint branch `spike/kdf-os-keystore`; tidak ada perubahan kode sebelum
+commit tersebut.
+
+1. **Verifikasi kata sandi admin sebelum ubah PIN (sekuensial ~24–25 dtk).**
+   Alur wajib: verifikasi kata sandi admin lebih dulu, baru jalankan derivasi
+   PBKDF2 600k untuk PIN baru lalu simpan. Jangan paralel/spekulatif selama
+   tahap enkripsi agar nol risiko bug/konflik dan nol komputasi terbuang saat
+   kata sandi salah. Sertakan teks loading yang jelas pada tiap tahap.
+2. **Auto-submit PIN pada dialog PIN (perilaku seperti Void).** Saat jumlah
+   digit yang diketik mencapai batas maksimum input, langsung picu verifikasi
+   tanpa menekan tombol submit/konfirmasi. Wajib ada guard sekali-jalan (tidak
+   dobel kirim saat rebuild) dan cek kesesuaian aturan panjang PIN 4–6 digit di
+   `PinService`.
+3. **Bug prompt Buka Cepat liar setelah restore `.enc` + restart.** Di layar
+   Login tombol biometrik tidak tampil, tetapi prompt biometrik OS tetap
+   muncul; verifikasi sukses tidak membuka sesi (tetap wajib kata sandi);
+   setelah masuk, Pengaturan menampilkan Buka Cepat sudah aktif dan iterasi
+   berikutnya berjalan normal. Dugaan awal untuk diaudit: `optedIn` lokal belum
+   di-reset saat restore, plus panggilan plugin/recovery yang menyentuh
+   namespace biometrik walau UI menyembunyikan tombol. Wajib audit `file:baris`
+   sebelum memperbaiki.
+4. **Bug prompt biometrik liar setelah menekan "Lewati" pada Offer #1 halaman
+   penuh.** Sekitar 5–6 detik kemudian (atau langsung saat menekan
+   Keluar/Kunci) muncul prompt biometrik OS acak; verifikasi sukses tidak
+   melakukan apa-apa dan Buka Cepat tetap tidak aktif di Pengaturan. Dugaan
+   awal untuk diaudit: pemanggilan `hasEntry()`/`containsKey()`/`initialize()`
+   atau relokasi kunci namespace plugin saat `optedIn == false`. Wajib audit
+   `file:baris` sebelum memperbaiki.
+5. **Hapus tombol "Atur Ulang Buka Cepat" di Pengaturan.** Tombol saat ini
+   memungkinkan penonaktifan tanpa verifikasi kata sandi. Aktif/nonaktif hanya
+   melalui toggle yang sudah dilindungi konfirmasi kata sandi admin;
+   pembersihan otomatis saat entri rusak/kunci layar dicabut tetap
+   dipertahankan.
+
+Urutan tindak lanjut: **commit checkpoint → kerjakan 5 item P0 ini (termasuk
+audit `file:baris` bug #3 & #4) → baru selesaikan blocker C++ ATL
+(`flutter_secure_storage_windows 4.2.2`) dan revisi dokumen arsitektur/ADR
+sebelum merge ke `main`.**
