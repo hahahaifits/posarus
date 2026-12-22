@@ -31,6 +31,28 @@ class _FastPinService extends PinService {
     );
     return PinRecord(salt: salt, hash: hash);
   }
+
+  @override
+  Future<bool> verifyPin({
+    required String pin,
+    required PinRecord record,
+    DateTime? now,
+  }) async {
+    if (!isValidPinFormat(pin) || isLocked(record.backoff, now: now)) {
+      return false;
+    }
+    final candidate = await deriveKeyFromPasswordInBackground(
+      password: pin,
+      salt: record.salt,
+      iterations: _iterations,
+      outputLength: kPinHashLengthBytes,
+    );
+    try {
+      return constantTimeEquals(candidate, record.hash);
+    } finally {
+      candidate.fillRange(0, candidate.length, 0);
+    }
+  }
 }
 
 void main() {
@@ -198,6 +220,79 @@ void main() {
       service.setAdminPin(session: setup.session, paths: paths, pin: '12'),
       throwsA(isA<SettingsValidationException>()),
     );
+  });
+
+  test(
+    'ganti PIN memverifikasi kata sandi dulu, derivasi PIN hanya setelah benar',
+    () async {
+      await service.setAdminPin(
+        session: setup.session,
+        paths: paths,
+        pin: '1234',
+      );
+      final authMetaBefore = await File(paths.authMetaPath).readAsBytes();
+      final stages = <AdminPinSaveStage>[];
+
+      await expectLater(
+        service.setAdminPin(
+          session: setup.session,
+          paths: paths,
+          pin: '5678',
+          adminPassword: 'kata-sandi-salah',
+          onStage: stages.add,
+        ),
+        throwsA(isA<SettingsAuthorizationException>()),
+      );
+      // Kata sandi salah: PBKDF2 PIN baru tidak pernah dijalankan.
+      expect(stages, <AdminPinSaveStage>[AdminPinSaveStage.verifyingPassword]);
+
+      final stillOld = await service.verifyAdminPin(
+        session: setup.session,
+        pin: '1234',
+      );
+      expect(stillOld.isVerified, isTrue);
+
+      stages.clear();
+      await service.setAdminPin(
+        session: setup.session,
+        paths: paths,
+        pin: '5678',
+        adminPassword: 'password-uji-123',
+        onStage: stages.add,
+      );
+      expect(stages, <AdminPinSaveStage>[
+        AdminPinSaveStage.verifyingPassword,
+        AdminPinSaveStage.savingPin,
+      ]);
+
+      final changed = await service.verifyAdminPin(
+        session: setup.session,
+        pin: '5678',
+      );
+      expect(changed.isVerified, isTrue);
+      // PIN disimpan di database; pembungkus kunci toko tidak boleh berubah.
+      expect(await File(paths.authMetaPath).readAsBytes(), authMetaBefore);
+    },
+  );
+
+  test('ganti PIN tanpa kata sandi admin ditolak sebelum derivasi', () async {
+    await service.setAdminPin(
+      session: setup.session,
+      paths: paths,
+      pin: '1234',
+    );
+    final stages = <AdminPinSaveStage>[];
+
+    await expectLater(
+      service.setAdminPin(
+        session: setup.session,
+        paths: paths,
+        pin: '5678',
+        onStage: stages.add,
+      ),
+      throwsA(isA<SettingsAuthorizationException>()),
+    );
+    expect(stages, isEmpty);
   });
 
   test('status cadangan terakhir disimpan ke settings', () async {

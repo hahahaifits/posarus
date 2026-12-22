@@ -284,6 +284,15 @@ class SettingsAuthorizationException extends SettingsException {
   const SettingsAuthorizationException(super.message);
 }
 
+/// Tahap penyimpanan PIN admin yang dapat ditampilkan UI sebagai teks loading.
+enum AdminPinSaveStage {
+  /// PBKDF2 kata sandi admin (600.000 iterasi) sedang berjalan.
+  verifyingPassword,
+
+  /// Kata sandi benar; PBKDF2 PIN baru lalu penyimpanan sedang berjalan.
+  savingPin,
+}
+
 /// Layanan pengaturan toko, identitas struk, dan keamanan admin.
 class StoreSettingsService {
   const StoreSettingsService({
@@ -781,10 +790,18 @@ class StoreSettingsService {
   }
 
   /// Mengatur atau mengganti PIN admin.
+  ///
+  /// Saat PIN sudah ada, [adminPassword] wajib diisi dan diverifikasi lebih
+  /// dulu (PBKDF2 600.000). Derivasi PIN baru baru dijalankan setelah kata
+  /// sandi terbukti benar, sehingga kata sandi salah tidak membuang komputasi
+  /// dan tidak mengubah PIN lama. [onStage] memberitahu UI tahap yang sedang
+  /// berjalan agar teks loading sesuai.
   Future<void> setAdminPin({
     required AppSession session,
     required AppDataPaths paths,
     required String pin,
+    String? adminPassword,
+    void Function(AdminPinSaveStage stage)? onStage,
   }) async {
     final staffId = session.adminStaffId;
     if (staffId == null) {
@@ -792,8 +809,53 @@ class StoreSettingsService {
         'Akun admin tidak dikenal. Masuk kembali sebagai admin.',
       );
     }
-    final stopwatch = Stopwatch()..start();
+    // Format diperiksa sebelum PBKDF2 apa pun agar input salah tidak mahal.
+    if (!staffPinService.pinService.isValidPinFormat(pin)) {
+      throw const SettingsValidationException('PIN admin harus 4-6 angka.');
+    }
     var schemaVersion = session.database.userVersion;
+    final status = await readAdminPinStatus(session: session);
+    if (status.hasPin) {
+      final password = adminPassword?.trim() ?? '';
+      if (password.isEmpty) {
+        throw const SettingsAuthorizationException(
+          'Masukkan kata sandi admin untuk mengganti PIN.',
+        );
+      }
+      onStage?.call(AdminPinSaveStage.verifyingPassword);
+      final verifyStopwatch = Stopwatch()..start();
+      try {
+        await bootstrap.verifyAdminPassword(paths: paths, password: password);
+      } on BootstrapAuthException {
+        await _recordTiming(
+          paths: paths,
+          eventCode: 'kdf_pwd_timing',
+          schemaVersion: schemaVersion,
+          stopwatch: verifyStopwatch,
+          errorCode: DiagnosticErrorCode.authFailed,
+        );
+        throw const SettingsAuthorizationException(
+          'Kata sandi admin salah. PIN belum diubah.',
+        );
+      } on BootstrapException catch (error) {
+        await _recordTiming(
+          paths: paths,
+          eventCode: 'kdf_pwd_timing',
+          schemaVersion: schemaVersion,
+          stopwatch: verifyStopwatch,
+          errorCode: DiagnosticErrorCode.unknown,
+        );
+        throw SettingsDataException(error.message);
+      }
+      await _recordTiming(
+        paths: paths,
+        eventCode: 'kdf_pwd_timing',
+        schemaVersion: schemaVersion,
+        stopwatch: verifyStopwatch,
+      );
+      onStage?.call(AdminPinSaveStage.savingPin);
+    }
+    final stopwatch = Stopwatch()..start();
     try {
       await staffPinService.setPin(
         db: session.database,

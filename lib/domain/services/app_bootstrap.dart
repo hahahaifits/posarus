@@ -391,9 +391,21 @@ class AppBootstrap {
           ),
         );
       }
+      final optedIn = await vault.isOptedIn();
+      if (!optedIn) {
+        // Tanpa opt-in, namespace biometrik tidak boleh disentuh sama sekali:
+        // `hasEntry()` menjalankan `initialize()` plugin (termasuk relokasi
+        // kunci namespace) yang bisa memunculkan `BiometricPrompt` liar pada
+        // alur Lewati/Keluar/Kunci maupun setelah restore.
+        return const DeviceVaultStatus(
+          supported: true,
+          optedIn: false,
+          hasEntry: false,
+        );
+      }
       return DeviceVaultStatus(
         supported: true,
-        optedIn: await vault.isOptedIn(),
+        optedIn: true,
         hasEntry: await vault.hasEntry(),
       );
     } on DeviceVaultUnavailableException catch (error) {
@@ -918,6 +930,39 @@ class AppBootstrap {
     required AppDataPaths paths,
     required String recoveryKey,
   }) => _unlock(paths: paths, slot: kSlotRecovery, secret: recoveryKey);
+
+  /// Memverifikasi kata sandi admin tanpa membuka sesi atau mengubah data.
+  ///
+  /// Dipakai alur yang wajib memastikan kata sandi lebih dulu sebelum melakukan
+  /// derivasi PBKDF2 lain (mis. mengganti PIN admin). DEK hasil unwrap hanya
+  /// dipakai untuk membuktikan kata sandi lalu langsung di-zero; tidak pernah
+  /// dikembalikan ke pemanggil.
+  Future<void> verifyAdminPassword({
+    required AppDataPaths paths,
+    required String password,
+  }) async {
+    if (password.isEmpty) {
+      throw const BootstrapAuthException('Isi kata sandi admin dulu.');
+    }
+    final meta = await _loadMeta(paths);
+    Uint8List dek;
+    try {
+      dek = await _authMeta.unwrapDek(
+        meta: meta,
+        slot: kSlotAdmin,
+        secret: password,
+      );
+    } on AuthenticationFailedException {
+      throw const BootstrapAuthException(
+        'Kata sandi admin salah. Coba lagi dengan hati-hati.',
+      );
+    } on AuthMetaException {
+      throw const BootstrapDataException(
+        'Data kunci toko tidak terbaca. Jangan hapus berkas aplikasi.',
+      );
+    }
+    dek.fillRange(0, dek.length, 0);
+  }
 
   /// Mengganti kata sandi admin tanpa mengenkripsi ulang database.
   Future<void> changeAdminPassword({

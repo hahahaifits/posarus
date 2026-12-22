@@ -136,6 +136,31 @@ class SettingsController extends ChangeNotifier {
     });
   }
 
+  /// Mengganti PIN admin; kata sandi diverifikasi domain sebelum derivasi PIN.
+  Future<void> changeAdminPin({
+    required String pin,
+    required String adminPassword,
+    void Function(AdminPinSaveStage stage)? onStage,
+  }) async {
+    try {
+      await service.setAdminPin(
+        session: session,
+        paths: paths,
+        pin: pin,
+        adminPassword: adminPassword,
+        onStage: onStage,
+      );
+      _pinStatus = await service.readAdminPinStatus(session: session);
+      _notice = 'PIN admin sudah diganti.';
+      _error = null;
+      _notify();
+    } on SettingsException catch (error) {
+      _error = error.message;
+      _notify();
+      rethrow;
+    }
+  }
+
   Future<bool> unlockAdminPin() async {
     return _run(() async {
       await service.unlockAdminPin(session: session, paths: paths);

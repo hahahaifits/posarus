@@ -298,7 +298,38 @@ void main() {
     );
 
     expect(await vault.hasEntry(), isFalse);
+    expect(vault.optedIn, isFalse);
     expect(await File(paths.authMetaPath).exists(), isTrue);
+
+    // Simulasi restart setelah restore: status dibaca ulang tanpa memeriksa
+    // namespace biometrik, jadi tidak ada prompt liar di layar Login.
+    vault.hasEntryCount = 0;
+    final restarted = AppBootstrap(
+      deviceVault: vault,
+      authMetaService: authMeta,
+    );
+    final status = await restarted.deviceVaultStatus();
+    expect(status.supported, isTrue);
+    expect(status.optedIn, isFalse);
+    expect(status.hasEntry, isFalse);
+    expect(status.canFastUnlock, isFalse);
+    expect(vault.hasEntryCount, 0);
+  });
+
+  test('tanpa opt-in status tidak memeriksa entri vault', () async {
+    vault
+      ..optedIn = false
+      ..binding = 'a' * 64
+      ..dek = Uint8List.fromList(List<int>.filled(32, 4));
+    vault.hasEntryCount = 0;
+
+    final status = await bootstrap.deviceVaultStatus();
+
+    expect(status.supported, isTrue);
+    expect(status.optedIn, isFalse);
+    expect(status.hasEntry, isFalse);
+    expect(status.canFastUnlock, isFalse);
+    expect(vault.hasEntryCount, 0);
   });
 
   test(
@@ -467,6 +498,7 @@ void main() {
   });
 
   test('kegagalan hasEntry memakai kode aman, bukan platform', () async {
+    vault.optedIn = true;
     vault.hasEntryError = const DeviceVaultUnavailableException(
       'Penyimpanan aman perangkat tidak dapat diperiksa.',
       unavailableCode: DeviceVaultUnavailableCode.keystoreInvalidated,
@@ -482,6 +514,7 @@ void main() {
   });
 
   test('galat tak dikenal tetap memakai kode unknown (bukan mentah)', () async {
+    vault.optedIn = true;
     vault.hasEntryError = StateError('detail rahasia perangkat 488');
 
     final status = await bootstrap.deviceVaultStatus();
