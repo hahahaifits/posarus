@@ -42,6 +42,9 @@ dependencies:
   # Pemilih berkas resmi (Android SAF + dialog Windows) untuk memilih satu
   # berkas cadangan `.enc` saat restore.
   file_selector: ^1.1.0
+  # Eksperimen Buka Cepat: menyimpan DEK harian di Android Keystore
+  # (RSA-OAEP + AES-GCM). Nonaktif di platform lain.
+  flutter_secure_storage: ^11.2.0
 
 dev_dependencies:
   flutter_test:

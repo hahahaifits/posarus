@@ -12,8 +12,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'domain/services/app_bootstrap.dart';
+import 'domain/services/fast_unlock_offer_store.dart';
 import 'domain/services/store_settings_service.dart';
 import 'features/auth/auth_screen.dart';
+import 'features/auth/fast_unlock_offer_page.dart';
 import 'features/auth/home_shell.dart';
 import 'features/backup/restore_from_backup_screen.dart';
 import 'features/landing/landing_screen.dart';
@@ -71,7 +73,7 @@ class PosarusApp extends StatelessWidget {
   }
 }
 
-enum _GateStage { loading, landing, setup, auth, home, error }
+enum _GateStage { loading, landing, setup, fastUnlockOffer, auth, home, error }
 
 /// Penentu layar awal berdasarkan keberadaan `auth_meta.json`.
 class AppGate extends StatefulWidget {
@@ -96,6 +98,7 @@ class _AppGateState extends State<AppGate> {
   _GateStage _stage = _GateStage.loading;
   AppDataPaths? _paths;
   AppSession? _session;
+  FastUnlockOffer? _setupOffer;
   String? _error;
   bool _showReadyBanner = false;
 
@@ -185,6 +188,78 @@ class _AppGateState extends State<AppGate> {
     );
   }
 
+  Future<DeviceVaultStatus> _deviceVaultStatus() =>
+      widget.bootstrap.deviceVaultStatus();
+
+  /// Menyalakan/mematikan Buka Cepat dari Pengaturan.
+  ///
+  /// Kata sandi admin diverifikasi di domain dan DEK sesi (saat menyalakan)
+  /// langsung disimpan ke vault dalam operasi yang sama; DEK tidak pernah
+  /// melewati lapisan UI.
+  Future<void> _setDeviceVaultEnabledWithPassword(
+    bool enabled,
+    String password,
+  ) {
+    final paths = _paths;
+    if (paths == null) {
+      throw const BootstrapStateException('Folder data belum siap.');
+    }
+    return widget.bootstrap.setFastUnlockWithPassword(
+      paths: paths,
+      password: password,
+      enabled: enabled,
+    );
+  }
+
+  Future<void> _resetDeviceVault() {
+    final paths = _paths;
+    if (paths == null) {
+      throw const BootstrapStateException('Folder data belum siap.');
+    }
+    return widget.bootstrap.resetDeviceVault(paths: paths);
+  }
+
+  Future<FastUnlockOffer?> _takeSetupFastUnlockOffer() {
+    final paths = _paths;
+    if (paths == null) {
+      return Future<FastUnlockOffer?>.value(null);
+    }
+    return widget.bootstrap.takeFastUnlockOffer(paths: paths, atSetup: true);
+  }
+
+  Future<FastUnlockOffer?> _takeLoginFastUnlockOffer() {
+    final paths = _paths;
+    if (paths == null) {
+      return Future<FastUnlockOffer?>.value(null);
+    }
+    return widget.bootstrap.takeFastUnlockOffer(paths: paths, atSetup: false);
+  }
+
+  Future<void> _recordFastUnlockOfferChoice(
+    FastUnlockOffer offer,
+    bool enabled,
+    AppSession session,
+  ) {
+    final paths = _paths;
+    if (paths == null) {
+      throw const BootstrapStateException('Folder data belum siap.');
+    }
+    return widget.bootstrap.recordFastUnlockOfferChoice(
+      paths: paths,
+      offer: offer,
+      enabled: enabled,
+      session: session,
+    );
+  }
+
+  Future<FastUnlockOutcome> _fastUnlock() {
+    final paths = _paths;
+    if (paths == null) {
+      throw const BootstrapStateException('Folder data belum siap.');
+    }
+    return widget.bootstrap.unlockWithDeviceVault(paths: paths);
+  }
+
   /// Menyimpan PIN admin pertama kali setelah database terenkripsi.
   Future<void> _setAdminPin(AppSession session, String pin) {
     final paths = _paths;
@@ -201,6 +276,59 @@ class _AppGateState extends State<AppGate> {
   void _onSetupDone(AppSession session) {
     setState(() {
       _session = session;
+      _stage = _GateStage.home;
+      _showReadyBanner = true;
+    });
+  }
+
+  /// Menampilkan halaman penuh tawaran #1 (hanya alur toko baru).
+  void _showSetupOffer(FastUnlockOffer offer, AppSession session) {
+    setState(() {
+      _session = session;
+      _setupOffer = offer;
+      _stage = _GateStage.fastUnlockOffer;
+    });
+  }
+
+  Future<void> _enableSetupOffer() async {
+    final paths = _paths;
+    final session = _session;
+    final offer = _setupOffer;
+    if (paths == null || session == null || offer == null) {
+      throw const BootstrapStateException('Data toko belum siap.');
+    }
+    // Prompt biometrik muncul sekali di sini; bila dibatalkan, halaman tetap
+    // tampil dan pengguna dapat mencoba lagi atau memilih Lewati.
+    await widget.bootstrap.recordFastUnlockOfferChoice(
+      paths: paths,
+      offer: offer,
+      enabled: true,
+      session: session,
+    );
+  }
+
+  Future<void> _skipSetupOffer() async {
+    final paths = _paths;
+    final session = _session;
+    final offer = _setupOffer;
+    if (paths == null || session == null || offer == null) {
+      return;
+    }
+    try {
+      await widget.bootstrap.recordFastUnlockOfferChoice(
+        paths: paths,
+        offer: offer,
+        enabled: false,
+        session: session,
+      );
+    } on Object {
+      // Gagal mencatat preferensi tidak boleh menahan masuk ke beranda.
+    }
+  }
+
+  void _finishSetupOffer() {
+    setState(() {
+      _setupOffer = null;
       _stage = _GateStage.home;
       _showReadyBanner = true;
     });
@@ -246,6 +374,12 @@ class _AppGateState extends State<AppGate> {
           });
         }
       },
+      loadDeviceVaultStatus: _deviceVaultStatus,
+      onSetDeviceVaultEnabled: _setDeviceVaultEnabledWithPassword,
+      onResetDeviceVault: _resetDeviceVault,
+      onTakeFastUnlockOffer: _takeLoginFastUnlockOffer,
+      onRecordFastUnlockOfferChoice: (offer, enabled) =>
+          _recordFastUnlockOfferChoice(offer, enabled, session),
     );
   }
 
@@ -304,6 +438,25 @@ class _AppGateState extends State<AppGate> {
           onSetPin: _setAdminPin,
           paths: _paths,
           onBack: () => setState(() => _stage = _GateStage.landing),
+          onTakeFastUnlockOffer: _takeSetupFastUnlockOffer,
+          onOfferFastUnlock: _showSetupOffer,
+        );
+      case _GateStage.fastUnlockOffer:
+        final session = _session;
+        if (session == null || !session.isOpen) {
+          return AuthScreen(
+            onLogin: _login,
+            onResetPassword: _resetPassword,
+            onUnlocked: _onUnlocked,
+            onRestore: _openRestore,
+            loadDeviceVaultStatus: _deviceVaultStatus,
+            onFastUnlock: _fastUnlock,
+          );
+        }
+        return FastUnlockOfferPage(
+          onEnable: _enableSetupOffer,
+          onSkip: _skipSetupOffer,
+          onDone: _finishSetupOffer,
         );
       case _GateStage.auth:
         return AuthScreen(
@@ -312,6 +465,8 @@ class _AppGateState extends State<AppGate> {
           onUnlocked: _onUnlocked,
           onRestore: _openRestore,
           homeBuilder: _buildHome,
+          loadDeviceVaultStatus: _deviceVaultStatus,
+          onFastUnlock: _fastUnlock,
         );
       case _GateStage.home:
         final session = _session;
@@ -322,6 +477,8 @@ class _AppGateState extends State<AppGate> {
             onResetPassword: _resetPassword,
             onUnlocked: _onUnlocked,
             onRestore: _openRestore,
+            loadDeviceVaultStatus: _deviceVaultStatus,
+            onFastUnlock: _fastUnlock,
           );
         }
         return HomeShell(
@@ -331,6 +488,9 @@ class _AppGateState extends State<AppGate> {
           onChangePassword: _changePassword,
           onRestoreComplete: _onRestoreComplete,
           showReadyBanner: _showReadyBanner,
+          loadDeviceVaultStatus: _deviceVaultStatus,
+          onSetDeviceVaultEnabled: _setDeviceVaultEnabledWithPassword,
+          onResetDeviceVault: _resetDeviceVault,
         );
       case _GateStage.error:
         return _ErrorScreen(

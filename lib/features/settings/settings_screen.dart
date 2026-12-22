@@ -10,18 +10,62 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/crypto/device_key_vault.dart'
+    show DeviceVaultUnavailableCode;
 import '../../core/crypto/pin_service.dart';
 import '../../core/utils/clock.dart';
 import '../../domain/services/app_bootstrap.dart';
 import '../../domain/services/diagnostic_log_service.dart';
 import '../../domain/services/staff_pin_service.dart';
 import '../../domain/services/store_settings_service.dart';
+import '../auth/fast_unlock_offer_dialog.dart';
 import '../common/keyboard_dismiss.dart';
 import '../common/loading_texts.dart';
 import '../common/password_field.dart';
 import '../common/pin_dot_field.dart';
 import '../setup/setup_screen.dart';
 import 'settings_controller.dart';
+
+/// Kode alasan yang layak ditampilkan, atau null untuk platform desktop.
+///
+/// `platform` (Windows/desktop) tetap memakai teks lama "Hanya tersedia di
+/// Android". Kode lain di Android wajib tampil jujur beserta baris `Kode: ...`
+/// supaya penyebab langsung terbaca di perangkat tanpa menebak.
+String? _shownUnavailableCode(String? rawCode) {
+  if (rawCode == null || rawCode == DeviceVaultUnavailableCode.platform) {
+    return null;
+  }
+  return DeviceVaultUnavailableCode.normalized(rawCode);
+}
+
+/// Penjelasan sederhana per kode alasan (tanpa pesan exception mentah).
+String _fastUnlockUnavailableHint(String code) {
+  switch (code) {
+    case DeviceVaultUnavailableCode.noDeviceLock:
+      return 'Buka Cepat belum bisa dipakai: perangkat ini belum punya kunci '
+          'layar (PIN, pola, atau kata sandi). Pasang kunci layar lebih dulu.';
+    case DeviceVaultUnavailableCode.noEnrollment:
+      return 'Buka Cepat belum siap: belum ada sidik jari atau kunci layar '
+          'yang terdaftar. Daftarkan dulu di pengaturan keamanan Android.';
+    case DeviceVaultUnavailableCode.permission:
+      return 'Izin biometrik ditolak sistem Android. Selama izin itu ditolak, '
+          'Buka Cepat tidak bisa dipakai.';
+    case DeviceVaultUnavailableCode.pluginMissing:
+      return 'Layanan biometrik Android tidak tersedia di perangkat ini, jadi '
+          'Buka Cepat belum bisa dipakai.';
+    case DeviceVaultUnavailableCode.noHardware:
+      return 'Perangkat ini tidak punya sensor biometrik, jadi Buka Cepat '
+          'belum bisa dipakai.';
+    case DeviceVaultUnavailableCode.hwUnavailable:
+      return 'Sensor biometrik sedang tidak bisa dipakai. Coba lagi nanti.';
+    case DeviceVaultUnavailableCode.keystoreInvalidated:
+      return 'Kunci Buka Cepat sudah tidak berlaku (misalnya setelah sidik '
+          'jari baru didaftarkan). Tekan "Atur Ulang Buka Cepat", lalu masuk '
+          'dengan kata sandi admin.';
+    default:
+      return 'Buka Cepat (biometrik) belum tersedia di perangkat ini.';
+  }
+}
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({
@@ -33,6 +77,9 @@ class SettingsScreen extends StatefulWidget {
     this.diagnostics,
     this.clock,
     this.appVersion = kAppVersion,
+    this.loadDeviceVaultStatus,
+    this.onSetDeviceVaultEnabled,
+    this.onResetDeviceVault,
   });
 
   final AppSession session;
@@ -42,6 +89,19 @@ class SettingsScreen extends StatefulWidget {
   final DiagnosticLogService? diagnostics;
   final Clock? clock;
   final String appVersion;
+
+  /// Membaca status Buka Cepat; null menyembunyikan kartu Buka Cepat.
+  final Future<DeviceVaultStatus> Function()? loadDeviceVaultStatus;
+
+  /// Menyalakan/mematikan Buka Cepat setelah kata sandi admin diverifikasi.
+  ///
+  /// Domain menyimpan/menghapus DEK pada operasi yang sama; UI hanya
+  /// meneruskan kata sandi dan tidak pernah menerima DEK.
+  final Future<void> Function(bool enabled, String password)?
+  onSetDeviceVaultEnabled;
+
+  /// Mengatur ulang Buka Cepat: hapus entri, matikan opt-in, reset tawaran.
+  final Future<void> Function()? onResetDeviceVault;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -61,6 +121,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _initialized = false;
   PinDotFieldStatus _pinStatus = PinDotFieldStatus.idle;
   Timer? _pinSuccessTimer;
+  DeviceVaultStatus? _vaultStatus;
+  bool _vaultBusy = false;
 
   @override
   void initState() {
@@ -82,6 +144,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
     _controller.addListener(_onChanged);
     _controller.load();
+    if (widget.loadDeviceVaultStatus != null) {
+      _loadVaultStatus();
+    }
   }
 
   @override
@@ -217,6 +282,126 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _showSnack('Kata sandi admin sudah diganti.');
   }
 
+  Future<void> _loadVaultStatus() async {
+    final load = widget.loadDeviceVaultStatus;
+    if (load == null) {
+      return;
+    }
+    try {
+      final status = await load();
+      if (mounted) {
+        setState(() => _vaultStatus = status);
+      }
+    } on Object {
+      if (mounted) {
+        setState(() {
+          _vaultStatus = const DeviceVaultStatus.unavailable(
+            unavailableCode: DeviceVaultUnavailableCode.unknown,
+          );
+        });
+      }
+    }
+  }
+
+  Future<void> _setFastUnlock(bool enabled) async {
+    final apply = widget.onSetDeviceVaultEnabled;
+    if (apply == null || _vaultBusy) {
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    setState(() => _vaultBusy = true);
+    // Konfirmasi kata sandi admin wajib untuk menyalakan maupun mematikan.
+    // Dialog menangani salah kata sandi (boleh ulang), pembatalan prompt OS,
+    // dan penutupan dialog tanpa mengubah state apa pun.
+    final confirmed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => _FastUnlockPasswordDialog(
+        enabled: enabled,
+        onConfirm: (password) => apply(enabled, password),
+      ),
+    );
+    if (!mounted) {
+      return;
+    }
+    setState(() => _vaultBusy = false);
+    if (confirmed == null) {
+      return;
+    }
+    await _loadVaultStatus();
+    if (!mounted) {
+      return;
+    }
+    if (confirmed) {
+      _showSnack(
+        enabled
+            ? 'Buka Cepat diaktifkan. Kunci harian disimpan di perangkat ini.'
+            : 'Buka Cepat dimatikan dan kunci harian di perangkat sudah '
+                  'dihapus.',
+      );
+    } else {
+      // Prompt biometrik/kunci layar dibatalkan: state lama tidak diubah.
+      _showSnack('Aktivasi Buka Cepat dibatalkan. Pengaturan tidak berubah.');
+    }
+  }
+
+  Future<void> _resetFastUnlock() async {
+    final reset = widget.onResetDeviceVault;
+    if (reset == null || _vaultBusy) {
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        key: const Key('settings-fast-unlock-reset-dialog'),
+        title: const Text('Atur Ulang Buka Cepat?'),
+        content: const Text(
+          'Kunci harian di perangkat ini akan dihapus dan status Buka Cepat '
+          'dimatikan. Kata sandi admin tetap sama.',
+        ),
+        actions: [
+          TextButton(
+            key: const Key('settings-fast-unlock-reset-cancel'),
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            key: const Key('settings-fast-unlock-reset-confirm'),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Atur Ulang'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) {
+      return;
+    }
+    setState(() => _vaultBusy = true);
+    try {
+      await reset();
+      await _loadVaultStatus();
+      if (!mounted) {
+        return;
+      }
+      setState(() => _vaultBusy = false);
+      _showSnack(
+        'Buka Cepat diatur ulang. Kunci harian di perangkat sudah dihapus.',
+      );
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() => _vaultBusy = false);
+      _showSnack(
+        error is BootstrapException
+            ? error.message
+            : 'Buka Cepat gagal diatur ulang. Coba lagi.',
+        error: true,
+      );
+    }
+  }
+
   void _showSnack(String message, {bool error = false}) {
     final messenger = ScaffoldMessenger.of(context);
     messenger.hideCurrentSnackBar();
@@ -264,6 +449,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     ];
     final rightColumn = <Widget>[
       _securityCard(context),
+      if (widget.loadDeviceVaultStatus != null) ...[
+        const SizedBox(height: 12),
+        _fastUnlockCard(context),
+      ],
       const SizedBox(height: 12),
       _diagnosticsCard(context),
     ];
@@ -496,6 +685,85 @@ class _SettingsScreenState extends State<SettingsScreen> {
             'Buka Kunci PIN hanya mereset jumlah percobaan gagal '
             'dan waktu kunci. PIN tetap sama. Hanya lakukan setelah '
             'Anda yakin perangkat aman.',
+            style: theme.textTheme.bodySmall,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _fastUnlockCard(BuildContext context) {
+    final theme = Theme.of(context);
+    final status = _vaultStatus;
+    final supported = status?.supported ?? false;
+    final optedIn = supported && (status?.optedIn ?? false);
+    final unavailableCode = status == null || status.supported
+        ? null
+        : _shownUnavailableCode(status.unavailableCode);
+    final statusText = status == null
+        ? 'Status Buka Cepat belum dibaca.'
+        : !status.supported
+        ? unavailableCode == null
+              ? 'Hanya tersedia di Android. Perangkat ini tetap memakai kata '
+                    'sandi admin.'
+              : _fastUnlockUnavailableHint(unavailableCode)
+        : !status.optedIn
+        ? 'Mati. Aktifkan untuk masuk dengan biometrik atau kunci layar.'
+        : !status.hasEntry || status.entryInvalid
+        ? 'Aktif. Kunci harian akan disimpan setelah masuk dengan kata sandi '
+              'admin.'
+        : 'Aktif. Kunci harian tersimpan di perangkat ini saja.';
+    final canToggle =
+        status != null &&
+        supported &&
+        !_vaultBusy &&
+        widget.onSetDeviceVaultEnabled != null;
+    return _card(
+      context,
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('Buka Cepat', style: theme.textTheme.titleMedium),
+          const SizedBox(height: 4),
+          Text(
+            statusText,
+            key: const Key('settings-fast-unlock-status'),
+            style: theme.textTheme.bodyMedium,
+          ),
+          if (unavailableCode != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              'Kode: $unavailableCode',
+              key: const Key('settings-fast-unlock-code'),
+              style: theme.textTheme.bodySmall,
+            ),
+          ],
+          const SizedBox(height: 8),
+          SwitchListTile(
+            key: const Key('settings-fast-unlock-toggle'),
+            contentPadding: EdgeInsets.zero,
+            value: optedIn,
+            onChanged: canToggle ? _setFastUnlock : null,
+            title: const Text('Buka Cepat (biometrik)'),
+            subtitle: const Text(
+              'Masuk tanpa mengetik kata sandi admin. Mematikan pilihan ini '
+              'langsung menghapus kunci harian dari perangkat.',
+            ),
+            secondary: const Icon(Icons.fingerprint),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            key: const Key('settings-fast-unlock-reset'),
+            onPressed: _vaultBusy || widget.onResetDeviceVault == null
+                ? null
+                : _resetFastUnlock,
+            icon: const Icon(Icons.restart_alt),
+            label: const Text('Atur Ulang Buka Cepat'),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            kFastUnlockLimitationText,
+            key: const Key('settings-fast-unlock-limitation'),
             style: theme.textTheme.bodySmall,
           ),
         ],
@@ -794,6 +1062,149 @@ class _AdminPasswordDialogState extends State<_AdminPasswordDialog> {
           key: const Key('settings-password-submit'),
           onPressed: _busy ? null : _submit,
           child: const Text('Simpan'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Dialog konfirmasi kata sandi admin untuk menyalakan/mematikan Buka Cepat.
+///
+/// Hasil `showDialog`:
+/// * `true`  - kata sandi benar dan operasi domain selesai;
+/// * `false` - prompt biometrik/kunci layar dibatalkan pengguna (state lama
+///   tidak diubah);
+/// * `null`  - dialog ditutup tanpa memproses apa pun.
+class _FastUnlockPasswordDialog extends StatefulWidget {
+  const _FastUnlockPasswordDialog({
+    required this.enabled,
+    required this.onConfirm,
+  });
+
+  final bool enabled;
+  final Future<void> Function(String password) onConfirm;
+
+  @override
+  State<_FastUnlockPasswordDialog> createState() =>
+      _FastUnlockPasswordDialogState();
+}
+
+class _FastUnlockPasswordDialogState extends State<_FastUnlockPasswordDialog> {
+  final _password = TextEditingController();
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _password.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    FocusScope.of(context).unfocus();
+    if (_busy) {
+      return;
+    }
+    if (_password.text.isEmpty) {
+      setState(() => _error = 'Isi kata sandi admin dulu.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await widget.onConfirm(_password.text);
+      if (!mounted) {
+        return;
+      }
+      Navigator.of(context).pop(true);
+    } on FastUnlockCancelledException {
+      if (!mounted) {
+        return;
+      }
+      // Prompt OS dibatalkan: tutup dengan tenang, state lama tetap utuh.
+      Navigator.of(context).pop(false);
+    } on BootstrapException catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _busy = false;
+        _error = error.message;
+      });
+    } on Object {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _busy = false;
+        _error = 'Kata sandi gagal diverifikasi. Coba lagi.';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return AlertDialog(
+      key: const Key('settings-fast-unlock-password-dialog'),
+      title: Text(
+        widget.enabled ? 'Aktifkan Buka Cepat' : 'Matikan Buka Cepat',
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            widget.enabled
+                ? 'Masukkan kata sandi admin untuk mengaktifkan Buka Cepat. '
+                      'Kunci harian akan disimpan di perangkat ini.'
+                : 'Masukkan kata sandi admin untuk mematikan Buka Cepat. Kunci '
+                      'harian di perangkat ini akan dihapus.',
+            style: theme.textTheme.bodyMedium,
+          ),
+          const SizedBox(height: 12),
+          PasswordField(
+            controller: _password,
+            fieldKey: const Key('settings-fast-unlock-password'),
+            labelText: 'Kata sandi admin',
+            enabled: !_busy,
+            onSubmitted: (_) => _submit(),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 12),
+            Text(
+              _error!,
+              key: const Key('settings-fast-unlock-password-error'),
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.error,
+              ),
+            ),
+          ],
+          if (_busy) ...[
+            const SizedBox(height: 12),
+            const LinearProgressIndicator(),
+            const SizedBox(height: 6),
+            Text(
+              kVerifyPasswordText,
+              key: const Key('settings-fast-unlock-password-loading'),
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodySmall,
+            ),
+          ],
+        ],
+      ),
+      actions: [
+        TextButton(
+          key: const Key('settings-fast-unlock-password-cancel'),
+          onPressed: _busy ? null : () => Navigator.of(context).pop(),
+          child: const Text('Batal'),
+        ),
+        FilledButton(
+          key: const Key('settings-fast-unlock-password-submit'),
+          onPressed: _busy ? null : _submit,
+          child: Text(widget.enabled ? 'Aktifkan' : 'Matikan'),
         ),
       ],
     );

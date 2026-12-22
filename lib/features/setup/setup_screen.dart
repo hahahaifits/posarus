@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/crypto/pin_service.dart';
 import '../../domain/services/app_bootstrap.dart';
+import '../../domain/services/fast_unlock_offer_store.dart';
 import '../../domain/services/store_settings_service.dart';
 import '../common/keyboard_dismiss.dart';
 import '../common/loading_texts.dart';
@@ -38,6 +39,8 @@ class SetupScreen extends StatefulWidget {
     this.paths,
     this.onBack,
     this.initialTimezone = kDefaultStoreTimezone,
+    this.onTakeFastUnlockOffer,
+    this.onOfferFastUnlock,
   });
 
   /// Membuat toko; biasanya `AppBootstrap.createStore`.
@@ -57,6 +60,19 @@ class SetupScreen extends StatefulWidget {
 
   final String initialTimezone;
 
+  /// Mengambil penawaran Buka Cepat #1 di akhir setup; null melewati tawaran.
+  ///
+  /// Null dikembalikan juga saat perangkat tidak mendukung Buka Cepat, agar
+  /// alur langsung masuk ke beranda tanpa halaman tambahan.
+  final Future<FastUnlockOffer?> Function()? onTakeFastUnlockOffer;
+
+  /// Menyerahkan tawaran Buka Cepat #1 ke gerbang aplikasi.
+  ///
+  /// Tawaran ditampilkan sebagai halaman penuh sebelum `HomeShell`, bukan
+  /// dialog di atas layar setup/beranda.
+  final void Function(FastUnlockOffer offer, AppSession session)?
+  onOfferFastUnlock;
+
   @override
   State<SetupScreen> createState() => _SetupScreenState();
 }
@@ -73,6 +89,7 @@ class _SetupScreenState extends State<SetupScreen> {
   PinDotFieldStatus _pinStatus = PinDotFieldStatus.idle;
   bool _pinSaving = false;
   bool _acknowledged = false;
+  bool _finishing = false;
   String? _error;
   SetupResult? _result;
 
@@ -223,9 +240,35 @@ class _SetupScreenState extends State<SetupScreen> {
     });
   }
 
-  void _finish() {
+  Future<void> _finish() async {
     final result = _result;
-    if (result == null || !_acknowledged || !result.session.isOpen) {
+    if (result == null ||
+        !_acknowledged ||
+        !result.session.isOpen ||
+        _finishing) {
+      return;
+    }
+    final takeOffer = widget.onTakeFastUnlockOffer;
+    final showOffer = widget.onOfferFastUnlock;
+    if (takeOffer == null || showOffer == null) {
+      widget.onDone(result.session);
+      return;
+    }
+    // Resolusi tawaran terjadi saat layar kunci pemulihan masih tampil, jadi
+    // perangkat tanpa dukungan langsung masuk beranda tanpa halaman/kilasan
+    // tambahan. Tombol hanya dinonaktifkan sesaat.
+    setState(() => _finishing = true);
+    FastUnlockOffer? offer;
+    try {
+      offer = await takeOffer();
+    } on Object {
+      offer = null;
+    }
+    if (!mounted) {
+      return;
+    }
+    if (offer != null) {
+      showOffer(offer, result.session);
       return;
     }
     widget.onDone(result.session);
@@ -495,7 +538,7 @@ class _SetupScreenState extends State<SetupScreen> {
         ),
         const SizedBox(height: 12),
         FilledButton(
-          onPressed: _acknowledged ? _finish : null,
+          onPressed: _acknowledged && !_finishing ? _finish : null,
           child: const Text('Masuk ke Aplikasi'),
         ),
       ],

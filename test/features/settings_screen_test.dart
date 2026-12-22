@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kasir_app/core/crypto/device_key_vault.dart';
 import 'package:kasir_app/core/crypto/kdf.dart';
 import 'package:kasir_app/core/crypto/pin_service.dart';
 import 'package:kasir_app/core/utils/clock.dart';
@@ -10,6 +11,7 @@ import 'package:kasir_app/domain/services/app_bootstrap.dart';
 import 'package:kasir_app/domain/services/diagnostic_log_service.dart';
 import 'package:kasir_app/domain/services/staff_pin_service.dart';
 import 'package:kasir_app/domain/services/store_settings_service.dart';
+import 'package:kasir_app/features/auth/fast_unlock_offer_dialog.dart';
 import 'package:kasir_app/features/settings/settings_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -411,4 +413,363 @@ void main() {
     expect(reopened!.storeName, 'Warung Tes');
     reopened.lock();
   });
+
+  testWidgets(
+    'kartu Buka Cepat di Pengaturan: mematikan menghapus entri vault',
+    (WidgetTester tester) async {
+      useTallViewport(tester);
+      final vault = FakeDeviceVault()
+        ..optedIn = true
+        ..binding = 'a' * 64
+        ..dek = Uint8List.fromList(List<int>.filled(32, 9));
+      final bootstrap = AppBootstrap(deviceVault: vault);
+      var offerResetCount = 0;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SettingsScreen(
+            session: setup.session,
+            paths: paths,
+            service: service,
+            diagnostics: diagnostics,
+            clock: Clock.fixed(fixedNow),
+            loadDeviceVaultStatus: bootstrap.deviceVaultStatus,
+            onSetDeviceVaultEnabled: (enabled, password) =>
+                bootstrap.setFastUnlockWithPassword(
+                  paths: paths,
+                  password: password,
+                  enabled: enabled,
+                ),
+            onResetDeviceVault: () async {
+              offerResetCount++;
+              await bootstrap.resetDeviceVault(paths: paths);
+            },
+          ),
+        ),
+      );
+      await pumpUntilIo(
+        tester,
+        () => find
+            .byKey(const Key('settings-fast-unlock-toggle'))
+            .evaluate()
+            .isNotEmpty,
+      );
+      await pumpUntilIo(
+        tester,
+        () => find
+            .textContaining('Kunci harian tersimpan di perangkat ini saja.')
+            .evaluate()
+            .isNotEmpty,
+      );
+
+      expect(find.text(kFastUnlockLimitationText), findsOneWidget);
+      final toggleFinder = find.byKey(const Key('settings-fast-unlock-toggle'));
+      await tester.ensureVisible(toggleFinder);
+      await tester.tap(toggleFinder);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('settings-fast-unlock-password-dialog')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('settings-fast-unlock-password-loading')),
+        findsNothing,
+      );
+      await tester.enterText(
+        find.byKey(const Key('settings-fast-unlock-password')),
+        'password-uji-123',
+      );
+      await tester.tap(
+        find.byKey(const Key('settings-fast-unlock-password-submit')),
+      );
+      await pumpUntilIo(tester, () => vault.dek == null);
+      await tester.pump();
+
+      expect(vault.clearCount, greaterThan(0));
+      expect(vault.optedIn, isFalse);
+      expect(vault.dek, isNull);
+      expect(await vault.hasEntry(), isFalse);
+      expect(
+        find.textContaining('Buka Cepat dimatikan dan kunci harian'),
+        findsOneWidget,
+      );
+
+      // Atur ulang juga memanggil callback reset dan menghapus entri.
+      vault
+        ..optedIn = true
+        ..binding = 'b' * 64
+        ..dek = Uint8List.fromList(List<int>.filled(32, 2));
+      final resetFinder = find.byKey(const Key('settings-fast-unlock-reset'));
+      await tester.ensureVisible(resetFinder);
+      await tester.tap(resetFinder);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('settings-fast-unlock-reset-dialog')),
+        findsOneWidget,
+      );
+      await tester.tap(
+        find.byKey(const Key('settings-fast-unlock-reset-confirm')),
+      );
+      await pumpUntilIo(tester, () => offerResetCount == 1);
+      await pumpUntilIo(tester, () => vault.dek == null);
+      expect(vault.dek, isNull);
+      expect(await vault.hasEntry(), isFalse);
+    },
+  );
+
+  testWidgets('Buka Cepat Android belum siap: teks jujur + baris kode alasan', (
+    WidgetTester tester,
+  ) async {
+    useTallViewport(tester);
+    final vault = FakeDeviceVault(supported: false)
+      ..unavailableCode = DeviceVaultUnavailableCode.noDeviceLock;
+    final bootstrap = AppBootstrap(deviceVault: vault);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SettingsScreen(
+          session: setup.session,
+          paths: paths,
+          service: service,
+          diagnostics: diagnostics,
+          clock: Clock.fixed(fixedNow),
+          loadDeviceVaultStatus: bootstrap.deviceVaultStatus,
+        ),
+      ),
+    );
+    await pumpUntilIo(
+      tester,
+      () => find
+          .byKey(const Key('settings-fast-unlock-code'))
+          .evaluate()
+          .isNotEmpty,
+    );
+
+    expect(find.textContaining('belum punya kunci layar'), findsOneWidget);
+    expect(find.text('Kode: no_device_lock'), findsOneWidget);
+    expect(find.textContaining('Hanya tersedia di Android'), findsNothing);
+    final toggle = tester.widget<SwitchListTile>(
+      find.byKey(const Key('settings-fast-unlock-toggle')),
+    );
+    expect(toggle.onChanged, isNull);
+  });
+
+  testWidgets(
+    'Buka Cepat galat acak hanya menampilkan kode unknown tanpa pesan mentah',
+    (WidgetTester tester) async {
+      useTallViewport(tester);
+      final vault = FakeDeviceVault(supported: false)
+        ..unavailableCode = 'pesan rahasia perangkat 488';
+      final bootstrap = AppBootstrap(deviceVault: vault);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SettingsScreen(
+            session: setup.session,
+            paths: paths,
+            service: service,
+            diagnostics: diagnostics,
+            clock: Clock.fixed(fixedNow),
+            loadDeviceVaultStatus: bootstrap.deviceVaultStatus,
+          ),
+        ),
+      );
+      await pumpUntilIo(
+        tester,
+        () => find
+            .byKey(const Key('settings-fast-unlock-code'))
+            .evaluate()
+            .isNotEmpty,
+      );
+
+      expect(find.text('Kode: unknown'), findsOneWidget);
+      expect(find.textContaining('pesan rahasia'), findsNothing);
+      expect(find.textContaining('488'), findsNothing);
+      expect(
+        find.textContaining('Buka Cepat (biometrik) belum tersedia'),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'Buka Cepat desktop tetap "Hanya tersedia di Android" tanpa baris kode',
+    (WidgetTester tester) async {
+      useTallViewport(tester);
+      // Vault asli: platform host (Windows) melaporkan kode `platform`.
+      final bootstrap = AppBootstrap();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SettingsScreen(
+            session: setup.session,
+            paths: paths,
+            service: service,
+            diagnostics: diagnostics,
+            clock: Clock.fixed(fixedNow),
+            loadDeviceVaultStatus: bootstrap.deviceVaultStatus,
+          ),
+        ),
+      );
+      await pumpUntilIo(
+        tester,
+        () => find
+            .textContaining('Hanya tersedia di Android')
+            .evaluate()
+            .isNotEmpty,
+      );
+
+      expect(find.textContaining('Hanya tersedia di Android'), findsOneWidget);
+      expect(find.byKey(const Key('settings-fast-unlock-code')), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'Buka Cepat ON: batal dialog dan kata sandi salah tidak mengubah state',
+    (WidgetTester tester) async {
+      useTallViewport(tester);
+      final vault = FakeDeviceVault();
+      final bootstrap = AppBootstrap(deviceVault: vault);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SettingsScreen(
+            session: setup.session,
+            paths: paths,
+            service: service,
+            diagnostics: diagnostics,
+            clock: Clock.fixed(fixedNow),
+            loadDeviceVaultStatus: bootstrap.deviceVaultStatus,
+            onSetDeviceVaultEnabled: (enabled, password) =>
+                bootstrap.setFastUnlockWithPassword(
+                  paths: paths,
+                  password: password,
+                  enabled: enabled,
+                ),
+            onResetDeviceVault: () => bootstrap.resetDeviceVault(paths: paths),
+          ),
+        ),
+      );
+      final toggleFinder = find.byKey(const Key('settings-fast-unlock-toggle'));
+      await pumpUntilIo(tester, () => toggleFinder.evaluate().isNotEmpty);
+      await pumpUntilIo(
+        tester,
+        () => tester.widget<SwitchListTile>(toggleFinder).onChanged != null,
+      );
+
+      // Batal lewat tombol dialog: toggle, opt-in, dan vault tidak berubah.
+      await tester.ensureVisible(toggleFinder);
+      await tester.tap(toggleFinder);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const Key('settings-fast-unlock-password-cancel')),
+      );
+      await tester.pumpAndSettle();
+      expect(vault.storeCount, 0);
+      expect(vault.optedIn, isFalse);
+      expect(tester.widget<SwitchListTile>(toggleFinder).value, isFalse);
+
+      // Kata sandi salah: pesan ramah, dialog tetap terbuka untuk mencoba lagi.
+      await tester.tap(toggleFinder);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('settings-fast-unlock-password')),
+        'kata-sandi-salah',
+      );
+      await tester.tap(
+        find.byKey(const Key('settings-fast-unlock-password-submit')),
+      );
+      await pumpUntilIo(
+        tester,
+        () => find
+            .byKey(const Key('settings-fast-unlock-password-error'))
+            .evaluate()
+            .isNotEmpty,
+      );
+      expect(find.textContaining('Kata sandi admin salah'), findsOneWidget);
+      expect(
+        find.byKey(const Key('settings-fast-unlock-password-dialog')),
+        findsOneWidget,
+      );
+      expect(vault.storeCount, 0);
+      expect(vault.optedIn, isFalse);
+      expect(vault.binding, isNull);
+    },
+  );
+
+  testWidgets(
+    'Buka Cepat ON: kata sandi benar langsung siap untuk login berikutnya',
+    (WidgetTester tester) async {
+      useTallViewport(tester);
+      final vault = FakeDeviceVault();
+      final bootstrap = AppBootstrap(deviceVault: vault);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SettingsScreen(
+            session: setup.session,
+            paths: paths,
+            service: service,
+            diagnostics: diagnostics,
+            clock: Clock.fixed(fixedNow),
+            loadDeviceVaultStatus: bootstrap.deviceVaultStatus,
+            onSetDeviceVaultEnabled: (enabled, password) =>
+                bootstrap.setFastUnlockWithPassword(
+                  paths: paths,
+                  password: password,
+                  enabled: enabled,
+                ),
+          ),
+        ),
+      );
+      final toggleFinder = find.byKey(const Key('settings-fast-unlock-toggle'));
+      await pumpUntilIo(tester, () => toggleFinder.evaluate().isNotEmpty);
+      await pumpUntilIo(
+        tester,
+        () => tester.widget<SwitchListTile>(toggleFinder).onChanged != null,
+      );
+
+      await tester.ensureVisible(toggleFinder);
+      await tester.tap(toggleFinder);
+      await tester.pumpAndSettle();
+      // Indikator loading berbahasa Indonesia muncul selama PBKDF2.
+      await tester.enterText(
+        find.byKey(const Key('settings-fast-unlock-password')),
+        'password-uji-123',
+      );
+      await tester.tap(
+        find.byKey(const Key('settings-fast-unlock-password-submit')),
+      );
+      await tester.pump();
+      expect(
+        find.byKey(const Key('settings-fast-unlock-password-loading')),
+        findsOneWidget,
+      );
+      await pumpUntilIo(tester, () => vault.binding != null);
+      await pumpUntilIo(tester, () => vault.optedIn);
+
+      expect(vault.storeCount, 1);
+      expect(await vault.hasEntry(), isTrue);
+      await pumpUntilIo(
+        tester,
+        () => find
+            .textContaining('Buka Cepat diaktifkan. Kunci harian')
+            .evaluate()
+            .isNotEmpty,
+      );
+      expect(
+        find.textContaining('Buka Cepat diaktifkan. Kunci harian'),
+        findsOneWidget,
+      );
+
+      // Tanpa login kata sandi tambahan, buka cepat langsung membuka sesi.
+      setup.session.lock();
+      final outcome = await tester.runAsync(
+        () => bootstrap.unlockWithDeviceVault(paths: paths),
+      );
+      expect(outcome, isNotNull);
+      expect(outcome!.session.isOpen, isTrue);
+      outcome.session.lock();
+    },
+  );
 }

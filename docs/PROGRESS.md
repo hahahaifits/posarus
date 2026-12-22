@@ -1113,6 +1113,31 @@ paket baru, tanpa `MethodChannel`/NDK kustom, dan tanpa menyentuh
   (termasuk remote approval kasbon terenkripsi E2E), AI siap pakai, dan QRIS
   Mode 2 (Payment Gateway + webhook auto-confirm).
 
+### Keputusan pemilik pasca-spike Buka Cepat (22 Des 2026)
+- **Blocker build Windows sebelum merge ke `main`:** `flutter_secure_storage_windows 4.2.2` membuat
+  `flutter build windows --release` gagal `error C1083: Cannot open include file: 'atlstr.h'`
+  karena VS 2022 BuildTools `14.44.35207` belum memasang komponen **C++ ATL** (`atlmfc`).
+  Dua opsi keputusan pemilik: (a) pasang `C++ ATL for latest v143 build tools` lewat
+  Visual Studio Installer, atau (b) sediakan stub Dart-only Windows lewat
+  `dependency_overrides`. Selama belum diputuskan, branch spike belum siap merge ke `main`.
+- **Perbandingan uji fisik Infinix X6528B:** baseline pure Dart release (`0.9.0-alpha`)
+  `12.669 ms` PIN / `12.839 ms` password (responsif namun lambat); Opsi B
+  (`cryptography_flutter`, spike `spike/kdf-cryptography-flutter`) 5/5 vektor paritas
+  non-kosong `OK`, native `3.512 ms` tetapi **UI freeze** (`UI tick 1`); Opsi C
+  (`os_keystore` terpisah, spike ini) `29 ms`, `47 ms`, `21 ms` tanpa PBKDF2
+  (`vault_unlock_timing`, median `29 ms`).
+- **Menunggu izin pemilik sebelum merge ke `main`:** revisi `docs/architecture.md`,
+  `docs/rules.md`, `docs/adr/0003-auth-dek-and-backup-format.md`, dan
+  `docs/threat_model.md` untuk memisahkan vault harian dari `auth_meta.json` +
+  pengikatan autentikasi biometrik/kunci layar di Android Keystore; serta keputusan
+  paket prompt biometrik OS apabila `flutter_secure_storage 11.2.0` tidak menyediakannya
+  (audit 11.2.0 menunjukkan dukungan bawaan `AndroidOptions.biometric` + `BiometricPrompt`,
+  jadi saat ini tidak perlu dependensi baru).
+- **Kesiapan fase berikutnya (RBAC & 4 halaman beranda awal):** 1 halaman verifikasi
+  awal dirutekan ke 4 halaman beranda sesuai peran (Owner, Admin, Gudang, Kasir);
+  penegakan izin di lapisan layanan (RBAC). Pada ponsel kasir bersama, Buka Cepat
+  biometrik dibatasi hanya untuk Owner/Admin.
+
 ## Keputusan terkunci
 - `sqlite3` `^3.9.3` dengan `hooks: user_defines: sqlite3: source: sqlcipher`
   di `pubspec.yaml`. **JANGAN** pakai `sqlcipher4` (tidak dikenal 3.9.3 dan
@@ -1913,3 +1938,92 @@ int divRoundHalfUp(int a, int b) {
   `git push`. Rincian di bagian **✅ `0.9.1-alpha+8 — Pemilih Berkas .enc +
   Restore Android SAF**.
 
+- 22 Desember 2026: **Spike "Opsi C - slot buka harian `os_keystore` terpisah
+  dari `auth_meta.json`"** dikerjakan di branch `spike/kdf-os-keystore` dari
+  `main` `0.9.1-alpha+8`, tanpa `git add`/`git commit`/`git push`. Tujuan:
+  mengukur buka harian tanpa PBKDF2 600k (pembanding 12.669-12.839 ms jalur
+  kata sandi dan 3.512 ms Opsi B). Isi:
+  - `lib/core/crypto/device_key_vault.dart` (murni Dart, tanpa plugin):
+    `DeviceKeyVault`, `DisabledDeviceKeyVault`, `DeviceVaultRecord` (JSON
+    versi 1, pengikat SHA-256 64 hex, DEK 32 byte yang di-zero saat
+    `dispose`), `DeviceVaultException`, dan
+    `deviceVaultBindingForAuthMeta()` (SHA-256 byte `auth_meta.json`).
+  - `lib/domain/services/flutter_secure_storage_device_key_vault.dart`:
+    adapter `flutter_secure_storage` 11.2.0 (bawaan RSA-OAEP SHA-256 +
+    AES-GCM Android Keystore), hanya aktif di Android; Windows/host
+    melaporkan tidak tersedia. Semua galat plugin dipetakan ke
+    `DeviceVaultException` tanpa pesan mentah.
+  - `app_bootstrap.dart`: `DeviceVaultStatus`, `FastUnlockOutcome`,
+    `deviceVaultStatus()`, `setDeviceVaultEnabled()`, dan
+    `unlockWithDeviceVault()` (Stopwatch, event `vault_unlock_timing`, tanpa
+    `unwrapDek`); `_openSessionWithDek()` dipakai bersama jalur kata sandi.
+    Login kata sandi admin menyimpan DEK hanya bila opt-in aktif; entri
+    dihapus pada setup toko baru, ganti kata sandi admin, reset dengan
+    recovery key, restore `.enc`, dan kegagalan vault (entri rusak,
+    `PlatformException`/`InvalidKeyException`, fingerprint tidak cocok).
+    Tidak ada fallback diam-diam ke SQLite biasa: entri dihapus lalu pesan
+    ramah meminta kata sandi admin.
+  - `auth_screen.dart` + `main.dart`: kartu "Buka Cepat (eksperimen)"
+    dengan opt-in eksplisit, teks batas keamanan, tombol buka, dan durasi
+    terakhir; `AndroidManifest.xml` menambah `android:allowBackup="false"`.
+  - `auth_meta.json` tidak berubah bentuk (schema_version 1, slot `admin` +
+    `recovery`); header `.enc`, `kPbkdf2DefaultIterations` 600000,
+    `pin_service.dart`, `loading_texts.dart`, dan `version:` tidak diubah.
+  - 27 tes baru (ditulis lebih dulu):
+    `test/crypto/device_key_vault_test.dart` (8),
+    `test/features/device_key_vault_adapter_test.dart` (5),
+    `test/features/device_key_vault_bootstrap_test.dart` (10), dan
+    `test/features/auth_fast_unlock_screen_test.dart` (4).
+  - Verifikasi: `dart format --output=none --set-exit-if-changed .`
+    **157 files 0 changed**, `flutter analyze` **No issues found!**,
+    `flutter test --timeout 120s` **471/471**, APK release signed per-ABI
+    (arm64 **30.856.375 byte**, +99.252 byte vs 30.757.123; `versionCode='8'`,
+    `versionName='0.9.1-alpha'`, label `Posarus`,
+    `android:allowBackup=false`, hanya `CAMERA` +
+    `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`; `apksigner` CN=Posarus
+    SHA-256 `165825...b283d`).
+  - Timing host (n=15, SQLCipher nyata): buka cepat **median 4 ms** (3-4 ms)
+    vs login kata sandi 600k **median 3.667 ms** (PBKDF2 saja 3.600 ms),
+    dengan 0 panggilan `unwrapDek`. Angka release Android menunggu uji fisik.
+  - Temuan/blocker: `flutter build windows --release` **gagal** -
+    `flutter_secure_storage_windows` 4.2.2 butuh komponen **C++ ATL**
+    (`atlstr.h`); VS 2022 BuildTools 14.44.35207 di mesin ini tidak punya
+    `atlmfc`. Windows tetap aman secara kode (vault nonaktif), tetapi build
+    Windows baru hijau setelah komponen ATL dipasang lewat VS Installer.
+    Sesuai keputusan pemilik, build Windows dibiarkan merah di branch spike
+    sampai uji fisik Android selesai; tanpa stub override dan tanpa
+    instalasi komponen.
+  - Dependensi: hanya `flutter_secure_storage ^11.2.0`
+    (+ `flutter_secure_storage_{darwin,linux,web,windows}`,
+    `flutter_secure_storage_platform_interface`, `ffi_leak_tracker`, dan
+    `win32` transitif); `cryptography` dan `sqlite3` tidak berubah.
+  - 22 Desember 2026 - perbaikan uji fisik Android (Infinix X6528B, SDK 33):
+    tombol Buka Cepat tampak abu-abu karena probe memakai opsi biometrik penuh
+    (`initialize()` plugin gagal sebelum nilai probe dibaca) dan manifest belum
+    memuat `USE_BIOMETRIC`. Perbaikan: izin `android.permission.USE_BIOMETRIC`
+    di manifest utama, probe `isBiometricAvailable` (plus `isDeviceSecure` bila
+    tersedia; keduanya ada sebagai `case` di `FlutterSecureStoragePlugin`
+    11.2.0) memakai `kDeviceVaultMetadataAndroidOptions`, dan `unavailableCode`
+    allowlist (`platform`, `plugin_missing`, `permission`, `no_device_lock`,
+    `no_enrollment`, `no_hardware`, `hw_unavailable`, `keystore_invalidated`,
+    `unknown`) diteruskan ke `DeviceVaultStatus` lalu ditampilkan sebagai baris
+    `Kode: <kode>` di Pengaturan (tanpa pesan mentah). `containsKey`/`hasEntry`
+    ikut memanggil `initialize()`, jadi kegagalannya dipetakan ke kode aman.
+
+### Tindak lanjut uji fisik Android (22 Des 2026)
+- **Prioritas tinggi - ekspor/bagikan `.enc` ke luar folder aplikasi:**
+  cadangan saat ini hanya tersimpan di `<data>/backups`. Tambahkan aksi
+  ekspor/bagikan memakai SAF Android (`ACTION_CREATE_DOCUMENT`) dan dialog
+  simpan Windows, atau share sheet OS; tanpa izin penyimpanan legacy dan tanpa
+  membuka isi `.enc`.
+- **Minor - prompt biometrik berulang 3x setelah kunci layar baru dipasang:**
+  kemungkinan beberapa operasi plugin berurutan (`store`, `setOptedIn`,
+  `containsKey`) dengan `requireBiometricsPerOperation: true`. Perlu diukur di
+  perangkat; jangan turunkan `enforceBiometrics`/`requireBiometricsPerOperation`
+  pada entri DEK.
+- **Verifikasi impor `.enc` saat Buka Cepat aktif:** uji pulihkan cadangan di
+  perangkat yang masih punya entri vault lama; pastikan entri dihapus, DEK
+  di-zero, dan login kata sandi berikutnya menyiapkan ulang Buka Cepat.
+- **Selesai 22 Des 2026 - konfirmasi kata sandi admin untuk Buka Cepat ON/OFF
+  dan halaman penuh tawaran #1 sebelum beranda:** keduanya sudah
+  diimplementasikan dan dites; dicatat sebagai riwayat tindak lanjut.
