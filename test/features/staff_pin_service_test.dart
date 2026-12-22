@@ -73,7 +73,7 @@ void _insertStaff(
   db.execute(
     'INSERT INTO staff_users (id, name, role, pin_hash, pin_salt, '
     'failed_attempts, locked_until, is_active, created_at, updated_at) '
-    "VALUES ('s1', 'Admin', 'admin', ?, ?, ?, ?, 1, ?, ?)",
+    "VALUES ('s1', 'Admin', 'owner', ?, ?, ?, ?, 1, ?, ?)",
     [pinHash, pinSalt, failedAttempts, lockedUntil, _at, _at],
   );
 }

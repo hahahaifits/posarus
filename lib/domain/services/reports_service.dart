@@ -13,6 +13,8 @@ import '../queries/stock_queries.dart';
 import 'app_bootstrap.dart';
 import 'costing.dart';
 import 'domain_errors.dart';
+import 'session_guard.dart';
+import 'staff_roles.dart';
 
 /// Kesalahan laporan dengan pesan ramah untuk UI.
 class ReportsServiceException extends DomainException {
@@ -87,6 +89,7 @@ class ReportsService {
 
   /// Ringkasan rentang hari toko inklusif `[fromDay, toDay]`.
   SalesPeriodSummary summaryForRange(DateTime fromDay, DateTime toDay) {
+    requireCapability(session, Capability.viewSalesReports);
     final from = _normalizeDay(fromDay);
     final to = _normalizeDay(toDay);
     if (from.isAfter(to)) {
@@ -114,6 +117,7 @@ class ReportsService {
 
   /// Rincian omzet per hari toko pada rentang inklusif.
   List<SalesDaySummaryRow> dailyBreakdown(DateTime fromDay, DateTime toDay) {
+    requireCapability(session, Capability.viewSalesReports);
     final from = _normalizeDay(fromDay);
     final to = _normalizeDay(toDay);
     if (from.isAfter(to)) {
@@ -130,11 +134,14 @@ class ReportsService {
   }
 
   /// Nilai modal persediaan, stok habis/minus, dan produk tanpa modal.
-  InventoryReport inventoryReport() => InventoryReport(
-    totalStockValue: totalStockValue(_db),
-    outOfStock: listOutOfStockProducts(_db),
-    unknownCost: listUnknownCostProducts(_db),
-  );
+  InventoryReport inventoryReport() {
+    requireCapability(session, Capability.viewStock);
+    return InventoryReport(
+      totalStockValue: totalStockValue(_db),
+      outOfStock: listOutOfStockProducts(_db),
+      unknownCost: listUnknownCostProducts(_db),
+    );
+  }
 
   /// Produk terlaris pada rentang hari toko inklusif.
   List<BestSellingProductRow> bestSellers(
@@ -142,6 +149,7 @@ class ReportsService {
     DateTime toDay, {
     int limit = 20,
   }) {
+    requireCapability(session, Capability.viewSalesReports);
     final range = _rangeArguments(fromDay, toDay);
     return listBestSellingProducts(
       _db,
@@ -158,6 +166,7 @@ class ReportsService {
     DateTime toDay, {
     int limit = 20,
   }) {
+    requireCapability(session, Capability.viewSalesReports);
     final range = _rangeArguments(fromDay, toDay);
     return listVoidedTransactionsByStoreRange(
       _db,

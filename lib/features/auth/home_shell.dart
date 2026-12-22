@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../domain/services/app_bootstrap.dart';
 import '../../domain/services/fast_unlock_offer_store.dart';
+import '../../domain/services/staff_roles.dart';
 import '../../domain/services/store_backup_service.dart';
 import '../backup/backup_screen.dart';
 import '../pos/pos_screen.dart';
@@ -114,7 +115,13 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   /// Menampilkan penawaran Buka Cepat #2 sekali setelah login berhasil.
+  ///
+  /// Buka Cepat hanya untuk peran yang berwenang (Pemilik/Admin); peran lain
+  /// tidak ditawari agar tidak menyimpan kunci di luar batas perannya.
   Future<void> _maybeOfferFastUnlock() async {
+    if (!(session.activeStaffRole?.can(Capability.quickUnlock) ?? false)) {
+      return;
+    }
     final take = widget.onTakeFastUnlockOffer;
     if (take == null) {
       return;

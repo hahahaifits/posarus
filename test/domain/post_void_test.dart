@@ -516,7 +516,7 @@ void main() {
     db.execute(
       'INSERT INTO staff_users (id, name, role, pin_hash, pin_salt, '
       'failed_attempts, locked_until, is_active, created_at, updated_at) '
-      "VALUES ('s3', 'Admin Nonaktif', 'admin', 'h', 's', 0, NULL, 0, ?, ?)",
+      "VALUES ('s3', 'Admin Nonaktif', 'owner', 'h', 's', 0, NULL, 0, ?, ?)",
       [t, t],
     );
     final clock = fixtureClock();

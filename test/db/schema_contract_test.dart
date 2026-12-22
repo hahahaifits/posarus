@@ -5,6 +5,7 @@ import 'package:kasir_app/core/db/migrations/rebuild.dart';
 import 'package:kasir_app/core/db/migrations/v001_init.dart';
 import 'package:kasir_app/core/db/migrations/v002_product_price.dart';
 import 'package:kasir_app/core/db/migrations/v003_customer_phone.dart';
+import 'package:kasir_app/core/db/migrations/v004_staff_roles.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 import '_support.dart';
@@ -100,27 +101,31 @@ void main() {
       expect(names, hasLength(13));
     });
 
-    test('4. DDL v001 + v002 + v003 identik dengan docs/schema_v2.sql', () {
-      final file = File('docs/schema_v2.sql');
-      expect(file.existsSync(), isTrue);
-      final expected = parseSchemaStatements(file.readAsStringSync())
-          .map(normalizeSql)
-          .toList();
-      final actual = [
-        ...v001Statements,
-        ...v002Statements,
-        ...v003Statements,
-      ].map(normalizeSql).toList();
+    test(
+      '4. DDL v001 + v002 + v003 + v004 identik dengan docs/schema_v2.sql',
+      () {
+        final file = File('docs/schema_v2.sql');
+        expect(file.existsSync(), isTrue);
+        final expected = parseSchemaStatements(file.readAsStringSync())
+            .map(normalizeSql)
+            .toList();
+        final actual = [
+          ...v001Statements,
+          ...v002Statements,
+          ...v003Statements,
+          ...v004Statements,
+        ].map(normalizeSql).toList();
 
-      expect(actual, hasLength(expected.length));
-      for (var i = 0; i < expected.length; i++) {
-        expect(
-          actual[i],
-          expected[i],
-          reason: 'Statement #${i + 1} berbeda dari docs/schema_v2.sql.',
-        );
-      }
-    });
+        expect(actual, hasLength(expected.length));
+        for (var i = 0; i < expected.length; i++) {
+          expect(
+            actual[i],
+            expected[i],
+            reason: 'Statement #${i + 1} berbeda dari docs/schema_v2.sql.',
+          );
+        }
+      },
+    );
 
     test('5. foreign_key_check kosong dan integrity_check ok', () {
       expect(foreignKeyViolations(db), isEmpty);
@@ -259,29 +264,45 @@ void main() {
       );
     });
 
-    test('13. staff_users: role, name unik, failed_attempts >= 0', () {
+    test('13. staff_users: empat role, name unik, failed_attempts >= 0', () {
+      // Role di luar empat token resmi ditolak.
       expectSqliteFailure(
         () => db.execute(
           'INSERT INTO staff_users (id, name, role, pin_hash, pin_salt, '
           'created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-          ['sbad', 'Pemilik', 'owner', 'h', 's', _t, _t],
+          ['sbad', 'Peran Asing', 'manager', 'h', 's', _t, _t],
         ),
+        extendedResultCode: SqlExtendedError.SQLITE_CONSTRAINT_CHECK,
       );
+      // `owner` dan `warehouse` diterima.
+      db.execute(
+        'INSERT INTO staff_users (id, name, role, pin_hash, pin_salt, '
+        'created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        ['sok', 'Pemilik Kedua', 'owner', 'h', 's', _t, _t],
+      );
+      db.execute(
+        'INSERT INTO staff_users (id, name, role, pin_hash, pin_salt, '
+        'created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        ['swh', 'Gudang', 'warehouse', 'h', 's', _t, _t],
+      );
+      // Nama staf tetap unik.
       expectSqliteFailure(
         () => db.execute(
           'INSERT INTO staff_users (id, name, role, pin_hash, pin_salt, '
           'created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-          ['sdup', 'Admin', 'admin', 'h', 's', _t, _t],
+          ['sdup', 'Pemilik', 'owner', 'h', 's', _t, _t],
         ),
         extendedResultCode: SqlExtendedError.SQLITE_CONSTRAINT_UNIQUE,
       );
+      // `failed_attempts` negatif ditolak.
       expectSqliteFailure(
         () => db.execute(
           'INSERT INTO staff_users (id, name, role, pin_hash, pin_salt, '
           'failed_attempts, created_at, updated_at) '
           'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-          ['sneg', 'Negatif', 'admin', 'h', 's', -1, _t, _t],
+          ['sneg', 'Negatif', 'owner', 'h', 's', -1, _t, _t],
         ),
+        extendedResultCode: SqlExtendedError.SQLITE_CONSTRAINT_CHECK,
       );
     });
 
@@ -424,7 +445,7 @@ void main() {
       db.execute(
         'INSERT INTO staff_users (id, name, role, pin_hash, pin_salt, '
         'created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-        ['smv', 'Pembuat Mutasi', 'admin', 'h', 's', _t, _t],
+        ['smv', 'Pembuat Mutasi', 'owner', 'h', 's', _t, _t],
       );
       insertMovement(
         db,
@@ -827,7 +848,7 @@ void main() {
       db.execute(
         'INSERT INTO staff_users (id, name, role, pin_hash, pin_salt, '
         'created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-        ['saud', 'Auditor', 'admin', 'h', 's', _t, _t],
+        ['saud', 'Auditor', 'owner', 'h', 's', _t, _t],
       );
       db.execute(
         'INSERT INTO audit_log (id, event_type, actor_id, created_at) '

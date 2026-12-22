@@ -201,7 +201,7 @@ void main() {
 
     setup.session.database.execute(
       "UPDATE staff_users SET failed_attempts = 3, locked_until = ? "
-      "WHERE role = 'admin'",
+      "WHERE role = 'owner'",
       ['2026-12-20T12:00:00.000Z'],
     );
 
@@ -339,6 +339,7 @@ void main() {
 
   test('ganti kata sandi admin tercatat dan kunci baru berlaku', () async {
     await service.changeAdminPassword(
+      session: setup.session,
       paths: paths,
       schemaVersion: currentSchemaVersion,
       oldPassword: 'password-uji-123',

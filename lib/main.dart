@@ -13,6 +13,8 @@ import 'package:path_provider/path_provider.dart';
 
 import 'domain/services/app_bootstrap.dart';
 import 'domain/services/fast_unlock_offer_store.dart';
+import 'domain/services/session_guard.dart';
+import 'domain/services/staff_roles.dart';
 import 'domain/services/store_settings_service.dart';
 import 'features/auth/auth_screen.dart';
 import 'features/auth/fast_unlock_offer_page.dart';
@@ -178,11 +180,14 @@ class _AppGateState extends State<AppGate> {
 
   Future<void> _changePassword(String oldPassword, String newPassword) {
     final paths = _paths;
-    if (paths == null) {
+    final session = _session;
+    if (paths == null || session == null) {
       throw const BootstrapStateException('Folder data belum siap.');
     }
-    return widget.bootstrap.changeAdminPassword(
+    return StoreSettingsService().changeAdminPassword(
+      session: session,
       paths: paths,
+      schemaVersion: session.database.userVersion,
       oldPassword: oldPassword,
       newPassword: newPassword,
     );
@@ -201,9 +206,11 @@ class _AppGateState extends State<AppGate> {
     String password,
   ) {
     final paths = _paths;
-    if (paths == null) {
+    final session = _session;
+    if (paths == null || session == null) {
       throw const BootstrapStateException('Folder data belum siap.');
     }
+    requireCapability(session, Capability.quickUnlock);
     return widget.bootstrap.setFastUnlockWithPassword(
       paths: paths,
       password: password,

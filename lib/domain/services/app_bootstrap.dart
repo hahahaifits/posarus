@@ -32,6 +32,7 @@ import '../../core/utils/invoice_gen.dart';
 import 'diagnostic_log_service.dart';
 import 'fast_unlock_offer_store.dart';
 import 'flutter_secure_storage_device_key_vault.dart';
+import 'staff_roles.dart';
 
 /// Versi aplikasi yang ditampilkan di Pengaturan dan ditulis ke manifest
 /// cadangan/diagnostik. Ubah bersama `version:` di `pubspec.yaml`.
@@ -276,6 +277,9 @@ final class AppSession {
     required this.storeName,
     required this.storeTimezone,
     required this.adminStaffId,
+    this._activeStaffId,
+    this._activeStaffName,
+    this._activeStaffRole,
   });
 
   final Database _database;
@@ -287,13 +291,70 @@ final class AppSession {
   /// Zona waktu toko dari `settings`.
   String storeTimezone;
 
-  /// ID staf admin aktif, bila ada.
+  /// ID staf admin (owner/admin) pemegang sesi, bila ada.
   final String? adminStaffId;
+
+  String? _activeStaffId;
+  String? _activeStaffName;
+  StaffRole? _activeStaffRole;
 
   bool _open = true;
 
   /// True bila sesi masih terbuka.
   bool get isOpen => _open;
+
+  /// ID staf yang sedang bertugas, atau `null` bila belum dipilih.
+  String? get activeStaffId => _activeStaffId;
+
+  /// Nama staf yang sedang bertugas, atau `null`.
+  String? get activeStaffName => _activeStaffName;
+
+  /// Peran staf yang sedang bertugas, atau `null` (deny by default).
+  StaffRole? get activeStaffRole => _activeStaffRole;
+
+  /// Aktor penulisan: staf aktif, atau admin pemegang sesi sebagai fallback.
+  ///
+  /// Fallback hanya untuk jejak audit lama; operasi yang dijaga tetap wajib
+  /// memakai [activeStaffRole] lebih dulu.
+  String? get effectiveStaffId => _activeStaffId ?? adminStaffId;
+
+  /// Menetapkan staf yang sedang bertugas setelah identitasnya terverifikasi.
+  ///
+  /// Nama/peran dibaca ulang dari database agar tidak bisa dipalsukan UI.
+  /// Staf nonaktif atau token peran tak dikenal ditolak.
+  void activateStaff({required String staffId}) {
+    if (!_open) {
+      throw const BootstrapStateException(
+        'Sesi sudah dikunci. Masuk kembali untuk melanjutkan.',
+      );
+    }
+    final rows = _database.select(
+      'SELECT name, role, is_active FROM staff_users WHERE id = ?',
+      [staffId],
+    );
+    if (rows.isEmpty || (rows.first['is_active'] as int) != 1) {
+      throw const BootstrapStateException(
+        'Staf tidak ditemukan atau sudah dinonaktifkan.',
+      );
+    }
+    final row = rows.first;
+    final role = StaffRole.tryParse(row['role'] as String?);
+    if (role == null) {
+      throw const BootstrapStateException(
+        'Peran staf tidak dikenali. Perbarui aplikasi lalu coba lagi.',
+      );
+    }
+    _activeStaffId = staffId;
+    _activeStaffName = row['name'] as String;
+    _activeStaffRole = role;
+  }
+
+  /// Mengosongkan staf aktif (mis. saat kembali ke pemilih staf).
+  void clearActiveStaff() {
+    _activeStaffId = null;
+    _activeStaffName = null;
+    _activeStaffRole = null;
+  }
 
   /// Memperbarui profil toko di sesi setelah `settings` disimpan.
   ///
@@ -348,6 +409,7 @@ final class AppSession {
       _database.close();
     } finally {
       _dek.fillRange(0, _dek.length, 0);
+      clearActiveStaff();
       _open = false;
     }
   }
@@ -845,6 +907,9 @@ class AppBootstrap {
         storeName: storeName,
         storeTimezone: storeTimezone,
         adminStaffId: seeded.adminStaffId,
+        activeStaffId: seeded.adminStaffId,
+        activeStaffName: 'Pemilik',
+        activeStaffRole: StaffRole.owner,
       );
       return SetupResult(
         storeName: storeName,
@@ -1107,12 +1172,18 @@ class AppBootstrap {
       final storeTimezone =
           _readSetting(db, 'store_timezone') ?? kDefaultStoreTimezone;
       final adminStaffId = _readAdminStaffId(db);
+      // Satu staf aktif langsung dipilih otomatis; dua atau lebih dibiarkan
+      // null sampai pengguna memilih staf (deny by default).
+      final activeStaff = _readSingleActiveStaff(db);
       return AppSession._(
         db,
         dek,
         storeName: storeName,
         storeTimezone: storeTimezone,
         adminStaffId: adminStaffId,
+        activeStaffId: activeStaff?.id,
+        activeStaffName: activeStaff?.name,
+        activeStaffRole: activeStaff?.role,
       );
     } catch (error) {
       if (db != null) {
@@ -1279,7 +1350,7 @@ class AppBootstrap {
     db.execute(
       'INSERT INTO staff_users (id, name, role, pin_hash, pin_salt, '
       'failed_attempts, locked_until, is_active, created_at, updated_at) '
-      "VALUES (?, 'Admin', 'admin', ?, ?, 0, NULL, 1, ?, ?)",
+      "VALUES (?, 'Pemilik', 'owner', ?, ?, 0, NULL, 1, ?, ?)",
       [adminStaffId, pinHash, pinSalt, now, now],
     );
     db.execute(
@@ -1321,14 +1392,39 @@ class AppBootstrap {
   }
 
   String? _readAdminStaffId(Database db) {
+    // Owner diprioritaskan secara deterministik sebelum admin, lalu urutan
+    // pembuatan agar hasilnya stabil di semua perangkat.
     final rows = db.select(
-      "SELECT id FROM staff_users WHERE role = 'admin' AND is_active = 1 "
-      'ORDER BY created_at, id LIMIT 1',
+      "SELECT id FROM staff_users WHERE role IN ('owner', 'admin') "
+      'AND is_active = 1 '
+      "ORDER BY CASE role WHEN 'owner' THEN 0 ELSE 1 END, created_at, id "
+      'LIMIT 1',
     );
     if (rows.isEmpty) {
       return null;
     }
     return rows.first['id'] as String;
+  }
+
+  /// Staf aktif tunggal untuk auto-aktivasi sesi; `null` bila bukan tepat satu.
+  _ActiveStaff? _readSingleActiveStaff(Database db) {
+    final rows = db.select(
+      'SELECT id, name, role FROM staff_users WHERE is_active = 1 '
+      'ORDER BY created_at, id',
+    );
+    if (rows.length != 1) {
+      return null;
+    }
+    final row = rows.first;
+    final role = StaffRole.tryParse(row['role'] as String?);
+    if (role == null) {
+      return null;
+    }
+    return _ActiveStaff(
+      id: row['id'] as String,
+      name: row['name'] as String,
+      role: role,
+    );
   }
 
   void _validateNewPassword(String password) {
@@ -1376,6 +1472,19 @@ final class _SeedResult {
 
   final String warehouseId;
   final String adminStaffId;
+}
+
+/// Staf aktif tunggal yang dipilih otomatis saat sesi dibuka.
+final class _ActiveStaff {
+  const _ActiveStaff({
+    required this.id,
+    required this.name,
+    required this.role,
+  });
+
+  final String id;
+  final String name;
+  final StaffRole role;
 }
 
 /// Penanda internal untuk vault belum tersedia/entri tidak cocok.

@@ -106,7 +106,7 @@ yang sama, baris dengan `rowid` terkecil dipertahankan sedangkan sisanya
 |---|---|---|---|---|
 | `id` | `TEXT` | tidak | — | PK |
 | `name` | `TEXT` | tidak | — | `UNIQUE` |
-| `role` | `TEXT` | tidak | — | `CHECK (role IN ('admin','cashier'))` |
+| `role` | `TEXT` | tidak | - | `CHECK (role IN ('owner','admin','warehouse','cashier'))` |
 | `pin_hash` | `TEXT` | tidak | — | Hash PIN per user |
 | `pin_salt` | `TEXT` | tidak | — | Salt PIN per user |
 | `failed_attempts` | `INTEGER` | tidak | `0` | `CHECK (failed_attempts >= 0)` |
@@ -114,6 +114,13 @@ yang sama, baris dengan `rowid` terkecil dipertahankan sedangkan sisanya
 | `is_active` | `INTEGER` | tidak | `1` | `CHECK (is_active IN (0,1))` |
 | `created_at` | `TEXT` | tidak | — | — |
 | `updated_at` | `TEXT` | tidak | — | — |
+
+Role adalah token lowercase di DB; label UI: `owner` = Pemilik, `admin` = Admin,
+`warehouse` = Gudang, `cashier` = Kasir. Migrasi **v004** membangun ulang tabel
+dengan empat role: seluruh akun `admin` lama dipetakan menjadi `owner`
+(superset hak), `cashier` dipertahankan, dan akun seed bernama `Admin` diganti
+menjadi `Pemilik` hanya bila nama itu belum dipakai agar `UNIQUE (name)` tidak
+pernah dilanggar.
 
 ### `warehouses`
 
@@ -225,8 +232,8 @@ Constraint tabel:
 
 `id` (UUIDv7) dan timestamp ISO-8601 UTC berakhiran `Z` dijaga di layer domain;
 skema **tidak** memvalidasinya lewat regex/GLOB. `approved_by` memakai
-`ON DELETE RESTRICT` sehingga admin yang pernah menyetujui void tidak bisa
-dihapus.
+`ON DELETE RESTRICT` sehingga staf owner/admin yang pernah menyetujui void
+tidak bisa dihapus.
 
 ### `transaction_items`
 

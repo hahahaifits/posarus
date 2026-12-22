@@ -19,7 +19,7 @@ bagian yang bisa diuji di level domain/DB dijalankan lebih dulu lewat
 - Tes yang gagal tidak boleh meninggalkan file sementara. Pembersihan wajib
   dilakukan di `finally`.
 
-## Ringkasan lima kriteria
+## Ringkasan kriteria
 
 | ID | Kriteria | Level minimum |
 |---|---|---|
@@ -28,6 +28,7 @@ bagian yang bisa diuji di level domain/DB dijalankan lebih dulu lewat
 | AT-03 | Dua kasir/pergantian user + otorisasi void | service + DB + UI |
 | AT-04 | Restore dari `.enc`, termasuk input rusak | backup/restore + DB |
 | AT-05 | Role & PIN staf, backoff, batas jujur | crypto + service + UI |
+| AT-06 | RBAC 4 peran: kapabilitas di lapisan layanan + deny by default | service + DB + UI |
 
 ---
 
@@ -294,6 +295,60 @@ terukur. Batas keamanan dijelaskan jujur: PIN bukan enkripsi.
 
 ---
 
+## AT-06 — RBAC 4 peran (Pemilik/Admin/Gudang/Kasir)
+
+**Tujuan.** Setiap peran hanya bisa melakukan aksi yang ada di matriks
+kapabilitas, ditegakkan di lapisan layanan (bukan hanya UI), dan sesi tanpa
+staf aktif menolak semua operasi terjaga.
+
+**Prakondisi.**
+
+- Toko dengan staf `owner` (pemegang kata sandi), `admin`, `warehouse`,
+  `cashier`, semuanya aktif.
+- Kata sandi/PIN cepat untuk tes (iterasi KDF rendah), PIN owner/admin terisi.
+- Satu produk dengan stok awal dan satu gudang default.
+
+**Langkah.**
+
+1. Sesi baru dibuka dengan kata sandi. Dengan lebih dari satu staf aktif,
+   `activeStaffId`/`activeStaffRole` wajib `null`; panggil operasi terjaga
+   (produk, stok, laporan, POS) dan pastikan `DomainAuthorizationException`
+   tanpa perubahan baris.
+2. Pilih staf `cashier`; checkout berhasil dan `transactions.staff_id` =
+   kasir. Coba kelola produk/stok, laporan, cadangan, pengaturan, dan kelola
+   staf: semuanya ditolak. Daftar staf tetap boleh dibaca.
+3. Dari sesi kasir, ajukan void: PIN salah ditolak tanpa perubahan; PIN
+   owner/admin pemegang sesi diterima, `transactions.approved_by` dan
+   `audit_log.approved_by` = staf pemegang sesi (bukan kasir).
+4. Pilih staf `warehouse`; buat produk, restok, koreksi, transfer, dan baca
+   nilai persediaan berhasil. Checkout POS, void, laporan omzet, cadangan,
+   pengaturan, dan staf ditolak.
+5. Pilih staf `admin`; jual, kelola produk (tanpa hapus permanen), stok,
+   laporan, buat/ekspor/jadwalkan cadangan, profil toko, dan ganti PIN sendiri
+   berhasil. Pulihkan/pratinjau restore, retensi/hapus cadangan, ganti kata
+   sandi toko, hapus produk permanen, kelola staf, dan reset PIN staf lain
+   ditolak.
+6. Pilih staf `owner`; ulangi aksi yang ditolak Admin dan pastikan berhasil
+   (restore penuh boleh diuji terpisah memakai AT-04).
+7. Coba turunkan peran/nonaktifkan satu-satunya Pemilik aktif; wajib ditolak.
+   Coba nonaktifkan staf yang sedang bertugas; wajib ditolak.
+8. Periksa `audit_log.actor_id` untuk produk/restok/checkout memakai staf
+   aktif; jejak approval void memakai pemegang sesi.
+
+**Hasil wajib.**
+
+- Setiap aksi di luar matriks melempar `DomainAuthorizationException` sebelum
+  menulis apa pun (`snapshotDomain` tidak berubah).
+- `actor_id` penulisan = staf aktif; `approved_by` void = owner/admin pemegang
+  sesi.
+- Sesi tanpa staf aktif tidak bisa menjual/mengubah data, tetapi pemilih staf
+  masih dapat membaca daftar nama.
+- Minimal satu `owner` aktif selalu tersisa; `staff_users` tidak pernah kosong
+  dari Pemilik aktif.
+- `integrity_check = ok`; `foreign_key_check` kosong.
+
+---
+
 ## AT-DB — Kontrak DB imutabilitas (tanpa UI)
 
 **Tujuan.** Membuktikan trigger skema menegakkan kontrak dokumen & log, terpisah
@@ -328,3 +383,4 @@ Setelah seluruh kasus: `COUNT` baris dokumen tidak berubah dan
 | AT-03 | status void + approver | cermin tepat | = SUM | sale/void/denied | ok |
 | AT-04 | data = sumber | = sumber | = SUM | tidak berubah saat gagal | ok |
 | AT-05 | role & approver | void hanya dengan admin | = SUM | approver tercatat | ok |
+| AT-06 | staf aktif = actor | aksi di luar matriks ditolak | = SUM | actor/approver per peran | ok |

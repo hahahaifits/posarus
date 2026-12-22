@@ -177,7 +177,7 @@ CREATE TABLE transactions (
     total_amount   INTEGER NOT NULL CHECK (total_amount >= 0),
     paid_amount    INTEGER NOT NULL CHECK (paid_amount >= 0),
     change_amount  INTEGER NOT NULL CHECK (change_amount >= 0),
-    -- Diisi saat void: admin yang menyetujui dengan PIN.
+    -- Diisi saat void: owner/admin yang menyetujui dengan PIN.
     approved_by    TEXT    REFERENCES staff_users (id) ON DELETE RESTRICT,
     voided_at      TEXT,
     void_reason    TEXT,
@@ -416,3 +416,43 @@ ALTER TABLE customers__rebuild RENAME TO customers;
 CREATE UNIQUE INDEX idx_customers_phone
     ON customers (phone)
     WHERE phone IS NOT NULL;
+
+------------------------------------------------------------------------------
+-- Migrasi v004: peran staf 4 tingkat (`owner`, `admin`, `warehouse`,
+-- `cashier`). Akun `admin` lama menjadi `owner`; nama seed `Admin` menjadi
+-- `Pemilik` hanya bila nama itu belum dipakai (menjaga `UNIQUE (name)`).
+------------------------------------------------------------------------------
+
+CREATE TABLE staff_users__rebuild (
+    id              TEXT    PRIMARY KEY NOT NULL,
+    name            TEXT    NOT NULL UNIQUE,
+    role            TEXT    NOT NULL CHECK (role IN ('owner', 'admin', 'warehouse', 'cashier')),
+    pin_hash        TEXT    NOT NULL,
+    pin_salt        TEXT    NOT NULL,
+    failed_attempts INTEGER NOT NULL DEFAULT 0 CHECK (failed_attempts >= 0),
+    locked_until    TEXT,
+    is_active       INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+    created_at      TEXT    NOT NULL,
+    updated_at      TEXT    NOT NULL
+) STRICT;
+
+INSERT INTO staff_users__rebuild (
+    id, name, role, pin_hash, pin_salt, failed_attempts,
+    locked_until, is_active, created_at, updated_at
+)
+SELECT
+    id,
+    CASE
+        WHEN name = 'Admin'
+             AND NOT EXISTS (SELECT 1 FROM staff_users WHERE name = 'Pemilik')
+        THEN 'Pemilik'
+        ELSE name
+    END,
+    CASE role WHEN 'admin' THEN 'owner' ELSE role END,
+    pin_hash, pin_salt, failed_attempts,
+    locked_until, is_active, created_at, updated_at
+FROM staff_users;
+
+DROP TABLE staff_users;
+
+ALTER TABLE staff_users__rebuild RENAME TO staff_users;

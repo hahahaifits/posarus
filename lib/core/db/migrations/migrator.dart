@@ -9,9 +9,10 @@ import 'rebuild.dart';
 import 'v001_init.dart';
 import 'v002_product_price.dart';
 import 'v003_customer_phone.dart';
+import 'v004_staff_roles.dart';
 
 /// Versi skema terbaru yang dikenal aplikasi ini.
-const int currentSchemaVersion = v003Version;
+const int currentSchemaVersion = v004Version;
 
 /// Menaikkan `PRAGMA user_version` dari versi saat ini ke
 /// [currentSchemaVersion].
@@ -50,6 +51,17 @@ void migrate(Database db) {
       statementsAfterRename: const [v003IndexSql],
       beforeCopy: normalizeLegacyCustomerPhones,
       setUserVersion: v003Version,
+    );
+  }
+  if (from < v004Version) {
+    // `staff_users` direferensikan lima FK; pola rebuild yang sama dipakai agar
+    // `PRAGMA foreign_key_check` membatalkan seluruh migrasi bila data rusak.
+    rebuildTable(
+      db,
+      table: 'staff_users',
+      createTableSql: v004CreateStaffUsersSql,
+      copyDataSql: v004CopyStaffUsersSql,
+      setUserVersion: v004Version,
     );
   }
 

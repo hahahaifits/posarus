@@ -13,7 +13,9 @@ import '../queries/query_support.dart';
 import 'app_bootstrap.dart';
 import 'diagnostic_log_service.dart';
 import 'service_support.dart';
+import 'session_guard.dart';
 import 'staff_pin_service.dart';
+import 'staff_roles.dart';
 
 /// Key `settings` untuk nama toko.
 const String kSettingStoreName = 'store_name';
@@ -319,6 +321,7 @@ class StoreSettingsService {
     required AppSession session,
     required AppDataPaths paths,
   }) async {
+    requireCapability(session, Capability.manageStoreProfile);
     final db = session.database;
     final rows = selectQuery(
       db,
@@ -371,6 +374,7 @@ class StoreSettingsService {
     required String storeName,
     required String storeTimezone,
   }) async {
+    requireCapability(session, Capability.manageStoreProfile);
     final normalizedName = storeName.trim();
     if (normalizedName.isEmpty) {
       throw const SettingsValidationException('Nama toko tidak boleh kosong.');
@@ -422,6 +426,7 @@ class StoreSettingsService {
     required AppDataPaths paths,
     required String storeName,
   }) async {
+    requireCapability(session, Capability.manageStoreProfile);
     final normalized = storeName.trim();
     if (normalized.isEmpty) {
       throw const SettingsValidationException('Nama toko tidak boleh kosong.');
@@ -462,6 +467,7 @@ class StoreSettingsService {
     required AppDataPaths paths,
     required String storeTimezone,
   }) async {
+    requireCapability(session, Capability.manageStoreProfile);
     final normalized = _canonicalTimezone(storeTimezone);
     final stopwatch = Stopwatch()..start();
     final updatedAt = _nowIso();
@@ -499,6 +505,7 @@ class StoreSettingsService {
     required String storePhone,
     required String receiptFooter,
   }) async {
+    requireCapability(session, Capability.manageStoreProfile);
     final normalizedPhone = normalizeStorePhone(storePhone);
     final normalizedFooter = receiptFooter.trim();
     if (normalizedFooter.runes.length > kReceiptFooterMaxLength) {
@@ -545,6 +552,7 @@ class StoreSettingsService {
     required DateTime createdAtUtc,
     required String fileName,
   }) async {
+    requireCapability(session, Capability.createBackup);
     final name = fileName.trim();
     if (name.isEmpty) {
       throw const SettingsValidationException(
@@ -576,6 +584,7 @@ class StoreSettingsService {
   Future<BackupAutomationSettings> readBackupAutomation({
     required AppSession session,
   }) async {
+    requireCapability(session, Capability.createBackup);
     final rows = selectQuery(
       session.database,
       'SELECT "key", value FROM settings WHERE "key" IN '
@@ -631,6 +640,7 @@ class StoreSettingsService {
     required AppDataPaths paths,
     required AutoBackupConfig config,
   }) async {
+    requireCapability(session, Capability.createBackup);
     final customDays = config.customDays;
     if (customDays < kAutoBackupMinCustomDays ||
         customDays > kAutoBackupMaxCustomDays) {
@@ -677,6 +687,7 @@ class StoreSettingsService {
     required BackupRetentionConfig config,
     required bool adminApproved,
   }) async {
+    requireCapability(session, Capability.deleteBackup);
     if (!adminApproved) {
       throw const SettingsAuthorizationException(
         'Mengubah aturan retensi cadangan butuh izin admin.',
@@ -733,6 +744,7 @@ class StoreSettingsService {
     required AppSession session,
     required DateTime atUtc,
   }) async {
+    requireCapability(session, Capability.createBackup);
     final updatedAt = formatUtcIso8601(atUtc.toUtc());
     final ids = _ids();
     session.database.inTransaction(() {
@@ -754,10 +766,11 @@ class StoreSettingsService {
     required AppSession session,
     required String pin,
   }) {
-    final staffId = session.adminStaffId;
+    requireCapability(session, Capability.changeOwnPin);
+    final staffId = session.effectiveStaffId;
     if (staffId == null) {
       throw const SettingsStateException(
-        'Admin aktif tidak ditemukan. Masuk kembali sebagai admin.',
+        'Staf yang bertugas tidak ditemukan. Pilih staf lalu coba lagi.',
       );
     }
     return staffPinService.verifyPin(
@@ -771,7 +784,8 @@ class StoreSettingsService {
   Future<StaffPinStatus> readAdminPinStatus({
     required AppSession session,
   }) async {
-    final staffId = session.adminStaffId;
+    requireCapability(session, Capability.changeOwnPin);
+    final staffId = session.effectiveStaffId;
     if (staffId == null) {
       return const StaffPinStatus(hasPin: false, failedAttempts: 0);
     }
@@ -803,10 +817,11 @@ class StoreSettingsService {
     String? adminPassword,
     void Function(AdminPinSaveStage stage)? onStage,
   }) async {
-    final staffId = session.adminStaffId;
+    requireCapability(session, Capability.changeOwnPin);
+    final staffId = session.effectiveStaffId;
     if (staffId == null) {
       throw const SettingsStateException(
-        'Akun admin tidak dikenal. Masuk kembali sebagai admin.',
+        'Staf yang bertugas tidak ditemukan. Pilih staf lalu coba lagi.',
       );
     }
     // Format diperiksa sebelum PBKDF2 apa pun agar input salah tidak mahal.
@@ -904,10 +919,11 @@ class StoreSettingsService {
     required AppSession session,
     required AppDataPaths paths,
   }) async {
-    final staffId = session.adminStaffId;
+    requireCapability(session, Capability.changeOwnPin);
+    final staffId = session.effectiveStaffId;
     if (staffId == null) {
       throw const SettingsStateException(
-        'Akun admin tidak dikenal. Masuk kembali sebagai admin.',
+        'Staf yang bertugas tidak ditemukan. Pilih staf lalu coba lagi.',
       );
     }
     final schemaVersion = session.database.userVersion;
@@ -929,11 +945,13 @@ class StoreSettingsService {
 
   /// Mengganti kata sandi admin tanpa mengenkripsi ulang DB.
   Future<void> changeAdminPassword({
+    required AppSession session,
     required AppDataPaths paths,
     required int schemaVersion,
     required String oldPassword,
     required String newPassword,
   }) async {
+    requireCapability(session, Capability.changeStorePassword);
     final stopwatch = Stopwatch()..start();
     try {
       await bootstrap.changeAdminPassword(

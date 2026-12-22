@@ -154,6 +154,36 @@ Aturan tambahan:
 - Transaksi `voided` tidak boleh di-void lagi. Transaksi void tidak dihapus.
 - Tanpa PIN admin yang valid, tombol void harus gagal dan tidak menulis apa pun.
 
+### 9.1 Peran staf & kapabilitas (RBAC)
+
+- Token peran: `owner` (Pemilik), `admin` (Admin), `warehouse` (Gudang),
+  `cashier` (Kasir). Matriks kapabilitas ada di
+  `lib/domain/services/staff_roles.dart`; peran yang tidak tercantum ditolak
+  (deny by default).
+- `owner` = akses penuh termasuk pulihkan cadangan, retensi/hapus cadangan,
+  ganti kata sandi toko, kelola staf/peran, reset/unlock PIN staf lain, dan
+  hapus produk permanen.
+- `admin` = operasional harian: jual, ajukan/setujui void, kelola produk
+  (tanpa hapus permanen), stok/restok/koreksi/transfer, laporan penjualan &
+  persediaan, buat/ekspor/jadwalkan cadangan, profil toko/struk, diagnostik,
+  ganti PIN sendiri, Buka Cepat.
+- `warehouse` = produk (tanpa hapus permanen), lihat stok & nilai persediaan,
+  restok, koreksi stok, transfer, kunci sesi; tanpa POS/void/laporan
+  penjualan/cadangan/pengaturan/staf/Buka Cepat.
+- `cashier` = checkout POS, lihat katalog lewat POS, ajukan void, kunci sesi;
+  tanpa menyetujui void/kelola produk/stok/laporan/cadangan/pengaturan/staf/
+  Buka Cepat.
+- Persetujuan void memakai PIN owner/admin pemegang sesi
+  (`adminStaffId`), bukan PIN kasir yang mengajukan. `approved_by` diisi
+  pemegang sesi tersebut.
+- Bila sesi belum punya staf aktif (dua atau lebih staf aktif dan belum
+  dipilih), semua operasi terjaga ditolak. Daftar nama staf tetap boleh dibaca
+  untuk pemilih "Ganti Staf".
+- Minimal satu Pemilik aktif wajib tersisa. Staf tidak boleh menonaktifkan
+  dirinya sendiri saat sedang bertugas.
+- PIN staf **bukan** lapisan enkripsi dan tidak membuka DEK; mengganti kata
+  sandi toko tetap khusus Pemilik.
+
 ## 10. Produk aktif/nonaktif
 
 - Menonaktifkan produk = `products.is_active = 0`. Produk hilang dari daftar

@@ -61,9 +61,12 @@ PostVoidResult postVoid(
       throw const DomainNotFoundException('Admin penyetuju tidak ditemukan.');
     }
     final staff = staffRows.first;
-    if ((staff['role'] as String) != 'admin' ||
+    final role = staff['role'] as String;
+    if ((role != 'owner' && role != 'admin') ||
         (staff['is_active'] as int) != 1) {
-      throw const DomainValidationException('approvedBy wajib admin aktif.');
+      throw const DomainValidationException(
+        'approvedBy wajib owner/admin aktif.',
+      );
     }
 
     final transactions = db.select(

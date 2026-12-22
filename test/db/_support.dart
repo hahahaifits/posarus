@@ -158,7 +158,7 @@ void seedFixture(Database db) {
     'INSERT INTO staff_users (id, name, role, pin_hash, pin_salt, '
     'failed_attempts, locked_until, is_active, created_at, updated_at) '
     'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    ['s1', 'Admin', 'admin', 'hash-admin', 'salt-admin', 0, null, 1, t, t],
+    ['s1', 'Pemilik', 'owner', 'hash-admin', 'salt-admin', 0, null, 1, t, t],
   );
   db.execute(
     'INSERT INTO staff_users (id, name, role, pin_hash, pin_salt, '

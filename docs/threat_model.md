@@ -96,6 +96,21 @@ paksaan fisik terhadap pemilik.
 - **PIN + backoff.** PIN staf memakai salt per user, verifikasi constant-time,
   dan `failed_attempts`/`locked_until` atomik. Void penjualan wajib PIN admin.
   PIN adalah otorisasi UI + audit, bukan lapisan enkripsi.
+- **RBAC 4 peran ditegakkan di lapisan layanan.** Token `owner`, `admin`,
+  `warehouse`, `cashier` memetakan kapabilitas secara deny by default;
+  `requireCapability` menolak aksi di luar matriks sebelum validasi/penulisan.
+  Menyembunyikan menu di UI bukan pengganti guard ini.
+- **Deny by default saat staf belum dipilih.** Sesi yang dibuka kata
+  sandi/recovery/Buka Cepat tetap wajib memilih operator bila ada lebih dari
+  satu staf aktif; tanpa staf aktif, operasi produk/stok/POS/laporan/cadangan/
+  pengaturan/staf ditolak. Daftar nama staf tetap boleh dibaca untuk pemilih.
+- **Pemisahan DEK dan identitas operator.** PIN staf tidak membuka DEK dan
+  tidak menaikkan peran. Void yang diajukan kasir diotorisasi PIN owner/admin
+  pemegang sesi, dan `approved_by` mencatat pemegang sesi tersebut. Ganti kata
+  sandi toko, restore, retensi cadangan, dan kelola staf tetap khusus Pemilik.
+- **Batas jujur RBAC.** Pemegang file DB + DEK tetap dapat mengubah
+  `staff_users.role`/PIN/data di luar aplikasi. RBAC menegakkan alur aplikasi
+  dan jejak audit, bukan anti-tamper kriptografis terhadap pemilik kunci.
 - **Buku besar append-only.** Trigger menolak `UPDATE`/`DELETE` pada mutasi,
   transaksi, item, transfer completed, dan `audit_log`; koreksi lewat mutasi
   cermin. Audit cache dijalankan sebelum backup dan setelah restore.

@@ -35,6 +35,11 @@ class DomainValidationException extends DomainException {
   const DomainValidationException(super.message);
 }
 
+/// Operasi ditolak karena peran staf aktif tidak berwenang.
+class DomainAuthorizationException extends DomainException {
+  const DomainAuthorizationException(super.message);
+}
+
 /// Entitas yang dirujuk tidak ditemukan.
 class DomainNotFoundException extends DomainException {
   const DomainNotFoundException(super.message);

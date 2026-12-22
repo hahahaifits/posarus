@@ -113,6 +113,7 @@ class SettingsController extends ChangeNotifier {
   ) async {
     try {
       await service.changeAdminPassword(
+        session: session,
         paths: paths,
         schemaVersion: schemaVersion,
         oldPassword: oldPassword,

@@ -853,6 +853,64 @@ number +1 (`0.10.0-alpha+9` -> `0.11.0-alpha+10`).
   dan cold start APK rilis sudah ✅ 22 Des 2026 (cold start: lihat
   `### Polish pasca-Bagian 8`).
 
+## ▶ 0.11.0-alpha+10 — RBAC 4 peran & 4 beranda (Slice 1: fondasi domain) (22 Des 2026)
+
+Status 22 Des 2026: **Slice 1 (fondasi domain + skema v004) selesai di branch
+`feat/rbac-role-home`, belum di-commit**; menunggu verifikasi pemilik. Versi
+tetap `0.11.0-alpha+10` untuk Slice 1–3 dan baru naik ke `0.12.0-alpha+11`
+pada Slice 4 (UI 4 beranda penuh). Rincian keputusan di
+`docs/adr/0005-rbac-4-beranda.md` (`0004` sudah dipakai ADR idempotency).
+
+- **Skema v004:** token peran `owner`/`admin`/`warehouse`/`cashier` dengan
+  `CHECK` baru; data lama `admin -> owner`, `cashier` tetap; nama staf
+  `'Admin'` diganti `'Pemilik'` hanya bila belum ada `'Pemilik'` (guard
+  `UNIQUE(name)`); toko baru menanam `'Pemilik'`/`owner`.
+  `docs/schema_v2.sql` + `docs/schema_v2.md` sinkron; migrator berakhir di
+  v004.
+- **Matriks kapabilitas:** `lib/domain/services/staff_roles.dart`
+  (`StaffRole`, `Capability`, deny by default) +
+  `lib/domain/services/session_guard.dart`
+  (`requireCapability`/`requireStaffCapability` ->
+  `DomainAuthorizationException`). Guard dipanggil di `PosService`,
+  `ProductService`, `StockService`, `ReportsService`,
+  `StoreSettingsService`, `StoreBackupService`, dan `StaffDirectoryService`.
+- **Sesi & operator:** `AppSession` menambah `activeStaffId`/
+  `activeStaffName`/`activeStaffRole`, `activateStaff()`,
+  `clearActiveStaff()`, dan `effectiveStaffId`. Sesi dengan tepat satu staf
+  aktif otomatis memilihnya; dua atau lebih tetap `null` sampai dipilih.
+  `_readAdminStaffId` memprioritaskan `owner` sebelum `admin` secara
+  deterministik. `lock()` ikut membersihkan staf aktif.
+- **Aktor penulisan:** checkout/produk/stok memakai
+  `activeStaffId ?? adminStaffId`. Void yang diajukan Kasir diotorisasi PIN
+  owner/admin pemegang sesi (`adminStaffId`), sehingga `approved_by` tetap
+  staf pemegang sesi, bukan kasir.
+- **Kelola staf:** `StaffDirectoryService` (`listStaff`, `createStaff`,
+  `renameStaff`, `changeRole`, `setActive`, `resetPin`, `unlockPin`) khusus
+  Pemilik (`manageStaff`/`resetStaffPin`), menjaga minimal satu Pemilik aktif,
+  mencegah staf menonaktifkan diri saat bertugas, dan memetakan nama duplikat
+  ke pesan ramah. Daftar nama tetap boleh dibaca untuk pemilih "Ganti Staf".
+- **Batas peran lain:** Admin tanpa pulihkan/retensi/ganti kata sandi toko/
+  hapus produk permanen/kelola staf/reset PIN staf lain; Gudang tanpa POS/
+  void/laporan penjualan/cadangan/pengaturan/staf/Buka Cepat; Kasir tanpa
+  menyetujui void/kelola produk/stok/laporan/cadangan/pengaturan/staf/Buka
+  Cepat. Restore dengan sesi (`prepareRestore(session:)`/`executeRestore`)
+  khusus Pemilik; jalur restore sebelum sesi tetap memakai kata sandi/kunci
+  pemulihan paket.
+- **Buka Cepat:** penawaran otomatis dan toggle Pengaturan diperiksa dengan
+  `quickUnlock` (Pemilik/Admin). Pemisahan **Ganti Staf** vs **Kunci Toko**
+  serta audit `kDeviceVaultClearAndroidOptions` dijadwalkan di Slice 2.
+- **Dokumen:** `docs/architecture.md` §5.1, `docs/rules.md` §9.1,
+  `docs/acceptance_tests.md` AT-06 + matriks bukti, `docs/threat_model.md`
+  (mitigasi RBAC), dan ADR `0005-rbac-4-beranda.md`. `README.md`,
+  `docs/adr/0003-*`, dan `pubspec.*` tidak diubah.
+- **Tes:** matriks kapabilitas 4 peran (`test/domain/staff_roles_test.dart`) +
+  penegakan lintas layanan, deny by default, auto-aktivasi, aktor/approver
+  void, dan direktori staf (`test/features/rbac_guards_test.dart`).
+- **Sisa Slice 1:** verifikasi pemilik. **Slice 2:** UI 4 beranda, pemilih
+  "Ganti Staf" vs "Kunci Toko", dan penutupan bug Buka Cepat 1st-run/2nd-run.
+  **Slice 3:** tes penerimaan RBAC penuh. **Slice 4:** naik versi ke
+  `0.12.0-alpha+11` dan build rilis.
+
 ## Backlog Lanjutan (di luar alur aktif Bagian 0–8)
 
 ### MVP ringan (rencana Bagian 5 & 7)

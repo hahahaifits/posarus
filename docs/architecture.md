@@ -120,6 +120,29 @@ menjalankan audit ini sebelum snapshot.
 Setiap fungsi `post_*` menerima koneksi/transaksi yang sudah dibuka oleh
 pemanggil. Fungsi tidak membuka koneksi sendiri dan tidak memanggil UI.
 
+### 5.1 Peran dan kapabilitas (RBAC)
+
+- `staff_users.role` memakai token `owner`, `admin`, `warehouse`, `cashier`
+  (label UI: Pemilik, Admin, Gudang, Kasir). Sumber kebenaran matriks ada di
+  `lib/domain/services/staff_roles.dart`.
+- `AppSession` menyimpan `activeStaffId`/`activeStaffName`/`activeStaffRole`.
+  Bila tepat satu staf aktif, sesi langsung memilihnya; bila dua atau lebih,
+  staf aktif `null` sampai pengguna memilih. `adminStaffId` tetap menandai
+  pemegang DEK (kata sandi/recovery/Buka Cepat) dan dipakai untuk aksi yang
+  diotorisasi PIN owner/admin, seperti persetujuan void.
+- `requireCapability(session, capability)` di
+  `lib/domain/services/session_guard.dart` menolak dengan
+  `DomainAuthorizationException` bila belum ada staf aktif atau peran tidak
+  berwenang (deny by default). Guard dipanggil di `PosService`,
+  `ProductService`, `StockService`, `ReportsService`, `StoreSettingsService`,
+  `StoreBackupService`, dan `StaffDirectoryService`.
+- `StaffDirectoryService` mengelola staf/peran/PIN khusus Pemilik, menjaga
+  minimal satu Pemilik aktif, dan mencegah staf menonaktifkan dirinya sendiri
+  saat bertugas.
+- DEK tetap hanya di RAM dan tidak pernah diturunkan dari PIN staf. PIN adalah
+  otorisasi UI + jejak audit. Rincian keputusan di
+  `docs/adr/0005-rbac-4-beranda.md`.
+
 ## 6. Arsitektur kripto
 
 ### 6.1 Primitif dan file metadata

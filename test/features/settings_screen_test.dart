@@ -300,7 +300,7 @@ void main() {
 
     setup.session.database.execute(
       "UPDATE staff_users SET failed_attempts = 4, locked_until = ? "
-      "WHERE role = 'admin'",
+      "WHERE role = 'owner'",
       ['2026-12-20T12:00:00.000Z'],
     );
     await tester.tap(find.byTooltip('Muat ulang'));

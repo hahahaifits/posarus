@@ -589,8 +589,8 @@ void main() {
     expect(hasAutoBackupFile(fixture.root), isFalse);
   });
 
-  test('restore paket skema v002 lalu buka sesi memigrasi ke v003 dan '
-      'menormalkan nomor pelanggan', () async {
+  test('restore paket skema v002 lalu buka sesi memigrasi ke skema terbaru, '
+      'menormalkan nomor pelanggan, dan memetakan role ke owner', () async {
     // Paket lama: DB v002 (v001 + ALTER sell_price) dengan nomor HP mentah.
     final sourceRoot = await Directory.systemTemp.createTemp(
       'posarus_v2_package_',
@@ -614,7 +614,7 @@ void main() {
       legacy.execute(statement);
     }
     legacy.userVersion = 2;
-    seedBackupData(legacy);
+    seedBackupData(legacy, staffRole: 'admin', staffName: 'Admin');
     legacy.execute(
       'INSERT INTO customers (id, name, phone, is_active, created_at, '
       'updated_at) VALUES (?, ?, ?, 1, ?, ?)',
@@ -671,6 +671,12 @@ void main() {
           .single['phone'],
       '6281234567890',
     );
+    // Migrasi v004 ikut menyembuhkan paket lama: `admin` menjadi `owner`.
+    final healedStaff = reopened
+        .select("SELECT name, role FROM staff_users WHERE id = 's1'")
+        .single;
+    expect(healedStaff['name'], 'Pemilik');
+    expect(healedStaff['role'], 'owner');
     expect(foreignKeyViolations(reopened), isEmpty);
     expect(
       () => reopened.execute(
