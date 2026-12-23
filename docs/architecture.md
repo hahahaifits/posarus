@@ -156,7 +156,7 @@ pemanggil. Fungsi tidak membuka koneksi sendiri dan tidak memanggil UI.
   `DomainAuthorizationException` bila belum ada staf aktif atau peran tidak
   berwenang (deny by default). Guard dipanggil di `PosService`,
   `ProductService`, `StockService`, `ReportsService`, `StoreSettingsService`,
-  `StoreBackupService`, dan `StaffDirectoryService`.
+  `StoreBackupService`, `StaffDirectoryService`, dan `AuditService`.
 - `StaffDirectoryService` mengelola staf/peran/PIN khusus Pemilik, menjaga
   minimal satu Pemilik aktif, dan mencegah staf menonaktifkan dirinya sendiri
   saat bertugas.

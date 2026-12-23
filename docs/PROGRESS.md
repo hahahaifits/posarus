@@ -1248,16 +1248,26 @@ admin saat closing.
   menjalankan Tutup Buku; paket rusak mengisi galat tanpa menutup batch).
 - `flutter analyze` bersih. Matriks kapabilitas di `staff_roles_test.dart`
   diperbarui untuk `auditBatchClosing` (Admin boleh, Gudang/Kasir ditolak).
-- **Celah dokumen terkunci (belum diubah, menunggu izin pemilik):** daftar
-  kapabilitas Admin di `docs/rules.md` §9.1, ADR `0005` §2 (matriks) dan §3
-  (daftar service yang memanggil guard), serta `docs/architecture.md` §5.1
-  belum menyebut `auditBatchClosing`/`AuditService`. Sumber kebenaran tetap
-  `lib/domain/services/staff_roles.dart`; usulan teks disiapkan di laporan
-  Fase E untuk disetujui pemilik sebelum diedit.
 - Suite penuh **686 tes**: 683 lolos + 3 timeout `auth_meta_test` (`slot
   recovery`, `password lama gagal`, `rotasi DEK` — tes KDF 600.000 yang sama
   seperti Fase C/D; lolos sendiri 94 dtk, beban suite paralel, bukan regresi
   Fase E). `flutter analyze` bersih.
+
+#### Sinkronisasi dokumen terkunci RBAC `auditBatchClosing` (izin pemilik 23 Des 2026)
+
+- Fase E menambah `Capability.auditBatchClosing` (Pemilik + Admin) tetapi tiga
+  dokumen terkunci masih memuat daftar kapabilitas lama. Pemilik memberi izin
+  eksplisit untuk menyinkronkan teks itu, terpisah dari catatan Fase E:
+  - `docs/rules.md` §9.1 — daftar `admin` ditambah "Menu Audit/Tutup Buku
+    (`auditBatchClosing`: impor paket perangkat, keputusan usulan barang,
+    proses batch)".
+  - `docs/architecture.md` §5.1 — daftar service pemanggil guard ditambah
+    `AuditService`.
+  - `docs/adr/0005-rbac-4-beranda.md` §2 — butir Admin ditambah Menu
+    Audit/Tutup Buku; §3 — daftar guard ditambah `AuditService`.
+- Sumber kebenaran tetap `lib/domain/services/staff_roles.dart`; dokumen hanya
+  menyesuaikan teks, tanpa perubahan perilaku. Tidak ada item lain di dokumen
+  terkunci yang tersisa untuk `auditBatchClosing`.
 
 ### Backlog khusus Track Pemisahan 2 Aplikasi (koreksi audit pemilik, 23 Des 2026)
 

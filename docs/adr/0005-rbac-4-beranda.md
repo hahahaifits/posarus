@@ -47,9 +47,10 @@ kapabilitas yang diizinkan secara **deny by default**. Ringkasnya:
 - **Admin:** jual, ajukan/setujui void, kelola produk/harga/satuan (tanpa hapus
   permanen), stok/restok/koreksi/transfer, laporan omzet/laba/terlaris/void/
   nilai persediaan, buat/ekspor/jadwalkan cadangan otomatis, profil toko dan
-  identitas struk, diagnostik, ganti PIN sendiri, Buka Cepat. Ditolak:
-  pulihkan, retensi/hapus cadangan, ganti kata sandi toko, hapus produk
-  permanen, kelola staf/peran, reset PIN staf lain.
+  identitas struk, diagnostik, ganti PIN sendiri, Buka Cepat, serta Menu
+  Audit/Tutup Buku (`auditBatchClosing`). Ditolak: pulihkan, retensi/hapus
+  cadangan, ganti kata sandi toko, hapus produk permanen, kelola staf/peran,
+  reset PIN staf lain.
 - **Gudang:** kelola produk/harga/satuan (tanpa hapus permanen), lihat stok
   dan nilai persediaan, restok, koreksi stok, transfer antar gudang, kunci
   sesi. Ditolak: checkout POS, void, laporan omzet/laba, cadangan, pengaturan,
@@ -64,9 +65,9 @@ kapabilitas yang diizinkan secara **deny by default**. Ringkasnya:
 `DomainAuthorizationException` bila `AppSession.activeStaffRole` null atau
 peran tidak memuat kapabilitas itu. Guard dipanggil di `PosService`,
 `ProductService`, `StockService`, `ReportsService`, `StoreSettingsService`,
-`StoreBackupService`, dan `StaffDirectoryService`, sebelum validasi/penulisan
-apa pun. UI boleh menyembunyikan menu, tetapi layanan tetap menolak bila
-dipanggil langsung.
+`StoreBackupService`, `StaffDirectoryService`, dan `AuditService`, sebelum
+validasi/penulisan apa pun. UI boleh menyembunyikan menu, tetapi layanan tetap
+menolak bila dipanggil langsung.
 
 Sesi dibuka oleh **kata sandi/recovery/Buka Cepat** (pemegang DEK = Pemilik
 atau Admin), lalu identitas operator dipilih terpisah:

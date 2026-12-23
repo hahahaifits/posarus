@@ -171,7 +171,9 @@ Aturan tambahan:
 - `admin` = operasional harian: jual, ajukan/setujui void, kelola produk
   (tanpa hapus permanen), stok/restok/koreksi/transfer, laporan penjualan &
   persediaan, buat/ekspor/jadwalkan cadangan, profil toko/struk, diagnostik,
-  ganti PIN sendiri, Buka Cepat.
+  ganti PIN sendiri, Buka Cepat, serta Menu Audit/Tutup Buku
+  (`auditBatchClosing`: impor paket perangkat, keputusan usulan barang,
+  proses batch).
 - `warehouse` = produk (tanpa hapus permanen), lihat stok **tanpa nilai
   persediaan**, restok, koreksi stok, transfer, kunci sesi; tanpa POS/void/
   laporan penjualan/cadangan/pengaturan/staf/Buka Cepat. Di perangkat `C&W`,
