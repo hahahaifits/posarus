@@ -190,6 +190,38 @@ void main() {
     expect(deviceId.data, profile.deviceId);
   });
 
+  testWidgets('menyimpan batas sesi perangkat kasir/Gudang', (
+    WidgetTester tester,
+  ) async {
+    useTallViewport(tester);
+    await tester.pumpWidget(screen());
+    await pumpUntilIo(
+      tester,
+      () =>
+          find.byKey(const Key('settings-save-cw-session')).evaluate().isNotEmpty,
+    );
+
+    expect(find.text('Perangkat Kasir/Gudang'), findsOneWidget);
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('settings-cw-session')))
+          .controller
+          ?.text,
+      '15',
+    );
+
+    await tester.enterText(
+      find.byKey(const Key('settings-cw-session')),
+      '30',
+    );
+    await tester.tap(find.byKey(const Key('settings-save-cw-session')));
+    await pumpUntilIo(
+      tester,
+      () => service.readCwSessionTimeout(session: setup.session) == 30,
+    );
+    expect(service.readCwSessionTimeout(session: setup.session), 30);
+  });
+
   testWidgets('menyimpan nama/zona waktu dan langsung memperbarui sesi', (
     WidgetTester tester,
   ) async {

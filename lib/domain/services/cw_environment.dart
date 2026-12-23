@@ -60,6 +60,13 @@ Future<CwEnvironment> loadDefaultCwEnvironment() async {
   );
 }
 
+/// True bila berkas temp [role] sudah pernah dibuat di perangkat ini.
+///
+/// Dipakai layar `C&W` untuk membedakan "buat kata sandi perangkat baru"
+/// (berkas belum ada) dari "buka berkas dengan kata sandi perangkat".
+bool cwTempExists(CwEnvironment environment, String role) =>
+    File(cwTempDbPath(environment.dataDirectory, role)).existsSync();
+
 /// Membuka berkas temp: Keystore bila tersedia, kata sandi bila tidak.
 Future<CwTempDb> openCwTemp(
   CwEnvironment environment,

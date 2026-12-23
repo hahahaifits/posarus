@@ -1,6 +1,6 @@
 # Posarus
 
-![Version](https://img.shields.io/badge/version-0.10.0--alpha%2B9-darkgreen)
+![Version](https://img.shields.io/badge/version-0.14.0--alpha%2B13-darkgreen)
 ![Stage](https://img.shields.io/badge/stage-alpha-maroon)
 ![Platform](https://img.shields.io/badge/platform-Android%20%7C%20Windows-lightgrey)
 ![Framework](https://img.shields.io/badge/built%20with-Flutter-02569B)
@@ -9,7 +9,8 @@
 
 Built with Flutter for **Android and Windows**, Posarus keeps shop data on the device in an encrypted database. Core point-of-sale features do not require an account, server, or internet connection.
 
-> **Current version:** `0.10.0-alpha+9`  
+> **Current version:** `0.14.0-alpha+13`
+>
 > Posarus is currently in the **alpha** stage, so features and interfaces may change.
 
 ---
@@ -24,14 +25,15 @@ Built with Flutter for **Android and Windows**, Posarus keeps shop data on the d
 - **Reports:** monitor sales and stock. Gross profit calculations include only items with known costs; total revenue is still shown in full.
 - **Backup and restore:** create and restore encrypted `.enc` backup files on Android and Windows.
 - **Automatic backups:** configure backup schedules and retention with admin authorization.
-- **Store settings:** manage store settings and staff PINs.
+- **Store settings:** manage store settings, staff PINs, staff directory, and the cashier/warehouse session limit.
+- **Two app roles:** the `O&A` app (owner/admin, main database) and the `C&W` app (cashier/warehouse, separate temporary databases) are paired offline with signed invitation/response files.
 - **Diagnostics:** export sanitized diagnostic logs to help investigate issues.
 
 ---
 
 ## Core Principles
 
-- **Local data:** shop data stays on the device. This version does not provide cloud synchronization or multi-device support.
+- **Local data:** shop data stays on the device. Devices pair offline by exchanging signed files; there is no cloud synchronization, and cashier/warehouse devices never open the main database.
 - **Integer-based money and quantities:** rupiah values and stock quantities are not stored as fractional numbers.
 - **Ledger-based inventory:** every stock change is recorded as a new movement. The movement history is append-only; corrections are recorded as new movements rather than edits or deletions.
 - **Atomic transactions:** each business event, such as a sale or restock, is written in a single database transaction.
@@ -46,6 +48,7 @@ Built with Flutter for **Android and Windows**, Posarus keeps shop data on the d
 - The database key is randomly generated and wrapped using key material derived from the admin password. The password is not stored as plain text.
 - The recovery key is shown during store setup. Keep it somewhere safe outside the app; a lost recovery key cannot be recovered.
 - Staff PINs are used for app-level authorization and audit records. **A staff PIN is not an additional layer of database encryption.**
+- The pairing PIN (created with an invitation) is separate from each staff member's personal login PIN. The `C&W` device rejects a personal PIN that matches the pairing PIN; the pairing PIN is only for importing/exporting pairing files.
 - Backups use a consistent database snapshot, packaged as an encrypted `.enc` file. Do not copy the raw database file as a substitute for using the backup feature.
 - Restore validates the backup before replacing the active database. The app also creates a safety backup of the existing database before replacement.
 

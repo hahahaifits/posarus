@@ -84,10 +84,21 @@ void main() {
   ) async {
     useTallViewport(tester);
     final controller = AuditController(
-      service: AuditService(session: session, clock: clock),
+      service: AuditService(
+        session: session,
+        clock: clock,
+        pinService: const TestPinService(),
+      ),
     );
     addTearDown(controller.dispose);
     final io = _CapturingPairingIo();
+
+    session.database.execute(
+      'INSERT INTO staff_users (id, name, role, pin_hash, pin_salt, '
+      'failed_attempts, locked_until, is_active, created_at, updated_at) '
+      "VALUES ('siti', 'Siti', 'cashier', 'h', 's', 0, NULL, 1, ?, ?)",
+      ['2026-12-23T00:00:00.000Z', '2026-12-23T00:00:00.000Z'],
+    );
 
     await tester.pumpWidget(
       MaterialApp(
@@ -109,6 +120,13 @@ void main() {
     await tester.enterText(
       find.byKey(const Key('pairing-device-label')),
       'Kasir Depan',
+    );
+    expect(find.byKey(const Key('pairing-staff-list')), findsOneWidget);
+    expect(find.text('Siti'), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('pairing-device-pin')), '1357');
+    await tester.enterText(
+      find.byKey(const Key('pairing-device-pin-confirm')),
+      '1357',
     );
     await tester.tap(find.byKey(const Key('pairing-device-create')));
     await pumpUntil(tester, () => io.savedBytes != null);
@@ -135,6 +153,8 @@ void main() {
     final paired = await pairCwDevice(
       db: temp,
       invitationBytes: invitationBytes,
+      pairingPin: '1357',
+      pinService: const TestPinService(),
       store: _MemorySigningStore(),
       appVersion: '0.14.0-alpha',
       clock: clock,

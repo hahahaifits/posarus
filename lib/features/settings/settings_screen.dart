@@ -120,6 +120,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   final _phone = TextEditingController();
   final _footer = TextEditingController();
   final _pin = TextEditingController();
+  final _cwSession = TextEditingController();
   String _timezone = kDefaultStoreTimezone;
   bool _initialized = false;
   PinDotFieldStatus _pinStatus = PinDotFieldStatus.idle;
@@ -163,6 +164,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _phone.dispose();
     _footer.dispose();
     _pin.dispose();
+    _cwSession.dispose();
     super.dispose();
   }
 
@@ -178,7 +180,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _phone.text = profile.storePhone;
       _footer.text = profile.receiptFooter;
       _timezone = profile.storeTimezone;
+      _cwSession.text = '${_controller.cwSessionMinutes}';
     }
+  }
+
+  Future<void> _saveCwSession() async {
+    FocusScope.of(context).unfocus();
+    final minutes = int.tryParse(_cwSession.text.trim());
+    if (minutes == null || minutes < 1 || minutes > 720) {
+      _showSnack('Batas sesi kasir/Gudang harus 1-720 menit.', error: true);
+      return;
+    }
+    final saved = await _controller.saveCwSessionTimeout(minutes);
+    if (!saved) {
+      final message = _controller.error;
+      _showSnack(
+        message ?? 'Batas sesi kasir/Gudang gagal disimpan.',
+        error: true,
+      );
+      return;
+    }
+    _showSnack('Batas sesi kasir/Gudang sudah disimpan.');
   }
 
   Future<void> _saveStore() async {
@@ -449,6 +471,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
         _profileCard(context),
         const SizedBox(height: 12),
         _receiptCard(context),
+        const SizedBox(height: 12),
+        _cwDeviceCard(context),
       ],
     ];
     final rightColumn = <Widget>[
@@ -644,6 +668,45 @@ class _SettingsScreenState extends State<SettingsScreen> {
             onPressed: _controller.busy ? null : _saveReceipt,
             icon: const Icon(Icons.save),
             label: const Text('Simpan Identitas Struk'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Batas sesi perangkat `C&W`; nilai ini ikut ke undangan pairing baru.
+  Widget _cwDeviceCard(BuildContext context) {
+    final theme = Theme.of(context);
+    return _card(
+      context,
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('Perangkat Kasir/Gudang', style: theme.textTheme.titleMedium),
+          const SizedBox(height: 6),
+          Text(
+            'Batas sesi dipakai aplikasi Kasir/Gudang setelah petugas masuk. '
+            'Nilai ini dibawa undangan pairing berikutnya; perangkat yang sudah '
+            'terpasang memakai nilai saat dipasangkan.',
+            style: theme.textTheme.bodySmall,
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            key: const Key('settings-cw-session'),
+            controller: _cwSession,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(
+              labelText: 'Batas sesi (menit)',
+              hintText: '1-720',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          FilledButton.icon(
+            key: const Key('settings-save-cw-session'),
+            onPressed: _controller.busy ? null : _saveCwSession,
+            icon: const Icon(Icons.timer),
+            label: const Text('Simpan Batas Sesi'),
           ),
         ],
       ),

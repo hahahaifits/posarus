@@ -10,6 +10,8 @@ import 'dart:typed_data';
 
 import 'package:sqlite3/sqlite3.dart';
 
+import '../../core/crypto/pairing_envelope.dart';
+import '../../core/crypto/pin_service.dart';
 import '../../core/errors.dart';
 import '../../core/utils/clock.dart';
 import '../../core/utils/id_gen.dart';
@@ -130,6 +132,8 @@ final class DeviceInvitationSummary {
     required this.deviceLabel,
     required this.createdAt,
     required this.fileBytes,
+    required this.staffNames,
+    required this.sessionTimeoutMinutes,
   });
 
   final String deviceId;
@@ -141,6 +145,12 @@ final class DeviceInvitationSummary {
 
   /// Berkas `PSRPAIR1` siap diantar ke perangkat `C&W`.
   final Uint8List fileBytes;
+
+  /// Nama staf Kelola Staf yang ikut di undangan (tanpa PIN).
+  final List<String> staffNames;
+
+  /// Batas sesi `C&W` yang dibawa undangan (menit).
+  final int sessionTimeoutMinutes;
 }
 
 /// Hasil impor berkas balasan `PSRPAIR2` (versi UI).
@@ -166,12 +176,19 @@ final class DeviceConfirmationSummary {
 
 /// Facade Menu Audit dan Batch Closing.
 class AuditService {
-  AuditService({required this.session, this.clock});
+  AuditService({
+    required this.session,
+    this.clock,
+    this.pinService = const PinService(),
+  });
 
   final AppSession session;
 
   /// Clock tetap untuk tes/UI; `null` berarti jam nyata saat impor.
   final Clock? clock;
+
+  /// Pembuat verifier PIN pairing; tes memakai varian cepat.
+  final PinService pinService;
 
   Database get _db => session.database;
 
@@ -205,40 +222,104 @@ class AuditService {
     return listActiveWarehouses(_db);
   }
 
+  /// Staf aktif Kelola Staf untuk peran perangkat yang akan diundang.
+  ///
+  /// UI memakainya sebagai pratinjau "staf yang ikut" sebelum undangan dibuat.
+  List<PairingStaffMember> pairingStaff({required String allowedRole}) {
+    requireCapability(session, Capability.auditBatchClosing);
+    try {
+      return listPairingStaff(_db, role: allowedRole);
+    } on SyncException catch (error) {
+      throw AuditServiceException(error.message);
+    }
+  }
+
+  /// Batas sesi `C&W` (menit) dari Pengaturan, baku 15.
+  int cwSessionTimeoutMinutes() {
+    requireCapability(session, Capability.auditBatchClosing);
+    try {
+      return readCwSessionTimeoutMinutes(_db);
+    } on SyncException catch (error) {
+      throw AuditServiceException(error.message);
+    }
+  }
+
   /// Membuat berkas undangan `PSRPAIR1` + baris `paired_devices` baru.
   ///
-  /// Berkasi biner dikembalikan agar UI menyimpannya lewat dialog berkas;
-  /// kunci privat tidak pernah dibuat atau disimpan di aplikasi `O&A`.
-  DeviceInvitationSummary createDeviceInvitation({
+  /// [pairingPin] adalah PIN sekali pakai untuk mengimpor berkas di perangkat
+  /// `C&W`; ia **berbeda** dari PIN pribadi login staf. Berkas biner
+  /// dikembalikan agar UI menyimpannya lewat dialog berkas; kunci privat tidak
+  /// pernah dibuat atau disimpan di aplikasi `O&A`.
+  Future<DeviceInvitationSummary> createDeviceInvitation({
     required String deviceCode,
     required String allowedRole,
     required String warehouseId,
+    required String pairingPin,
     String? deviceLabel,
-  }) {
+  }) async {
     requireCapability(session, Capability.auditBatchClosing);
     try {
-      final file = createPairingInvitation(
+      final file = await createPairingInvitation(
         _db,
         deviceCode: deviceCode,
         allowedRole: allowedRole,
         warehouseId: warehouseId,
+        pairingPin: pairingPin,
         deviceLabel: deviceLabel,
         clock: clock,
+        pinService: pinService,
       );
-      final invitation = file.invitation;
-      invitation.pairingSecret.fillRange(0, invitation.pairingSecret.length, 0);
-      return DeviceInvitationSummary(
-        deviceId: invitation.deviceId,
-        deviceCode: invitation.deviceCode,
-        allowedRole: invitation.allowedRole,
-        warehouseId: invitation.warehouseId,
-        deviceLabel: invitation.deviceLabel,
-        createdAt: invitation.createdAt,
-        fileBytes: file.fileBytes,
-      );
+      return _summaryFrom(file);
     } on SyncException catch (error) {
       throw AuditServiceException(error.message);
+    } on CoreException catch (error) {
+      throw AuditServiceException(error.message);
     }
+  }
+
+  /// Mengekspor ulang undangan perangkat yang belum memasang kunci publik.
+  ///
+  /// Daftar staf dibaca ulang dari Kelola Staf dan PIN pairing ditetapkan baru,
+  /// sehingga undangan sama dengan staf resmi terbaru.
+  Future<DeviceInvitationSummary> exportDeviceInvitation({
+    required String deviceId,
+    required String pairingPin,
+  }) async {
+    requireCapability(session, Capability.auditBatchClosing);
+    try {
+      final file = await exportPairingInvitation(
+        _db,
+        deviceId: deviceId,
+        pairingPin: pairingPin,
+        clock: clock,
+        pinService: pinService,
+      );
+      return _summaryFrom(file);
+    } on SyncException catch (error) {
+      throw AuditServiceException(error.message);
+    } on CoreException catch (error) {
+      throw AuditServiceException(error.message);
+    }
+  }
+
+  DeviceInvitationSummary _summaryFrom(PairingInvitationFile file) {
+    final invitation = file.invitation;
+    final staffNames = [
+      for (final member in invitation.staff) member.name,
+    ];
+    final timeout = invitation.sessionTimeoutMinutes;
+    invitation.pairingSecret.fillRange(0, invitation.pairingSecret.length, 0);
+    return DeviceInvitationSummary(
+      deviceId: invitation.deviceId,
+      deviceCode: invitation.deviceCode,
+      allowedRole: invitation.allowedRole,
+      warehouseId: invitation.warehouseId,
+      deviceLabel: invitation.deviceLabel,
+      createdAt: invitation.createdAt,
+      fileBytes: file.fileBytes,
+      staffNames: staffNames,
+      sessionTimeoutMinutes: timeout,
+    );
   }
 
   /// Mengimpor berkas balasan `PSRPAIR2` dan menyimpan kunci publik.

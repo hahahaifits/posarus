@@ -21,10 +21,14 @@ import '../domain/sync/sync_support.dart';
 import '../domain/_support.dart';
 import '_support.dart';
 
-/// Penyimpanan DEK temp palsu yang selalu mendukung Keystore.
+/// Penyimpanan DEK temp palsu; [supported] menentukan jalur kata sandi.
 class _FakeKeyStore implements CwTempKeyStore {
+  _FakeKeyStore({this.supported = true});
+
+  final bool supported;
+
   @override
-  Future<bool> isSupported() async => true;
+  Future<bool> isSupported() async => supported;
 
   @override
   Future<String?> readDek(String role) async => null;
@@ -97,12 +101,14 @@ void main() {
     WidgetTester tester, {
     PairingFileIo? pairingIo,
     CwLocalStaffService staffService = const CwLocalStaffService(),
+    bool keystoreSupported = true,
+    bool Function(CwEnvironment, String)? tempExists,
   }) async {
     useTallViewport(tester);
     final sep = Platform.pathSeparator;
     final environment = CwEnvironment(
       dataDirectory: directory,
-      keyStore: _FakeKeyStore(),
+      keyStore: _FakeKeyStore(supported: keystoreSupported),
       signingStore: _MemorySigningStore(),
       appVersion: '0.14.0-alpha',
     );
@@ -121,6 +127,7 @@ void main() {
           appVersion: environment.appVersion,
           staffService: staffService,
         ),
+        tempExists: tempExists,
       ),
     );
     await pumpUntil(
@@ -155,23 +162,18 @@ void main() {
     final mainDb = openDomainDb();
     addTearDown(mainDb.close);
     seedSyncVector(mainDb);
-    final invitation = createPairingInvitation(
+    final invitation = await createPairingInvitation(
       mainDb,
       deviceCode: 'KSR2',
       allowedRole: 'cashier',
       warehouseId: 'wh-01',
+      pairingPin: '1357',
       deviceLabel: 'Kasir Depan',
       ids: syncIds(701),
       random: Random(4242),
+      pinService: TestPinService(),
     );
     final staffService = CwLocalStaffService(pinService: TestPinService());
-    await staffService.addStaff(
-      db: tempDb,
-      staffId: 'stf-siti',
-      name: 'Siti',
-      role: 'cashier',
-      pin: '2468',
-    );
     final pairingIo = _FakePairingIo(invitation.fileBytes);
 
     await pumpGate(tester, pairingIo: pairingIo, staffService: staffService);
@@ -183,6 +185,15 @@ void main() {
       () => find.byKey(const Key('cw-pair-pick')).evaluate().isNotEmpty,
     );
 
+    await tester.enterText(find.byKey(const Key('cw-pair-pin')), '2468');
+    await tester.tap(find.byKey(const Key('cw-pair-pick')));
+    await pumpUntil(
+      tester,
+      () => find.byKey(const Key('cw-pair-error')).evaluate().isNotEmpty,
+    );
+    expect(find.textContaining('PIN pairing salah'), findsOneWidget);
+
+    await tester.enterText(find.byKey(const Key('cw-pair-pin')), '1357');
     await tester.tap(find.byKey(const Key('cw-pair-pick')));
     await pumpUntil(
       tester,
@@ -199,8 +210,16 @@ void main() {
     expect(pairingIo.savedBytes, isNotNull);
     expect(readCwDeviceIdentity(tempDb)?.deviceCode, 'KSR2');
 
-    await tester.tap(find.byKey(const Key('cw-staff-stf-siti')));
+    await tester.tap(find.byKey(const Key('cw-staff-siti')));
     await tester.pump();
+    await tester.enterText(find.byKey(const Key('cw-pin')), '2468');
+    await tester.enterText(find.byKey(const Key('cw-pin-confirm')), '2468');
+    await tester.tap(find.byKey(const Key('cw-create-pin')));
+    await tester.pump();
+    await pumpUntil(
+      tester,
+      () => find.byKey(const Key('cw-login')).evaluate().isNotEmpty,
+    );
     await tester.enterText(find.byKey(const Key('cw-pin')), '2468');
     await tester.tap(find.byKey(const Key('cw-login')));
     await tester.pump();
@@ -218,5 +237,79 @@ void main() {
       () => find.byKey(const Key('cw-login')).evaluate().isNotEmpty,
     );
     expect(find.byKey(const Key('cw-login')), findsOneWidget);
+  });
+
+  testWidgets('berkas baru membuat kata sandi perangkat dua isian', (
+    WidgetTester tester,
+  ) async {
+    await pumpGate(
+      tester,
+      keystoreSupported: false,
+      tempExists: (_, _) => false,
+    );
+    await tester.tap(find.byKey(const Key('cw-role-cashier')));
+    await pumpUntil(
+      tester,
+      () => find.byKey(const Key('cw-password-new')).evaluate().isNotEmpty,
+    );
+    expect(find.byKey(const Key('cw-password-confirm')), findsOneWidget);
+    expect(
+      find.textContaining('terpisah dari kata sandi'),
+      findsOneWidget,
+    );
+
+    await tester.enterText(find.byKey(const Key('cw-password-new')), 'pendek');
+    await tester.enterText(
+      find.byKey(const Key('cw-password-confirm')),
+      'pendek',
+    );
+    await tester.tap(find.byKey(const Key('cw-unlock')));
+    await tester.pump();
+    expect(
+      find.text('Kata sandi perangkat minimal 8 karakter.'),
+      findsOneWidget,
+    );
+
+    await tester.enterText(
+      find.byKey(const Key('cw-password-new')),
+      'sandi-perangkat',
+    );
+    await tester.enterText(
+      find.byKey(const Key('cw-password-confirm')),
+      'sandi-lain',
+    );
+    await tester.tap(find.byKey(const Key('cw-unlock')));
+    await tester.pump();
+    expect(
+      find.text('Ulangi kata sandi perangkat dengan sama.'),
+      findsOneWidget,
+    );
+
+    await tester.enterText(
+      find.byKey(const Key('cw-password-confirm')),
+      'sandi-perangkat',
+    );
+    await tester.tap(find.byKey(const Key('cw-unlock')));
+    await pumpUntil(
+      tester,
+      () => find.byKey(const Key('cw-pair-pick')).evaluate().isNotEmpty,
+    );
+  });
+
+  testWidgets('berkas lama hanya meminta kata sandi perangkat C&W', (
+    WidgetTester tester,
+  ) async {
+    await pumpGate(
+      tester,
+      keystoreSupported: false,
+      tempExists: (_, _) => true,
+    );
+    await tester.tap(find.byKey(const Key('cw-role-cashier')));
+    await pumpUntil(
+      tester,
+      () => find.byKey(const Key('cw-password')).evaluate().isNotEmpty,
+    );
+    expect(find.byKey(const Key('cw-password-confirm')), findsNothing);
+    expect(find.text('Kata sandi perangkat C&W'), findsOneWidget);
   });
 }

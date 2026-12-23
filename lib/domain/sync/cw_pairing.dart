@@ -11,10 +11,13 @@ import 'dart:typed_data';
 import 'package:sqlite3/sqlite3.dart';
 
 import '../../core/crypto/device_signing.dart';
+import '../../core/crypto/hex_codec.dart';
 import '../../core/crypto/pairing_envelope.dart';
+import '../../core/crypto/pin_service.dart';
 import '../../core/crypto/signing_key_store.dart';
 import '../../core/db/database.dart';
 import '../../core/db/temp/temp_database.dart';
+import '../../core/db/temp/temp_pairing_pin.dart';
 import '../../core/db/temp/temp_schema.dart';
 import '../../core/utils/clock.dart';
 import '../../core/utils/id_gen.dart';
@@ -65,14 +68,22 @@ final class CwPairingResult {
 Future<CwPairingResult> pairCwDevice({
   required Database db,
   required List<int> invitationBytes,
+  required String pairingPin,
   required DeviceSigningKeyStore store,
   required String appVersion,
   Clock? clock,
   UuidV7Generator? ids,
+  PinService pinService = const PinService(),
 }) async {
   final effectiveClock = clock ?? Clock();
   final pairedAt = formatUtcIso8601(effectiveClock.nowUtc());
   final invitation = decodePairingInvitation(invitationBytes);
+  await _requireInvitationPin(
+    invitation,
+    pairingPin,
+    pinService: pinService,
+    nowUtc: effectiveClock.nowUtc(),
+  );
 
   final allowedRole = readTemporarySetting(db, 'allowed_role');
   if (allowedRole == null || !kTemporaryRoles.contains(allowedRole)) {
@@ -150,6 +161,31 @@ Future<CwPairingResult> pairCwDevice({
       value: pairedAt,
       updatedAt: pairedAt,
     );
+    writeTemporarySetting(
+      db,
+      key: kCwSessionTimeoutSetting,
+      value: '${invitation.sessionTimeoutMinutes}',
+      updatedAt: pairedAt,
+    );
+    writeCwPairingPin(
+      db,
+      salt: invitation.pairingPinSalt,
+      hash: invitation.pairingPinHash,
+      iterations: invitation.pairingPinIterations,
+      updatedAt: pairedAt,
+    );
+    seedTemporaryStaff(
+      db,
+      staff: [
+        for (final member in invitation.staff)
+          TemporaryStaffSeed(
+            id: member.id,
+            name: member.name,
+            role: member.role,
+          ),
+      ],
+      updatedAt: pairedAt,
+    );
   });
 
   return CwPairingResult(
@@ -196,4 +232,86 @@ CwDeviceIdentity? readCwDeviceIdentity(Database db) {
 /// Dipakai penyegel amplop `PSREV01`; `null` bila berkas belum dipasangkan.
 String? readCwPairingSecretHex(Database db) =>
     readTemporarySetting(db, kCwPairingSecretSetting);
+
+/// Mengekspor ulang berkas balasan `PSRPAIR2` dari identitas tersimpan.
+///
+/// Dijaga PIN pairing (verifier `local_settings`) supaya berkas balasan tidak
+/// bisa dibuat orang yang hanya memegang perangkat tanpa PIN dari Admin.
+Future<Uint8List> exportCwPairingResponse({
+  required Database db,
+  required DeviceSigningKeyStore store,
+  required String appVersion,
+  required String pairingPin,
+  Clock? clock,
+  PinService pinService = const PinService(),
+}) async {
+  final effectiveClock = clock ?? Clock();
+  final verified = await verifyCwPairingPin(
+    db,
+    pin: pairingPin,
+    pinService: pinService,
+    nowUtc: effectiveClock.nowUtc(),
+  );
+  if (verified == null) {
+    throw const SyncValidationException(
+      'Berkas ini belum punya PIN pairing. Pasangkan ulang perangkat dengan '
+      'kode baru dari Menu Audit.',
+    );
+  }
+  if (!verified) {
+    throw const SyncValidationException(
+      'PIN pairing salah. Minta Admin membuat PIN baru lewat ekspor ulang.',
+    );
+  }
+  final identity = readCwDeviceIdentity(db);
+  final secretHex = readCwPairingSecretHex(db);
+  if (identity == null || secretHex == null) {
+    throw const SyncValidationException('Berkas temp belum dipasangkan.');
+  }
+  final key = await readDeviceSigningKey(store);
+  if (key == null) {
+    throw const SyncValidationException(
+      'Kunci perangkat tidak ada di penyimpanan aman perangkat ini.',
+    );
+  }
+  try {
+    return await encodePairingResponseForIdentity(
+      deviceId: identity.deviceId,
+      deviceCode: identity.deviceCode,
+      allowedRole: identity.allowedRole,
+      pairingSecret: hexToBytes(secretHex),
+      signPublicKeyHex: key.publicKeyHex,
+      respondedAt: formatUtcIso8601(effectiveClock.nowUtc()),
+      appVersion: appVersion,
+    );
+  } finally {
+    key.destroy();
+  }
+}
+
+/// Memeriksa PIN pairing undangan sebelum seed/pengaturan lokal ditulis.
+Future<void> _requireInvitationPin(
+  DevicePairingInvitation invitation,
+  String pin, {
+  required PinService pinService,
+  required DateTime nowUtc,
+}) async {
+  if (!pinService.isValidPinFormat(pin)) {
+    throw const SyncValidationException('PIN pairing harus 4-6 digit angka.');
+  }
+  final matches = await pinService.verifyPin(
+    pin: pin,
+    record: PinRecord(
+      salt: invitation.pairingPinSalt,
+      hash: invitation.pairingPinHash,
+    ),
+    now: nowUtc,
+    iterations: invitation.pairingPinIterations,
+  );
+  if (!matches) {
+    throw const SyncValidationException(
+      'PIN pairing salah. Minta Admin membuat PIN/undangan baru.',
+    );
+  }
+}
 

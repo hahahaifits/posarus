@@ -14,6 +14,7 @@ import '../../core/crypto/kdf.dart';
 import '../../core/crypto/pin_service.dart';
 import '../../core/db/database.dart';
 import '../../core/db/temp/temp_database.dart';
+import '../../core/db/temp/temp_pairing_pin.dart';
 import '../../core/utils/clock.dart';
 
 /// Hasil satu percobaan PIN staf lokal.
@@ -68,6 +69,7 @@ final class CwLocalStaff {
     required this.role,
     required this.isActive,
     required this.failedAttempts,
+    required this.hasPin,
     this.lockedUntil,
   });
 
@@ -76,7 +78,13 @@ final class CwLocalStaff {
   final String role;
   final bool isActive;
   final int failedAttempts;
+
+  /// True bila staf sudah membuat PIN pribadi di perangkat ini.
+  final bool hasPin;
   final DateTime? lockedUntil;
+
+  /// Alias baca: PIN pribadi belum dibuat (staf masih dari roster undangan).
+  bool get needsPin => !hasPin;
 }
 
 /// Kebijakan sesi `C&W` dari `local_settings`.
@@ -154,11 +162,53 @@ class CwLocalStaffService {
     }
   }
 
+  /// Membuat PIN pribadi untuk staf roster hasil undangan.
+  ///
+  /// PIN pribadi wajib **berbeda** dari PIN pairing undangan (verifier-nya
+  /// tersimpan di `local_settings`), agar PIN sekali pakai Admin tidak menjadi
+  /// PIN login harian staf.
+  Future<void> setPersonalPin({
+    required Database db,
+    required String staffId,
+    required String pin,
+    DateTime? nowUtc,
+  }) async {
+    pinService.requireValidPinFormat(pin);
+    final rows = db.select(
+      'SELECT name, role FROM local_staff WHERE id = ?',
+      [staffId],
+    );
+    if (rows.isEmpty) {
+      throw const CwLocalStaffException(
+        'Petugas tidak ada di roster undangan. Pilih staf resmi dari daftar.',
+      );
+    }
+    final sameAsPairing = await verifyCwPairingPin(
+      db,
+      pin: pin,
+      pinService: pinService,
+      nowUtc: nowUtc,
+    );
+    if (sameAsPairing == true) {
+      throw const CwLocalStaffException(
+        'PIN pribadi harus berbeda dari PIN pairing undangan.',
+      );
+    }
+    await addStaff(
+      db: db,
+      staffId: staffId,
+      name: rows.first['name'] as String,
+      role: rows.first['role'] as String,
+      pin: pin,
+      nowUtc: nowUtc,
+    );
+  }
+
   /// Daftar staf lokal aktif/nonaktif untuk pemilih shift.
   List<CwLocalStaff> listStaff(Database db) {
     final rows = db.select(
-      'SELECT id, name, role, is_active, failed_attempts, locked_until '
-      'FROM local_staff ORDER BY name',
+      'SELECT id, name, role, pin_hash, is_active, failed_attempts, '
+      'locked_until FROM local_staff ORDER BY name',
     );
     return [
       for (final row in rows)
@@ -168,6 +218,7 @@ class CwLocalStaffService {
           role: row['role'] as String,
           isActive: (row['is_active'] as int) == 1,
           failedAttempts: row['failed_attempts'] as int,
+          hasPin: (row['pin_hash'] as String).isNotEmpty,
           lockedUntil: _parseLockedUntil(row['locked_until'] as String?),
         ),
     ];

@@ -38,6 +38,14 @@ const String kSettingLastBackupAt = 'last_backup_at';
 /// Key `settings` nama berkas cadangan terakhir.
 const String kSettingLastBackupFile = 'last_backup_file';
 
+/// Key `settings` batas sesi perangkat `C&W` (menit), dibawa ke undangan.
+const String kSettingCwSessionTimeout = 'cw_session_timeout_minutes';
+
+/// Batas sesi `C&W` baku dan rentang yang diterima.
+const int kCwSessionTimeoutDefaultMinutes = 15;
+const int kCwSessionTimeoutMinMinutes = 1;
+const int kCwSessionTimeoutMaxMinutes = 720;
+
 /// Key `settings` mode cadangan otomatis (`off`/`daily`/`weekly`/`monthly`/
 /// `custom`).
 const String kSettingAutoBackupMode = 'auto_backup_mode';
@@ -544,6 +552,63 @@ class StoreSettingsService {
       stopwatch: stopwatch,
     );
     return readProfile(session: session, paths: paths);
+  }
+
+  /// Batas sesi perangkat `C&W` (menit); baku 15 bila belum diatur.
+  int readCwSessionTimeout({required AppSession session}) {
+    requireCapability(session, Capability.manageStoreProfile);
+    final rows = selectQuery(
+      session.database,
+      'SELECT value FROM settings WHERE "key" = ?',
+      const <Object?>[kSettingCwSessionTimeout],
+    );
+    if (rows.isEmpty) {
+      return kCwSessionTimeoutDefaultMinutes;
+    }
+    final minutes = int.tryParse(rows.first['value'] as String);
+    if (minutes == null ||
+        minutes < kCwSessionTimeoutMinMinutes ||
+        minutes > kCwSessionTimeoutMaxMinutes) {
+      return kCwSessionTimeoutDefaultMinutes;
+    }
+    return minutes;
+  }
+
+  /// Menyimpan batas sesi perangkat `C&W` (menit).
+  Future<void> updateCwSessionTimeout({
+    required AppSession session,
+    required AppDataPaths paths,
+    required int minutes,
+  }) async {
+    requireCapability(session, Capability.manageStoreProfile);
+    if (minutes < kCwSessionTimeoutMinMinutes ||
+        minutes > kCwSessionTimeoutMaxMinutes) {
+      throw const SettingsValidationException(
+        'Batas sesi C&W harus 1-720 menit.',
+      );
+    }
+    final stopwatch = Stopwatch()..start();
+    final updatedAt = _nowIso();
+    try {
+      session.database.inTransaction(() {
+        upsertSetting(
+          session.database,
+          ids: _ids(),
+          key: kSettingCwSessionTimeout,
+          value: '$minutes',
+          updatedAt: updatedAt,
+        );
+      });
+    } on Object {
+      throw const SettingsDataException(
+        'Batas sesi C&W gagal disimpan. Coba lagi.',
+      );
+    }
+    await _recordSettingsUpdate(
+      paths: paths,
+      schemaVersion: session.database.userVersion,
+      stopwatch: stopwatch,
+    );
   }
 
   /// Mencatat waktu/nama berkas backup yang berhasil dibuat.

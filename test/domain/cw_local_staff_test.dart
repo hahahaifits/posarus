@@ -2,9 +2,11 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kasir_app/core/db/temp/temp_pairing_pin.dart';
 import 'package:kasir_app/domain/services/cw_local_staff_service.dart';
 
 import '../db/_support.dart';
+import '_support.dart';
 import 'cw_support.dart';
 
 void main() {
@@ -163,6 +165,68 @@ void main() {
       nowUtc: DateTime.utc(2026, 12, 23, 4),
     );
     expect(check.outcome, CwPinOutcome.roleViolation);
+  });
+
+  test('setPersonalPin membuat PIN untuk staf roster undangan', () async {
+    final db = openCwDb(dbPath);
+    addTearDown(db.close);
+    seedCwSettings(db, role: 'cashier');
+    db.execute(
+      'INSERT INTO local_staff (id, name, role, pin_hash, pin_salt, '
+      'created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      ['st-3', 'Siti', 'cashier', '', '', cwFixtureTime, cwFixtureTime],
+    );
+
+    const personal = CwLocalStaffService(pinService: TestPinService());
+    await personal.setPersonalPin(
+      db: db,
+      staffId: 'st-3',
+      pin: '2468',
+      nowUtc: DateTime.utc(2026, 12, 23, 4),
+    );
+
+    final row = personal.listStaff(db).single;
+    expect(row.hasPin, isTrue);
+    expect(row.needsPin, isFalse);
+    final check = await personal.verifyPin(
+      db: db,
+      staffId: 'st-3',
+      pin: '2468',
+      nowUtc: DateTime.utc(2026, 12, 23, 4, 1),
+    );
+    expect(check.outcome, CwPinOutcome.verified);
+  });
+
+  test('setPersonalPin menolak PIN yang sama dengan PIN pairing', () async {
+    final db = openCwDb(dbPath);
+    addTearDown(db.close);
+    seedCwSettings(db, role: 'cashier');
+    db.execute(
+      'INSERT INTO local_staff (id, name, role, pin_hash, pin_salt, '
+      'created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      ['st-3', 'Siti', 'cashier', '', '', cwFixtureTime, cwFixtureTime],
+    );
+    const fast = TestPinService();
+    final record = await fast.createPin('1357');
+    writeCwPairingPin(
+      db,
+      salt: record.salt,
+      hash: record.hash,
+      iterations: 25000,
+      updatedAt: cwFixtureTime,
+    );
+
+    const personal = CwLocalStaffService(pinService: TestPinService());
+    await expectLater(
+      personal.setPersonalPin(
+        db: db,
+        staffId: 'st-3',
+        pin: '1357',
+        nowUtc: DateTime.utc(2026, 12, 23, 4),
+      ),
+      throwsA(isA<CwLocalStaffException>()),
+    );
+    expect(personal.listStaff(db).single.hasPin, isFalse);
   });
 
   test('kebijakan sesi baku 15 menit dan bisa diatur', () {

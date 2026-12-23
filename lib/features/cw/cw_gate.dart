@@ -23,6 +23,7 @@ class CwApp extends StatelessWidget {
     this.opener,
     this.pairingIo,
     this.deviceServiceFactory,
+    this.tempExists,
   });
 
   final Future<CwEnvironment> Function()? environmentLoader;
@@ -30,6 +31,9 @@ class CwApp extends StatelessWidget {
   final PairingFileIo? pairingIo;
   final CwDeviceService Function(CwEnvironment environment, CwTempDb temp)?
   deviceServiceFactory;
+
+  /// Pemeriksa berkas temp untuk membedakan buka vs buat kata sandi baru.
+  final bool Function(CwEnvironment environment, String role)? tempExists;
 
   @override
   Widget build(BuildContext context) {
@@ -45,6 +49,7 @@ class CwApp extends StatelessWidget {
         opener: opener ?? openCwTemp,
         pairingIo: pairingIo,
         deviceServiceFactory: deviceServiceFactory,
+        tempExists: tempExists,
       ),
     );
   }
@@ -60,6 +65,7 @@ class CwGate extends StatefulWidget {
     required this.opener,
     this.pairingIo,
     this.deviceServiceFactory,
+    this.tempExists,
   });
 
   final Future<CwEnvironment> Function() environmentLoader;
@@ -67,6 +73,9 @@ class CwGate extends StatefulWidget {
   final PairingFileIo? pairingIo;
   final CwDeviceService Function(CwEnvironment environment, CwTempDb temp)?
   deviceServiceFactory;
+
+  /// Pemeriksa berkas temp; baku membaca berkas di folder data.
+  final bool Function(CwEnvironment environment, String role)? tempExists;
 
   @override
   State<CwGate> createState() => _CwGateState();
@@ -80,6 +89,7 @@ class _CwGateState extends State<CwGate> {
   String? _role;
   String? _error;
   bool _needsPassword = false;
+  bool _isNewFile = false;
   bool _busy = false;
   CwLocalStaff? _staff;
   CwPairingSummary? _paired;
@@ -119,10 +129,27 @@ class _CwGateState extends State<CwGate> {
     }
   }
 
+  /// Memilih peran lalu memeriksa apakah berkas peran itu sudah ada.
+  ///
+  /// Berkas baru meminta "buat kata sandi perangkat" (dua isian) agar kata
+  /// sandi perangkat `C&W` tidak tertukar dengan kata sandi database `O&A`.
   void _chooseRole(String role) {
+    final environment = _environment;
+    var exists = true;
+    if (environment != null) {
+      try {
+        exists = (widget.tempExists ?? cwTempExists)(environment, role);
+      } on Object {
+        // Gagal memeriksa berkas: tampilkan jalur buka biasa; galat sebenarnya
+        // tetap muncul saat berkas dibuka.
+        exists = true;
+      }
+    }
     setState(() {
       _role = role;
       _error = null;
+      _busy = false;
+      _isNewFile = !exists;
       _stage = _CwStage.unlock;
     });
   }
@@ -174,16 +201,20 @@ class _CwGateState extends State<CwGate> {
       setState(() {
         _busy = false;
         _needsPassword = true;
-        _error = 'Kata sandi salah atau berkas perangkat rusak.';
+        _error = 'Kata sandi perangkat salah atau berkas rusak.';
       });
     }
   }
 
   PairingFileIo get _pairingIo => widget.pairingIo ?? PlatformPairingFileIo();
 
-  Future<void> _pairDevice() async {
+  Future<void> _pairDevice(String pairingPin) async {
     final service = _service;
     if (service == null || _busy) {
+      return;
+    }
+    if (pairingPin.trim().length < 4) {
+      setState(() => _error = 'Isi PIN pairing dari Admin (4-6 angka).');
       return;
     }
     PickedPairingFile? picked;
@@ -201,7 +232,10 @@ class _CwGateState extends State<CwGate> {
       _error = null;
     });
     try {
-      final paired = await service.pair(picked.bytes);
+      final paired = await service.pair(
+        picked.bytes,
+        pairingPin: pairingPin.trim(),
+      );
       if (!mounted) {
         return;
       }
@@ -292,9 +326,8 @@ class _CwGateState extends State<CwGate> {
     }
   }
 
-  Future<void> _activateStaffPin({
+  Future<void> _createPersonalPin({
     required String staffId,
-    required String name,
     required String pin,
   }) async {
     final service = _service;
@@ -306,13 +339,16 @@ class _CwGateState extends State<CwGate> {
       _error = null;
     });
     try {
-      await service.setStaffPin(staffId: staffId, name: name, pin: pin);
+      await service.setPersonalPin(staffId: staffId, pin: pin);
       if (!mounted) {
         return;
       }
+      final name =
+          service.staff().where((row) => row.id == staffId).firstOrNull?.name ??
+          'Petugas';
       setState(() {
         _busy = false;
-        _error = 'PIN $name diaktifkan. Pilih petugas untuk masuk.';
+        _error = 'PIN pribadi $name dibuat. Masuk dengan PIN itu.';
       });
     } on CwDeviceServiceException catch (error) {
       if (!mounted) {
@@ -341,6 +377,7 @@ class _CwGateState extends State<CwGate> {
       _staff = null;
       _paired = null;
       _role = null;
+      _isNewFile = false;
       _error = null;
       _stage = _CwStage.role;
     });
@@ -360,6 +397,7 @@ class _CwGateState extends State<CwGate> {
         return _UnlockScreen(
           role: _role ?? 'cashier',
           needsPassword: _needsPassword,
+          isNewFile: _isNewFile,
           busy: _busy,
           error: _error,
           onUnlock: _openTemp,
@@ -373,6 +411,7 @@ class _CwGateState extends State<CwGate> {
           paired: _paired,
           onPair: _pairDevice,
           onSave: _savePairingResponse,
+          onBack: _lock,
         );
       case _CwStage.login:
         return _LoginScreen(
@@ -381,7 +420,8 @@ class _CwGateState extends State<CwGate> {
           busy: _busy,
           error: _error,
           onLogin: _login,
-          onActivatePin: _activateStaffPin,
+          onCreatePin: _createPersonalPin,
+          onBack: _lock,
         );
       case _CwStage.home:
         final device = _service?.device();
@@ -444,8 +484,10 @@ class _RoleScreen extends StatelessWidget {
                 const SizedBox(height: 16),
                 Text(
                   needsPassword
-                      ? 'Perangkat ini membuka berkas dengan kata sandi.'
-                      : 'Berkas dibuka dengan Keystore perangkat.',
+                      ? 'Perangkat ini membuka berkas dengan kata sandi perangkat '
+                            '(C&W), bukan kata sandi database/admin O&A.'
+                      : 'Berkas dibuka dengan Keystore perangkat; tidak ada kata '
+                            'sandi database O&A yang dipakai di sini.',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               ],
@@ -461,6 +503,7 @@ class _UnlockScreen extends StatefulWidget {
   const _UnlockScreen({
     required this.role,
     required this.needsPassword,
+    required this.isNewFile,
     required this.busy,
     required this.error,
     required this.onUnlock,
@@ -469,6 +512,7 @@ class _UnlockScreen extends StatefulWidget {
 
   final String role;
   final bool needsPassword;
+  final bool isNewFile;
   final bool busy;
   final String? error;
   final Future<void> Function({String? password}) onUnlock;
@@ -480,24 +524,56 @@ class _UnlockScreen extends StatefulWidget {
 
 class _UnlockScreenState extends State<_UnlockScreen> {
   late final TextEditingController _password;
+  late final TextEditingController _confirm;
+  String? _formError;
 
   @override
   void initState() {
     super.initState();
     _password = TextEditingController();
+    _confirm = TextEditingController();
   }
 
   @override
   void dispose() {
     _password.dispose();
+    _confirm.dispose();
     super.dispose();
+  }
+
+  void _submit() {
+    final password = _password.text;
+    if (widget.isNewFile) {
+      if (password.length < 8) {
+        setState(
+          () => _formError = 'Kata sandi perangkat minimal 8 karakter.',
+        );
+        return;
+      }
+      if (password != _confirm.text) {
+        setState(
+          () => _formError = 'Ulangi kata sandi perangkat dengan sama.',
+        );
+        return;
+      }
+    } else if (password.isEmpty) {
+      setState(() => _formError = 'Isi kata sandi perangkat dulu.');
+      return;
+    }
+    setState(() => _formError = null);
+    widget.onUnlock(password: password);
   }
 
   @override
   Widget build(BuildContext context) {
+    final isNew = widget.isNewFile;
     return Scaffold(
       appBar: AppBar(
-        title: Text('Buka berkas ${_roleLabel(widget.role)}'),
+        title: Text(
+          isNew
+              ? 'Buat berkas ${_roleLabel(widget.role)}'
+              : 'Buka berkas ${_roleLabel(widget.role)}',
+        ),
         leading: IconButton(
           onPressed: widget.onBack,
           icon: const Icon(Icons.arrow_back),
@@ -512,8 +588,10 @@ class _UnlockScreenState extends State<_UnlockScreen> {
               padding: const EdgeInsets.all(16),
               children: [
                 const Text(
-                  'Berkas peran ini terenkripsi SQLCipher dengan kunci '
-                  'perangkat sendiri. DB Utama tidak pernah dibuka di sini.',
+                  'Berkas peran ini terenkripsi SQLCipher dengan kunci perangkat '
+                  'sendiri (PBKDF2-HMAC-SHA256 600.000 iterasi + salt per berkas). '
+                  'Kata sandi perangkat C&W ini terpisah dari kata sandi '
+                  'database/admin O&A — jangan pakai kata sandi yang sama.',
                 ),
                 const SizedBox(height: 16),
                 if (!widget.needsPassword)
@@ -524,22 +602,42 @@ class _UnlockScreenState extends State<_UnlockScreen> {
                     label: const Text('Buka dengan Keystore'),
                   )
                 else ...[
-                  TextField(
-                    key: const Key('cw-password'),
-                    controller: _password,
-                    obscureText: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Kata sandi perangkat',
+                  if (isNew) ...[
+                    TextField(
+                      key: const Key('cw-password-new'),
+                      controller: _password,
+                      obscureText: true,
+                      decoration: const InputDecoration(
+                        labelText:
+                            'Kata sandi perangkat baru (min. 8 karakter)',
+                      ),
                     ),
-                  ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      key: const Key('cw-password-confirm'),
+                      controller: _confirm,
+                      obscureText: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Ulangi kata sandi perangkat',
+                      ),
+                    ),
+                  ] else
+                    TextField(
+                      key: const Key('cw-password'),
+                      controller: _password,
+                      obscureText: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Kata sandi perangkat C&W',
+                      ),
+                    ),
                   const SizedBox(height: 12),
                   FilledButton.icon(
                     key: const Key('cw-unlock'),
-                    onPressed: widget.busy
-                        ? null
-                        : () => widget.onUnlock(password: _password.text),
-                    icon: const Icon(Icons.lock_open),
-                    label: const Text('Buka berkas'),
+                    onPressed: widget.busy ? null : _submit,
+                    icon: Icon(
+                      isNew ? Icons.enhanced_encryption : Icons.lock_open,
+                    ),
+                    label: Text(isNew ? 'Buat & Buka Berkas' : 'Buka berkas'),
                   ),
                 ],
                 if (widget.error != null) ...[
@@ -547,6 +645,16 @@ class _UnlockScreenState extends State<_UnlockScreen> {
                   Text(
                     widget.error!,
                     key: const Key('cw-unlock-error'),
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ],
+                if (_formError != null) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    _formError!,
+                    key: const Key('cw-unlock-form-error'),
                     style: TextStyle(
                       color: Theme.of(context).colorScheme.error,
                     ),
@@ -561,7 +669,7 @@ class _UnlockScreenState extends State<_UnlockScreen> {
   }
 }
 
-class _PairingScreen extends StatelessWidget {
+class _PairingScreen extends StatefulWidget {
   const _PairingScreen({
     required this.role,
     required this.busy,
@@ -569,20 +677,42 @@ class _PairingScreen extends StatelessWidget {
     required this.paired,
     required this.onPair,
     required this.onSave,
+    required this.onBack,
   });
 
   final String role;
   final bool busy;
   final String? error;
   final CwPairingSummary? paired;
-  final Future<void> Function() onPair;
+  final Future<void> Function(String pairingPin) onPair;
   final Future<void> Function() onSave;
+  final VoidCallback onBack;
+
+  @override
+  State<_PairingScreen> createState() => _PairingScreenState();
+}
+
+class _PairingScreenState extends State<_PairingScreen> {
+  final _pin = TextEditingController();
+
+  @override
+  void dispose() {
+    _pin.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final device = paired?.device;
+    final device = widget.paired?.device;
     return Scaffold(
-      appBar: AppBar(title: const Text('Pasangkan Perangkat')),
+      appBar: AppBar(
+        title: const Text('Pasangkan Perangkat'),
+        leading: IconButton(
+          key: const Key('cw-pair-back'),
+          onPressed: widget.onBack,
+          icon: const Icon(Icons.arrow_back),
+        ),
+      ),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
@@ -591,14 +721,32 @@ class _PairingScreen extends StatelessWidget {
               padding: const EdgeInsets.all(16),
               children: [
                 Text(
-                  'Berkas ${_roleLabel(role)} ini belum dipasangkan ke toko. '
-                  'Impor berkas undangan dari Menu Audit aplikasi Pemilik/Admin.',
+                  'Berkas ${_roleLabel(widget.role)} ini belum dipasangkan ke '
+                  'toko. Impor berkas undangan dari Menu Audit aplikasi '
+                  'Pemilik/Admin, lalu masukkan PIN pairing yang Admin buat.',
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 12),
                 if (device == null) ...[
+                  TextField(
+                    key: const Key('cw-pair-pin'),
+                    controller: _pin,
+                    obscureText: true,
+                    keyboardType: TextInputType.number,
+                    maxLength: 6,
+                    decoration: const InputDecoration(
+                      labelText: 'PIN pairing dari Admin (4-6 angka)',
+                    ),
+                  ),
+                  const Text(
+                    'PIN pairing hanya untuk impor/ekspor berkas pairing. '
+                    'Nanti setiap petugas membuat PIN pribadi sendiri.',
+                  ),
+                  const SizedBox(height: 8),
                   FilledButton.icon(
                     key: const Key('cw-pair-pick'),
-                    onPressed: busy ? null : onPair,
+                    onPressed: widget.busy
+                        ? null
+                        : () => widget.onPair(_pin.text),
                     icon: const Icon(Icons.file_open),
                     label: const Text('Impor berkas undangan'),
                   ),
@@ -625,7 +773,7 @@ class _PairingScreen extends StatelessWidget {
                           const SizedBox(height: 8),
                           FilledButton.icon(
                             key: const Key('cw-pair-save'),
-                            onPressed: busy ? null : onSave,
+                            onPressed: widget.busy ? null : widget.onSave,
                             icon: const Icon(Icons.save_alt),
                             label: const Text('Simpan berkas balasan'),
                           ),
@@ -634,10 +782,10 @@ class _PairingScreen extends StatelessWidget {
                     ),
                   ),
                 ],
-                if (error != null) ...[
+                if (widget.error != null) ...[
                   const SizedBox(height: 12),
                   Text(
-                    error!,
+                    widget.error!,
                     key: const Key('cw-pair-error'),
                     style: TextStyle(
                       color: Theme.of(context).colorScheme.error,
@@ -660,7 +808,8 @@ class _LoginScreen extends StatefulWidget {
     required this.busy,
     required this.error,
     required this.onLogin,
-    required this.onActivatePin,
+    required this.onCreatePin,
+    required this.onBack,
   });
 
   final String role;
@@ -670,45 +819,76 @@ class _LoginScreen extends StatefulWidget {
   final Future<void> Function(String staffId, String pin) onLogin;
   final Future<void> Function({
     required String staffId,
-    required String name,
     required String pin,
   })
-  onActivatePin;
+  onCreatePin;
+  final VoidCallback onBack;
 
   @override
   State<_LoginScreen> createState() => _LoginScreenState();
 }
 
 class _LoginScreenState extends State<_LoginScreen> {
-  late final TextEditingController _pin;
-  late final TextEditingController _staffId;
-  late final TextEditingController _staffName;
-  late final TextEditingController _newPin;
-  String? _selectedStaffId;
+  static final RegExp _pinPattern = RegExp(r'^[0-9]{4,6}$');
 
-  @override
-  void initState() {
-    super.initState();
-    _pin = TextEditingController();
-    _staffId = TextEditingController();
-    _staffName = TextEditingController();
-    _newPin = TextEditingController();
-  }
+  final _pin = TextEditingController();
+  final _confirm = TextEditingController();
+  String? _selectedStaffId;
+  String? _formError;
 
   @override
   void dispose() {
     _pin.dispose();
-    _staffId.dispose();
-    _staffName.dispose();
-    _newPin.dispose();
+    _confirm.dispose();
     super.dispose();
+  }
+
+  CwLocalStaff? get _selected {
+    for (final row in widget.staff) {
+      if (row.id == _selectedStaffId) {
+        return row;
+      }
+    }
+    return null;
+  }
+
+  void _submit() {
+    final selected = _selected;
+    if (selected == null) {
+      setState(() => _formError = 'Pilih petugas shift dulu.');
+      return;
+    }
+    final pin = _pin.text.trim();
+    if (!_pinPattern.hasMatch(pin)) {
+      setState(() => _formError = 'PIN harus 4-6 digit angka.');
+      return;
+    }
+    if (selected.needsPin && pin != _confirm.text.trim()) {
+      setState(() => _formError = 'Ulangi PIN pribadi dengan tepat.');
+      return;
+    }
+    setState(() => _formError = null);
+    if (selected.needsPin) {
+      widget.onCreatePin(staffId: selected.id, pin: pin);
+    } else {
+      widget.onLogin(selected.id, pin);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final staff = widget.staff;
+    final selected = _selected;
+    final needsPin = selected?.needsPin ?? false;
     return Scaffold(
-      appBar: AppBar(title: Text('Masuk ${_roleLabel(widget.role)}')),
+      appBar: AppBar(
+        title: Text('Masuk ${_roleLabel(widget.role)}'),
+        leading: IconButton(
+          key: const Key('cw-login-back'),
+          onPressed: widget.onBack,
+          icon: const Icon(Icons.arrow_back),
+        ),
+      ),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
@@ -718,12 +898,12 @@ class _LoginScreenState extends State<_LoginScreen> {
               children: [
                 if (staff.isEmpty)
                   const Text(
-                    'Belum ada petugas lokal di perangkat ini. Aktifkan PIN '
-                    'petugas resmi lebih dulu di bawah.',
+                    'Roster staf belum ada di berkas ini. Pasangkan ulang '
+                    'perangkat dengan undangan baru dari Menu Audit.',
                   )
                 else ...[
                   Text(
-                    'Pilih petugas shift',
+                    'Pilih petugas shift (staf resmi Kelola Staf)',
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
                   for (final row in staff)
@@ -737,73 +917,69 @@ class _LoginScreenState extends State<_LoginScreen> {
                       ),
                       title: Text(row.name),
                       subtitle: Text(
-                        row.isActive
-                            ? '${_roleLabel(row.role)} • aktif'
-                            : '${_roleLabel(row.role)} • nonaktif',
+                        row.needsPin
+                            ? '${_roleLabel(row.role)} • PIN belum dibuat'
+                            : '${_roleLabel(row.role)} • PIN siap',
                       ),
-                      onTap: () => setState(() => _selectedStaffId = row.id),
+                      onTap: () => setState(() {
+                        _selectedStaffId = row.id;
+                        _pin.clear();
+                        _confirm.clear();
+                        _formError = null;
+                      }),
                     ),
                   const SizedBox(height: 8),
                   TextField(
                     key: const Key('cw-pin'),
                     controller: _pin,
                     obscureText: true,
-                    decoration: const InputDecoration(labelText: 'PIN petugas'),
+                    keyboardType: TextInputType.number,
+                    maxLength: 6,
+                    decoration: InputDecoration(
+                      labelText: needsPin
+                          ? 'Buat PIN pribadi (4-6 angka)'
+                          : 'PIN pribadi petugas',
+                    ),
                   ),
+                  if (needsPin) ...[
+                    TextField(
+                      key: const Key('cw-pin-confirm'),
+                      controller: _confirm,
+                      obscureText: true,
+                      keyboardType: TextInputType.number,
+                      maxLength: 6,
+                      decoration: const InputDecoration(
+                        labelText: 'Ulangi PIN pribadi',
+                      ),
+                    ),
+                    const Text(
+                      'PIN pribadi harus BERBEDA dari PIN pairing undangan. '
+                      'PIN ini dipakai petugas untuk masuk setiap shift.',
+                    ),
+                  ],
                   const SizedBox(height: 12),
                   FilledButton.icon(
-                    key: const Key('cw-login'),
-                    onPressed: widget.busy || _selectedStaffId == null
-                        ? null
-                        : () => widget.onLogin(_selectedStaffId!, _pin.text),
-                    icon: const Icon(Icons.login),
-                    label: const Text('Masuk'),
+                    key: Key(needsPin ? 'cw-create-pin' : 'cw-login'),
+                    onPressed: widget.busy || selected == null ? null : _submit,
+                    icon: Icon(needsPin ? Icons.pin : Icons.login),
+                    label: Text(needsPin ? 'Buat PIN pribadi' : 'Masuk'),
                   ),
                 ],
-                const SizedBox(height: 20),
-                Text(
-                  'Aktifkan PIN petugas di perangkat ini',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  key: const Key('cw-activate-staff-id'),
-                  controller: _staffId,
-                  decoration: const InputDecoration(
-                    labelText: 'ID petugas (dari O&A)',
-                  ),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  key: const Key('cw-activate-staff-name'),
-                  controller: _staffName,
-                  decoration: const InputDecoration(labelText: 'Nama petugas'),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  key: const Key('cw-activate-staff-pin'),
-                  controller: _newPin,
-                  obscureText: true,
-                  decoration: const InputDecoration(labelText: 'PIN baru'),
-                ),
-                const SizedBox(height: 8),
-                OutlinedButton.icon(
-                  key: const Key('cw-activate-staff'),
-                  onPressed: widget.busy
-                      ? null
-                      : () => widget.onActivatePin(
-                          staffId: _staffId.text.trim(),
-                          name: _staffName.text.trim(),
-                          pin: _newPin.text,
-                        ),
-                  icon: const Icon(Icons.pin),
-                  label: const Text('Aktifkan PIN'),
-                ),
                 if (widget.error != null) ...[
                   const SizedBox(height: 12),
                   Text(
                     widget.error!,
                     key: const Key('cw-login-error'),
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ],
+                if (_formError != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    _formError!,
+                    key: const Key('cw-login-form-error'),
                     style: TextStyle(
                       color: Theme.of(context).colorScheme.error,
                     ),

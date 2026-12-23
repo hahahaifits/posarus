@@ -38,6 +38,7 @@ class SettingsController extends ChangeNotifier {
 
   StoreProfile? _profile;
   StaffPinStatus? _pinStatus;
+  int _cwSessionMinutes = kCwSessionTimeoutDefaultMinutes;
   bool _busy = false;
   bool _disposed = false;
   String? _error;
@@ -47,6 +48,9 @@ class SettingsController extends ChangeNotifier {
 
   StoreProfile? get profile => _profile;
   StaffPinStatus? get pinStatus => _pinStatus;
+
+  /// Batas sesi perangkat `C&W` (menit) yang dibawa undangan.
+  int get cwSessionMinutes => _cwSessionMinutes;
   bool get busy => _busy;
   String? get error => _error;
   String? get notice => _notice;
@@ -64,6 +68,7 @@ class SettingsController extends ChangeNotifier {
       _profile = await service.readProfile(session: session, paths: paths);
       _schemaVersion = _profile?.schemaVersion ?? _schemaVersion;
       _pinStatus = await service.readAdminPinStatus(session: session);
+      _cwSessionMinutes = service.readCwSessionTimeout(session: session);
       _error = null;
     } on SettingsException catch (error) {
       _error = error.message;
@@ -103,6 +108,19 @@ class SettingsController extends ChangeNotifier {
         receiptFooter: receiptFooter,
       );
       _notice = 'Identitas struk sudah disimpan.';
+    });
+  }
+
+  /// Menyimpan batas sesi perangkat `C&W` (menit).
+  Future<bool> saveCwSessionTimeout(int minutes) async {
+    return _run(() async {
+      await service.updateCwSessionTimeout(
+        session: session,
+        paths: paths,
+        minutes: minutes,
+      );
+      _cwSessionMinutes = service.readCwSessionTimeout(session: session);
+      _notice = 'Batas sesi kasir/Gudang sudah disimpan.';
     });
   }
 

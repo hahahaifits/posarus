@@ -92,3 +92,39 @@ void writeTemporarySetting(
     ['local-setting-$key', key, value, updatedAt],
   );
 }
+
+/// Satu staf resmi dari undangan pairing untuk disemai ke `local_staff`.
+final class TemporaryStaffSeed {
+  const TemporaryStaffSeed({
+    required this.id,
+    required this.name,
+    required this.role,
+  });
+
+  final String id;
+  final String name;
+  final String role;
+}
+
+/// Menyemai roster staf resmi `O&A` ke `local_staff` tanpa PIN pribadi.
+///
+/// Staf yang sudah ada **tidak** kehilangan PIN pribadinya; hanya nama/peran
+/// yang disegarkan dan baris diaktifkan kembali. PIN pribadi dibuat staf di
+/// perangkat lewat alur "buat PIN pribadi" (ADR `0006` §10).
+void seedTemporaryStaff(
+  Database db, {
+  required List<TemporaryStaffSeed> staff,
+  required String updatedAt,
+}) {
+  for (final member in staff) {
+    db.execute(
+      'INSERT INTO local_staff (id, name, role, pin_hash, pin_salt, '
+      'kdf_iterations, failed_attempts, locked_until, is_active, '
+      'created_at, updated_at) '
+      "VALUES (?, ?, ?, '', '', 25000, 0, NULL, 1, ?, ?) "
+      'ON CONFLICT (id) DO UPDATE SET name = excluded.name, '
+      'role = excluded.role, is_active = 1, updated_at = excluded.updated_at',
+      [member.id, member.name, member.role, updatedAt, updatedAt],
+    );
+  }
+}

@@ -1261,11 +1261,11 @@ admin saat closing.
 
 - `lib/core/crypto/pairing_envelope.dart` — berkas pasangan `PSRPAIR1`
   (undangan: `device_id`, `device_code`, `allowed_role`, `warehouse_id`,
-  `device_label`, `pairing_secret` 32 byte heks, `created_at`) dan `PSRPAIR2`
-  (balasan: kunci publik Ed25519 + HMAC-SHA256 atas body kanonik tanpa
-  `hmac_sha256`). Batas berkas 256 KiB; magic/versi/panjang/hex/HMAC divalidasi
-  sebelum body dipakai. `readPairingFileBody` hanya membaca body tanpa
-  mempercayainya.
+  `device_label`, `pairing_secret` 32 byte heks, `created_at`, `staff[]`,
+  `session_timeout_minutes`, verifier `pairing_pin`) dan `PSRPAIR2` (balasan:
+  kunci publik Ed25519 + HMAC-SHA256 atas body kanonik tanpa `hmac_sha256`).
+  Batas berkas 256 KiB; magic/versi/panjang/hex/HMAC divalidasi sebelum body
+  dipakai. `readPairingFileBody` hanya membaca body tanpa mempercayainya.
 - `lib/core/crypto/signing_key_store.dart` — antarmuka `DeviceSigningKeyStore`
   (`readSeedHex`/`writeSeed`/`clear`) + `readDeviceSigningKey`/
   `writeDeviceSigningKey`; seed 32 byte hanya ada di perangkat. Adapter
@@ -1343,6 +1343,50 @@ admin saat closing.
   `kAppVersion` (`0.14.0-alpha`), dan tes versi terkait disinkronkan.
 - **Belum:** uji fisik Infinix Hot 40i (pemilik memilih build + uji fisik
   sebelum layar POS `C&W`).
+- **Koreksi kata sandi perangkat `C&W` (23 Des 2026, saat uji fisik):** berkas
+  baru meminta "buat kata sandi perangkat" dua isian (minimal 8 karakter) dan
+  layar buka menuliskan bahwa kata sandi perangkat `C&W` terpisah dari kata
+  sandi database/admin `O&A`. Windows memakai PBKDF2-HMAC-SHA256 600.000 + salt
+  16 byte **per berkas** (`cw/<role>.salt`) dan DEK 32 byte; Android memakai
+  DEK acak 32 byte di Keystore (tanpa kata sandi). DB Utama tetap DEK acak yang
+  dibungkus `auth_meta.json`; PIN staf `C&W` tetap 25.000 iterasi. Tes
+  `cw_gate_test` menjadi 4 (2 tes baru untuk berkas baru vs berkas lama).
+- **Perbaikan alur pairing + PIN pribadi (23 Des 2026, UX `C&W`):**
+  - `PSRPAIR1` v1 sekarang membawa `staff[]` (roster Kelola Staf; id/nama unik,
+    peran wajib = `allowed_role`), `session_timeout_minutes`, dan verifier
+    `pairing_pin` (`algo` PBKDF2-HMAC-SHA256, iterasi dikunci 25.000, salt 16
+    byte, hash 32 byte). Undangan lama tanpa field itu ditolak saat dibaca
+    (`PairingFormatException`, pesan "Buat undangan baru").
+  - `O&A`: dialog undangan menampilkan pratinjau staf per peran, meminta PIN
+    pairing dua isian, dan menampilkan batas sesi dari Pengaturan. Kartu
+    Perangkat bisa ekspor ulang undangan (PIN pairing baru + roster terbaru)
+    untuk perangkat yang belum memasang kunci publik; daftar perangkat belum
+    terpasang menampilkan tombol `audit-pair-reexport-<KODE>`.
+  - `C&W`: layar pairing meminta PIN pairing sebelum menulis apa pun. Setelah
+    pairing, staf roster membuat **PIN pribadi** (dua isian, 4-6 angka) dan
+    PIN yang sama dengan verifier pairing ditolak. `CwDeviceService` kini
+    `pair(bytes, pairingPin:)`, `exportResponse(pairingPin:)`, dan
+    `setPersonalPin(staffId, pin)` (pengganti `setStaffPin`).
+  - Tombol kembali di layar pairing/login menutup berkas temp dan kembali ke
+    pemilih peran.
+  - Pengaturan `O&A` menambah kartu "Perangkat Kasir/Gudang" untuk mengatur
+    `settings.cw_session_timeout_minutes` (1-720 menit, baku 15); nilai ini
+    dibawa undangan berikutnya.
+  - Bug diperbaiki: `createPairingInvitation` mengosongkan buffer hash PIN
+    sebelum hash disalin ke undangan, sehingga PIN pairing yang dibuat tidak
+    pernah cocok. Hash kini disalin ke undangan lalu dikosongkan setelah
+    undangan tersegel.
+  - Tes disesuaikan: `pairing_envelope_test` (helper undangan berisi roster +
+    PIN), `pairing_test` (async + `pairingPin`), `cw_gate_test` (PIN pairing
+    salah/benar, buat PIN pribadi), `pairing_ui_test` (roster + PIN), 2 tes
+    `setPersonalPin` di `cw_local_staff_test`, dan tes kartu batas sesi di
+    `settings_screen_test`.
+  - **Verifikasi 23 Des 2026:** `flutter analyze` bersih; `flutter test`
+    **712/712 lolos**; build debug `app-owner-debug.apk`, `app-cw-debug.apk`,
+    `build/windows/x64/owner/runner/Debug/posarus.exe`, dan
+    `build/windows/x64/cw/runner/Debug/posarus.exe` sukses.
+  - **Usulan versi menunggu keputusan pemilik:** `0.14.1-alpha+14` (perubahan
+    minor; alur pengguna berubah tanpa mengubah format DB).
 
 #### Sinkronisasi dokumen terkunci RBAC `auditBatchClosing` (izin pemilik 23 Des 2026)
 
@@ -1434,6 +1478,11 @@ admin saat closing.
   `sent_events` tanpa uang tetap ada.
 - Cloud sync (fase lanjut) memerlukan izin `INTERNET` + notifikasi otomatis:
   butuh ADR baru saat itu, tidak boleh ditambahkan diam-diam.
+- **Backlog pemilik (23 Des 2026):** bila aplikasi `C&W` terpisah di Android
+  nanti memakai kata sandi perangkat, verifier kata sandi itu wajib memakai
+  **25.000 iterasi** (bukan 600.000) agar konsisten dengan PIN `C&W`. Saat ini
+  Android memakai Keystore tanpa kata sandi perangkat; item ini belum
+  diimplementasikan.
 
 #### 5. Layar POS/katalog `C&W` belum ada (Fase F baru gate + pairing)
 - Fase D menulis layanan `postCwSale`/`postCwPurchase`/`postCwVoidSale`, tetapi
@@ -1441,9 +1490,10 @@ admin saat closing.
   dibuka aplikasi `C&W`.
 - Fase F selesai di repo hanya untuk alur perangkat: pilih peran, buka berkas
   temp, pairing, PIN staf lokal, beranda ringkas (staf/kode/katalog/sesi).
-- Sisa yang perlu keputusan pemilik: layar katalog + kasir + Gudang `C&W`,
-  pendaftaran staf lokal dari `O&A` (ID/nama/peran), dan alur antar amplop
-  `PSREV01` dari beranda `C&W`.
+- Roster staf lokal dari `O&A` **sudah** dibawa undangan (`staff[]` + PIN
+  pribadi per staf), jadi tidak perlu input ID/nama manual di perangkat.
+- Sisa yang perlu keputusan pemilik: layar katalog + kasir + Gudang `C&W` dan
+  alur antar amplop `PSREV01` dari beranda `C&W`.
 
 ### Keputusan terkunci Q1–Q8 (ADR `0006` diterima sebagian, 23 Des 2026)
 

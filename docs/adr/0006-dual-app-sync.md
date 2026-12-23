@@ -72,11 +72,19 @@ kasir/gudang hanya memegang katalog + antrean peristiwa.
 - **Pairing offline dua berkas** (tanpa jaringan):
   1. `O&A` membuat baris `paired_devices` + berkas `PSRPAIR1` berisi
      `device_id`, `device_code`, `allowed_role`, `warehouse_id`,
-     `pairing_secret` (32 byte acak), dan `device_label`.
-  2. `C&W` mengimpor berkas itu, membuat pasangan kunci Ed25519, menyimpan
-     privat di penyimpanan aman perangkat (`flutter_secure_storage`: Android
-     Keystore / Windows Credential Manager), lalu menulis `PSRPAIR2` berisi
-     kunci publik + HMAC-SHA256 atas payload dengan `pairing_secret`.
+     `pairing_secret` (32 byte acak), `device_label`, `staff[]` (roster resmi
+     Kelola Staf: `id`/`name` unik, peran wajib = `allowed_role`),
+     `session_timeout_minutes`, dan verifier `pairing_pin`
+     (`algo = pbkdf2-hmac-sha256`, iterasi dikunci 25.000, salt 16 byte, hash
+     32 byte). PIN pairing diisi Admin saat membuat undangan dan **hanya** untuk
+     impor/ekspor berkas pasangan; undangan lama tanpa field itu ditolak saat
+     dibaca dengan pesan "Buat undangan baru".
+  2. `C&W` memeriksa PIN pairing undangan **sebelum** menulis apa pun, membuat
+     pasangan kunci Ed25519, menyimpan privat di penyimpanan aman perangkat
+     (`flutter_secure_storage`: Android Keystore / Windows Credential Manager),
+     menyimpan verifier PIN pairing + roster ke `local_settings`/`local_staff`
+     temp, lalu menulis `PSRPAIR2` berisi kunci publik + HMAC-SHA256 atas
+     payload dengan `pairing_secret`.
   3. `O&A` mengimpor `PSRPAIR2`, memverifikasi HMAC, menyimpan kunci publik,
      mengisi `paired_at`. `pairing_secret` tetap di DB Utama (terenkripsi
      SQLCipher) sebagai kunci amplop.
@@ -225,9 +233,27 @@ Paket `C&W` **tidak pernah** menulis langsung ke `products`, `product_units`,
 - Berkas temp dibuka **sekali** saat buka toko: Android lewat Buka Cepat
   Keystore bila tersedia, Windows lewat kata sandi perangkat + PBKDF2 600.000
   (hanya sekali, bukan per shift).
+- **Kata sandi perangkat `C&W` bukan kata sandi database/admin `O&A`.** Di
+  Windows, DEK berkas temp diturunkan langsung dari kata sandi perangkat
+  (PBKDF2-HMAC-SHA256 600.000 + salt 16 byte **per berkas** `<role>.salt`;
+  berkas baru meminta kata sandi dua kali, minimal 8 karakter). Di Android DEK
+  acak 32 byte disimpan di Keystore sehingga tidak ada kata sandi perangkat.
+  DB Utama tetap memakai DEK acak 32 byte yang dibungkus `auth_meta.json` (slot
+  admin/recovery) dan tidak pernah dibuka `C&W`. Tidak ada pemulihan kata
+  sandi perangkat: berkas temp yang kata sandinya hilang harus dibuat ulang.
 - Ganti shift memakai akun lokal per perangkat (`local_staff`, `staff_id`
   resmi + PIN) dengan KDF cepat. Konstanta iterasi **dikunci pemilik 23 Des
   2026: `kCwPinPbkdf2Iterations = 25000`** (`lib/core/crypto/kdf.dart`).
+- **PIN pairing != PIN pribadi.** PIN pairing dibuat Admin di undangan dan hanya
+  dipakai untuk impor/ekspor berkas pasangan. Setelah pairing, staf roster
+  membuat PIN pribadi di perangkat (dua isian); `C&W` menyimpan verifier PIN
+  pairing di `local_settings` sehingga PIN pribadi yang sama dengan PIN pairing
+  **ditolak secara kriptografis**. `O&A` tidak dapat memeriksa PIN pribadi
+  (tidak pernah dikirim keluar), jadi pagar utamanya ada di perangkat `C&W`.
+- Batas sesi perangkat berasal dari `settings.cw_session_timeout_minutes`
+  `O&A` (1-720 menit, baku 15) dan dibawa undangan; perangkat yang sudah
+  terpasang memakai nilai saat pairing sampai dipasangkan ulang dengan undangan
+  baru.
   Bukti ukur release di Infinix Hot 40i `X6528B` (5 putaran): 25k = 949 ms,
   50k = 1.900 ms (mentok batas atas), 100k = 3.803 ms (gagal pita).
 - Pita diterima: **500-2.000 ms** per verifikasi (koreksi pemilik 23 Des 2026

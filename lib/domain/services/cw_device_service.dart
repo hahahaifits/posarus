@@ -123,14 +123,19 @@ class CwDeviceService {
   ///
   /// Kegagalan bentuk berkas/peran ditolak **sebelum** seed atau pengaturan
   /// lokal ditulis.
-  Future<CwPairingSummary> pair(Uint8List invitationBytes) async {
+  Future<CwPairingSummary> pair(
+    Uint8List invitationBytes, {
+    required String pairingPin,
+  }) async {
     try {
       final result = await pairCwDevice(
         db: temp.database,
         invitationBytes: invitationBytes,
+        pairingPin: pairingPin,
         store: signingStore,
         appVersion: appVersion,
         clock: clock,
+        pinService: staffService.pinService,
       );
       final identity = result.identity;
       return CwPairingSummary(
@@ -155,6 +160,24 @@ class CwDeviceService {
     }
   }
 
+  /// Mengekspor ulang berkas balasan `PSRPAIR2`, dijaga PIN pairing.
+  Future<Uint8List> exportResponse({required String pairingPin}) async {
+    try {
+      return await exportCwPairingResponse(
+        db: temp.database,
+        store: signingStore,
+        appVersion: appVersion,
+        pairingPin: pairingPin,
+        clock: clock,
+        pinService: staffService.pinService,
+      );
+    } on SyncException catch (error) {
+      throw CwDeviceServiceException(error.message);
+    } on CoreException catch (error) {
+      throw CwDeviceServiceException(error.message);
+    }
+  }
+
   /// Memverifikasi PIN staf lokal pada berkas temp aktif.
   Future<CwPinCheck> verifyPin({
     required String staffId,
@@ -172,19 +195,15 @@ class CwDeviceService {
     }
   }
 
-  /// Mengatur PIN baru staf lokal (dipakai alur "aktifkan PIN perangkat").
-  Future<void> setStaffPin({
+  /// Membuat PIN pribadi staf roster undangan ("buat PIN pribadi").
+  Future<void> setPersonalPin({
     required String staffId,
-    required String name,
     required String pin,
   }) async {
     try {
-      final role = staffService.requireAllowedRole(temp.database);
-      await staffService.addStaff(
+      await staffService.setPersonalPin(
         db: temp.database,
         staffId: staffId,
-        name: name,
-        role: role,
         pin: pin,
         nowUtc: clock?.nowUtc(),
       );

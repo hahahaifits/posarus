@@ -224,11 +224,21 @@ class AuditController extends ChangeNotifier {
     }
   }
 
+  /// Staf aktif Kelola Staf untuk pratinjau undangan peran [allowedRole].
+  List<String> pairingStaffNames(String allowedRole) => [
+    for (final member in service.pairingStaff(allowedRole: allowedRole))
+      member.name,
+  ];
+
+  /// Batas sesi `C&W` (menit) yang akan dibawa undangan.
+  int cwSessionTimeoutMinutes() => service.cwSessionTimeoutMinutes();
+
   /// Membuat undangan `PSRPAIR1` untuk perangkat baru.
   Future<DeviceInvitationSummary?> createInvitation({
     required String deviceCode,
     required String allowedRole,
     required String warehouseId,
+    required String pairingPin,
     String? deviceLabel,
   }) async {
     if (_busy) {
@@ -240,10 +250,11 @@ class AuditController extends ChangeNotifier {
     _lastConfirmation = null;
     notifyListeners();
     try {
-      final invitation = service.createDeviceInvitation(
+      final invitation = await service.createDeviceInvitation(
         deviceCode: deviceCode,
         allowedRole: allowedRole,
         warehouseId: warehouseId,
+        pairingPin: pairingPin,
         deviceLabel: deviceLabel,
       );
       _lastInvitation = invitation;
@@ -253,6 +264,38 @@ class AuditController extends ChangeNotifier {
       _error = error.message;
     } catch (_) {
       _error = 'Undangan perangkat tidak dapat dibuat. Coba lagi.';
+    } finally {
+      _busy = false;
+      notifyListeners();
+    }
+    return null;
+  }
+
+  /// Mengekspor ulang undangan perangkat yang belum punya kunci publik.
+  Future<DeviceInvitationSummary?> exportInvitation({
+    required String deviceId,
+    required String pairingPin,
+  }) async {
+    if (_busy) {
+      return null;
+    }
+    _busy = true;
+    _error = null;
+    _lastInvitation = null;
+    _lastConfirmation = null;
+    notifyListeners();
+    try {
+      final invitation = await service.exportDeviceInvitation(
+        deviceId: deviceId,
+        pairingPin: pairingPin,
+      );
+      _lastInvitation = invitation;
+      _devices = service.devices();
+      return invitation;
+    } on DomainException catch (error) {
+      _error = error.message;
+    } catch (_) {
+      _error = 'Undangan perangkat tidak dapat diekspor ulang. Coba lagi.';
     } finally {
       _busy = false;
       notifyListeners();

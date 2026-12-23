@@ -31,16 +31,18 @@ void main() {
     }
   });
 
-  test('undangan membuat baris paired_devices tanpa kunci', () {
+  test('undangan membuat baris paired_devices tanpa kunci', () async {
     final db = openDomainDb();
     addTearDown(db.close);
     seedSyncVector(db);
 
-    final file = createPairingInvitation(
+    final file = await createPairingInvitation(
       db,
       deviceCode: 'GDG2',
       allowedRole: 'warehouse',
       warehouseId: 'wh-01',
+      pairingPin: '1357',
+      pinService: const TestPinService(),
       deviceLabel: 'Gudang 2',
       clock: clock,
       ids: syncIds(401),
@@ -71,42 +73,50 @@ void main() {
     expect(decoded.deviceLabel, 'Gudang 2');
     expect(decoded.pairingSecret, file.invitation.pairingSecret);
 
-    expect(
-      () => createPairingInvitation(
+    await expectLater(
+      createPairingInvitation(
         db,
         deviceCode: 'GDG1',
         allowedRole: 'warehouse',
         warehouseId: 'wh-01',
+        pairingPin: '1357',
+        pinService: const TestPinService(),
         clock: clock,
       ),
       throwsA(isA<SyncValidationException>()),
     );
-    expect(
-      () => createPairingInvitation(
+    await expectLater(
+      createPairingInvitation(
         db,
         deviceCode: 'AB12',
         allowedRole: 'cashier',
         warehouseId: 'wh-01',
+        pairingPin: '1357',
+        pinService: const TestPinService(),
         clock: clock,
       ),
       throwsA(isA<SyncValidationException>()),
     );
-    expect(
-      () => createPairingInvitation(
+    await expectLater(
+      createPairingInvitation(
         db,
         deviceCode: 'ADM1',
         allowedRole: 'admin',
         warehouseId: 'wh-01',
+        pairingPin: '1357',
+        pinService: const TestPinService(),
         clock: clock,
       ),
       throwsA(isA<SyncValidationException>()),
     );
-    expect(
-      () => createPairingInvitation(
+    await expectLater(
+      createPairingInvitation(
         db,
         deviceCode: 'KSR9',
         allowedRole: 'cashier',
         warehouseId: 'wh-99',
+        pairingPin: '1357',
+        pinService: const TestPinService(),
         clock: clock,
       ),
       throwsA(isA<SyncValidationException>()),
@@ -122,11 +132,13 @@ void main() {
     seedCwSettings(temp, role: 'warehouse');
     final store = _MemorySigningStore();
 
-    final file = createPairingInvitation(
+    final file = await createPairingInvitation(
       db,
       deviceCode: 'GDG2',
       allowedRole: 'warehouse',
       warehouseId: 'wh-01',
+      pairingPin: '1357',
+      pinService: const TestPinService(),
       deviceLabel: 'Gudang 2',
       clock: clock,
       ids: syncIds(402),
@@ -134,6 +146,8 @@ void main() {
     );
     final paired = await pairCwDevice(
       db: temp,
+      pairingPin: '1357',
+      pinService: const TestPinService(),
       invitationBytes: file.fileBytes,
       store: store,
       appVersion: '0.13.0-alpha',
@@ -187,17 +201,21 @@ void main() {
     seedCwSettings(temp, role: 'warehouse');
     final store = _MemorySigningStore();
 
-    final file = createPairingInvitation(
+    final file = await createPairingInvitation(
       db,
       deviceCode: 'GDG3',
       allowedRole: 'warehouse',
       warehouseId: 'wh-01',
+      pairingPin: '1357',
+      pinService: const TestPinService(),
       clock: clock,
       ids: syncIds(405),
       random: _fixedRandom(),
     );
     final paired = await pairCwDevice(
       db: temp,
+      pairingPin: '1357',
+      pinService: const TestPinService(),
       invitationBytes: file.fileBytes,
       store: store,
       appVersion: '0.13.0-alpha',
@@ -234,17 +252,21 @@ void main() {
     addTearDown(temp.close);
     seedCwSettings(temp, role: 'warehouse');
 
-    final file = createPairingInvitation(
+    final file = await createPairingInvitation(
       db,
       deviceCode: 'GDG4',
       allowedRole: 'warehouse',
       warehouseId: 'wh-01',
+      pairingPin: '1357',
+      pinService: const TestPinService(),
       clock: clock,
       ids: syncIds(409),
       random: _fixedRandom(),
     );
     final paired = await pairCwDevice(
       db: temp,
+      pairingPin: '1357',
+      pinService: const TestPinService(),
       invitationBytes: file.fileBytes,
       store: _MemorySigningStore(),
       appVersion: '0.13.0-alpha',
@@ -273,6 +295,12 @@ void main() {
         deviceLabel: null,
         pairingSecret: List<int>.generate(32, (index) => index),
         createdAt: '2026-12-23T05:00:00.000Z',
+        staff: const [
+          PairingStaffMember(id: 'budi', name: 'Budi', role: 'warehouse'),
+        ],
+        sessionTimeoutMinutes: 15,
+        pairingPinSalt: List<int>.generate(16, (index) => index),
+        pairingPinHash: List<int>.generate(32, (index) => index),
       ),
       signPublicKeyHex: 'c' * 64,
       respondedAt: '2026-12-23T05:00:00.000Z',
@@ -298,11 +326,13 @@ void main() {
     final db = openDomainDb();
     addTearDown(db.close);
     seedSyncVector(db);
-    final invitation = createPairingInvitation(
+    final invitation = await createPairingInvitation(
       db,
       deviceCode: 'KSR2',
       allowedRole: 'cashier',
       warehouseId: 'wh-01',
+      pairingPin: '1357',
+      pinService: const TestPinService(),
       clock: clock,
       ids: syncIds(413),
       random: _fixedRandom(),
@@ -316,7 +346,9 @@ void main() {
     await expectLater(
       pairCwDevice(
         db: warehouse,
-        invitationBytes: invitation.fileBytes,
+        pairingPin: '1357',
+      pinService: const TestPinService(),
+      invitationBytes: invitation.fileBytes,
         store: _MemorySigningStore(),
         appVersion: '0.13.0-alpha',
         clock: clock,
@@ -335,7 +367,9 @@ void main() {
     await expectLater(
       pairCwDevice(
         db: cashier,
-        invitationBytes: invitation.fileBytes,
+        pairingPin: '1357',
+      pinService: const TestPinService(),
+      invitationBytes: invitation.fileBytes,
         store: _MemorySigningStore(),
         appVersion: '0.13.0-alpha',
         clock: clock,
@@ -350,11 +384,13 @@ void main() {
     seedSyncVector(db);
     final store = _MemorySigningStore();
 
-    final first = createPairingInvitation(
+    final first = await createPairingInvitation(
       db,
       deviceCode: 'GDG6',
       allowedRole: 'warehouse',
       warehouseId: 'wh-01',
+      pairingPin: '1357',
+      pinService: const TestPinService(),
       clock: clock,
       ids: syncIds(414),
       random: _fixedRandom(),
@@ -366,6 +402,8 @@ void main() {
     seedCwSettings(oldTemp, role: 'warehouse');
     final firstPaired = await pairCwDevice(
       db: oldTemp,
+      pairingPin: '1357',
+      pinService: const TestPinService(),
       invitationBytes: first.fileBytes,
       store: store,
       appVersion: '0.13.0-alpha',
@@ -398,11 +436,13 @@ void main() {
     );
 
     // Pemasangan ulang = berkas temp baru + device_code baru.
-    final second = createPairingInvitation(
+    final second = await createPairingInvitation(
       db,
       deviceCode: 'GDG7',
       allowedRole: 'warehouse',
       warehouseId: 'wh-01',
+      pairingPin: '1357',
+      pinService: const TestPinService(),
       clock: clock,
       ids: syncIds(417),
       random: _fixedRandom(),
@@ -414,6 +454,8 @@ void main() {
     seedCwSettings(newTemp, role: 'warehouse');
     final secondPaired = await pairCwDevice(
       db: newTemp,
+      pairingPin: '1357',
+      pinService: const TestPinService(),
       invitationBytes: second.fileBytes,
       store: store,
       appVersion: '0.13.0-alpha',

@@ -12,8 +12,11 @@ import 'dart:typed_data';
 import 'package:sqlite3/sqlite3.dart';
 
 import '../../core/crypto/hex_codec.dart';
+import '../../core/crypto/kdf.dart';
 import '../../core/crypto/pairing_envelope.dart';
+import '../../core/crypto/pin_service.dart';
 import '../../core/db/database.dart';
+import '../../core/errors.dart';
 import '../../core/utils/clock.dart';
 import '../../core/utils/id_gen.dart';
 import '../services/service_support.dart';
@@ -57,20 +60,26 @@ final RegExp _deviceCodePattern = RegExp(r'^[0-9A-Za-z]{4}$');
 
 /// Membuat undangan `PSRPAIR1` + baris `paired_devices` yang belum punya kunci.
 ///
+/// Staf yang diundang diambil dari `staff_users` Kelola Staf `O&A` (aktif dan
+/// perannya sama dengan perangkat). [pairingPin] adalah PIN sekali pakai untuk
+/// impor di perangkat `C&W`; ia berbeda dari PIN pribadi login staf.
+///
 /// Baris baru selalu dibuat: trigger `trg_paired_devices_restrict_update`
 /// mengunci identitas (`device_code`, `pairing_secret`, peran, gudang), jadi
 /// pemasangan ulang perangkat yang kehilangan kunci memakai `device_code` baru
 /// dan baris lama dicabut (`revoked_at`).
-PairingInvitationFile createPairingInvitation(
+Future<PairingInvitationFile> createPairingInvitation(
   Database db, {
   required String deviceCode,
   required String allowedRole,
   required String warehouseId,
+  required String pairingPin,
   String? deviceLabel,
   Clock? clock,
   UuidV7Generator? ids,
   Random? random,
-}) {
+  PinService pinService = const PinService(),
+}) async {
   final effectiveClock = clock ?? Clock();
   final createdAt = formatUtcIso8601(effectiveClock.nowUtc());
   final idGen = ids ?? UuidV7Generator(clock: effectiveClock);
@@ -89,6 +98,10 @@ PairingInvitationFile createPairingInvitation(
   final warehouse = requireNonEmpty(warehouseId, 'warehouseId');
   _requireWarehouse(db, warehouse);
 
+  final staff = listPairingStaff(db, role: allowedRole);
+  final sessionMinutes = readCwSessionTimeoutMinutes(db);
+  final pinRecord = await _createPairingPin(pairingPin, pinService: pinService);
+
   final id = idGen.nextId();
   _requireUniqueDeviceCode(db, code);
 
@@ -102,38 +115,201 @@ PairingInvitationFile createPairingInvitation(
   final secretHex = bytesToHex(secret);
   secret.fillRange(0, secret.length, 0);
 
-  db.inTransaction(() {
-    db.execute(
-      'INSERT INTO paired_devices (id, device_code, label, allowed_role, '
-      'warehouse_id, sign_algo, sign_public_key, pairing_secret, paired_at, '
-      'revoked_at, last_event_at, created_at, updated_at) '
-      "VALUES (?, ?, ?, ?, ?, 'ed25519', NULL, ?, NULL, NULL, NULL, ?, ?)",
-      [id, code, label, allowedRole, warehouse, secretHex, createdAt, createdAt],
+  try {
+    db.inTransaction(() {
+      db.execute(
+        'INSERT INTO paired_devices (id, device_code, label, allowed_role, '
+        'warehouse_id, sign_algo, sign_public_key, pairing_secret, paired_at, '
+        'revoked_at, last_event_at, created_at, updated_at) '
+        "VALUES (?, ?, ?, ?, ?, 'ed25519', NULL, ?, NULL, NULL, NULL, ?, ?)",
+        [
+          id,
+          code,
+          label,
+          allowedRole,
+          warehouse,
+          secretHex,
+          createdAt,
+          createdAt,
+        ],
+      );
+      insertAuditLog(
+        db,
+        ids: idGen,
+        eventType: 'device_invited',
+        entityType: 'paired_device',
+        entityId: id,
+        actorId: null,
+        approvedBy: null,
+        details: 'device_code=$code role=$allowedRole '
+            'staff=${staff.length}',
+        createdAt: createdAt,
+      );
+    });
+    // Hash wajib disalin undangan sebelum buffer PIN dikosongkan.
+    final invitation = DevicePairingInvitation(
+      deviceId: id,
+      deviceCode: code,
+      allowedRole: allowedRole,
+      warehouseId: warehouse,
+      deviceLabel: label,
+      pairingSecret: hexToBytes(secretHex),
+      createdAt: createdAt,
+      staff: staff,
+      sessionTimeoutMinutes: sessionMinutes,
+      pairingPinSalt: pinRecord.salt,
+      pairingPinHash: pinRecord.hash,
+      pairingPinIterations: kCwPinPbkdf2Iterations,
     );
+    final fileBytes = encodePairingInvitation(invitation);
+    return PairingInvitationFile(invitation: invitation, fileBytes: fileBytes);
+  } finally {
+    pinRecord.hash.fillRange(0, pinRecord.hash.length, 0);
+  }
+}
+
+/// Meng ekspor ulang undangan untuk perangkat yang belum memasang kunci.
+///
+/// Admin menetapkan PIN pairing baru saat ekspor; `pairing_secret` dan
+/// identitas perangkat tidak berubah (dikunci trigger DB). Daftar staf selalu
+/// dibaca ulang dari Kelola Staf agar undangan sama dengan staf resmi terbaru.
+Future<PairingInvitationFile> exportPairingInvitation(
+  Database db, {
+  required String deviceId,
+  required String pairingPin,
+  Clock? clock,
+  UuidV7Generator? ids,
+  PinService pinService = const PinService(),
+}) async {
+  final effectiveClock = clock ?? Clock();
+  final idGen = ids ?? UuidV7Generator(clock: effectiveClock);
+  final exportedAt = formatUtcIso8601(effectiveClock.nowUtc());
+
+  final rows = db.select(
+    'SELECT device_code, label, allowed_role, warehouse_id, pairing_secret, '
+    'sign_public_key, revoked_at, created_at FROM paired_devices WHERE id = ?',
+    [deviceId],
+  );
+  if (rows.isEmpty) {
+    throw const SyncValidationException(
+      'Perangkat tidak ditemukan. Muat ulang Menu Audit.',
+    );
+  }
+  final row = rows.first;
+  if (row['revoked_at'] != null) {
+    throw const SyncValidationException(
+      'Perangkat sudah dicabut. Buat undangan baru dengan kode lain.',
+    );
+  }
+  if (row['sign_public_key'] != null) {
+    throw const SyncValidationException(
+      'Perangkat sudah punya kunci publik; undangan tidak bisa diekspor ulang.',
+    );
+  }
+  final allowedRole = row['allowed_role'] as String;
+  final staff = listPairingStaff(db, role: allowedRole);
+  final sessionMinutes = readCwSessionTimeoutMinutes(db);
+  final pinRecord = await _createPairingPin(pairingPin, pinService: pinService);
+  try {
+    final invitation = DevicePairingInvitation(
+      deviceId: deviceId,
+      deviceCode: row['device_code'] as String,
+      allowedRole: allowedRole,
+      warehouseId: row['warehouse_id'] as String,
+      deviceLabel: row['label'] as String?,
+      pairingSecret: hexToBytes(row['pairing_secret'] as String),
+      createdAt: row['created_at'] as String,
+      staff: staff,
+      sessionTimeoutMinutes: sessionMinutes,
+      pairingPinSalt: pinRecord.salt,
+      pairingPinHash: pinRecord.hash,
+      pairingPinIterations: kCwPinPbkdf2Iterations,
+    );
+    final fileBytes = encodePairingInvitation(invitation);
     insertAuditLog(
       db,
       ids: idGen,
-      eventType: 'device_invited',
+      eventType: 'device_invitation_exported',
       entityType: 'paired_device',
-      entityId: id,
+      entityId: deviceId,
       actorId: null,
       approvedBy: null,
-      details: 'device_code=$code role=$allowedRole',
-      createdAt: createdAt,
+      details: 'device_code=${invitation.deviceCode} '
+          'role=$allowedRole staff=${staff.length}',
+      createdAt: exportedAt,
     );
-  });
+    return PairingInvitationFile(invitation: invitation, fileBytes: fileBytes);
+  } finally {
+    pinRecord.hash.fillRange(0, pinRecord.hash.length, 0);
+  }
+}
 
-  final invitation = DevicePairingInvitation(
-    deviceId: id,
-    deviceCode: code,
-    allowedRole: allowedRole,
-    warehouseId: warehouse,
-    deviceLabel: label,
-    pairingSecret: hexToBytes(secretHex),
-    createdAt: createdAt,
+/// Staf aktif Kelola Staf yang boleh memakai perangkat [role].
+List<PairingStaffMember> listPairingStaff(
+  Database db, {
+  required String role,
+}) {
+  if (!kPairingAllowedRoles.contains(role)) {
+    throw const SyncValidationException(
+      'allowed_role harus cashier atau warehouse.',
+    );
+  }
+  final rows = db.select(
+    'SELECT id, name FROM staff_users '
+    'WHERE role = ? AND is_active = 1 ORDER BY name, id',
+    [role],
   );
-  final fileBytes = encodePairingInvitation(invitation);
-  return PairingInvitationFile(invitation: invitation, fileBytes: fileBytes);
+  if (rows.isEmpty) {
+    throw SyncValidationException(
+      'Belum ada staf ${role == 'warehouse' ? 'Gudang' : 'Kasir'} aktif. '
+      'Buat stafnya dulu di Pengaturan > Kelola Staf.',
+    );
+  }
+  return [
+    for (final row in rows)
+      PairingStaffMember(
+        id: row['id'] as String,
+        name: row['name'] as String,
+        role: role,
+      ),
+  ];
+}
+
+/// Batas sesi `C&W` dari `settings` DB Utama; baku 15 menit.
+int readCwSessionTimeoutMinutes(Database db) {
+  final rows = db.select(
+    'SELECT value FROM settings WHERE "key" = ?',
+    ['cw_session_timeout_minutes'],
+  );
+  if (rows.isEmpty) {
+    return 15;
+  }
+  final minutes = int.tryParse(rows.first['value'] as String);
+  if (minutes == null ||
+      minutes < kPairingMinSessionMinutes ||
+      minutes > kPairingMaxSessionMinutes) {
+    throw const SyncValidationException(
+      'Pengaturan batas sesi C&W harus 1-720 menit.',
+    );
+  }
+  return minutes;
+}
+
+Future<PinRecord> _createPairingPin(
+  String pairingPin, {
+  required PinService pinService,
+}) async {
+  if (!pinService.isValidPinFormat(pairingPin)) {
+    throw const SyncValidationException('PIN pairing harus 4-6 digit angka.');
+  }
+  try {
+    return await pinService.createPin(
+      pairingPin,
+      iterations: kCwPinPbkdf2Iterations,
+    );
+  } on CoreException catch (error) {
+    throw SyncValidationException(error.message);
+  }
 }
 
 /// Membaca berkas `PSRPAIR2` dan menyimpan kunci publik perangkat.

@@ -94,9 +94,28 @@ class _AuditScreenState extends State<AuditScreen> {
       _showMessage('Belum ada gudang aktif untuk perangkat.');
       return;
     }
+    final Map<String, List<String>> roleStaffNames;
+    final int sessionTimeout;
+    try {
+      roleStaffNames = {
+        for (final role in const ['cashier', 'warehouse'])
+          role: _pairingStaffNamesOrEmpty(role),
+      };
+      sessionTimeout = _controller.cwSessionTimeoutMinutes();
+    } on DomainException catch (error) {
+      _showMessage(error.message);
+      return;
+    }
+    if (!mounted) {
+      return;
+    }
     final draft = await showDialog<DeviceInvitationDraft>(
       context: context,
-      builder: (context) => DeviceInvitationDialog(warehouses: warehouses),
+      builder: (context) => DeviceInvitationDialog(
+        warehouses: warehouses,
+        roleStaffNames: roleStaffNames,
+        sessionTimeoutMinutes: sessionTimeout,
+      ),
     );
     if (draft == null) {
       return;
@@ -105,6 +124,7 @@ class _AuditScreenState extends State<AuditScreen> {
       deviceCode: draft.deviceCode,
       allowedRole: draft.allowedRole,
       warehouseId: draft.warehouseId,
+      pairingPin: draft.pairingPin,
       deviceLabel: draft.deviceLabel,
     );
     if (invitation == null || !mounted) {
@@ -114,6 +134,38 @@ class _AuditScreenState extends State<AuditScreen> {
       invitation.fileBytes,
       suggestedName: 'posarus-undangan-${invitation.deviceCode}.pair',
       successPrefix: 'Undangan ${invitation.deviceCode} tersimpan',
+    );
+  }
+
+  /// Nama staf peran [role]; daftar kosong bila belum ada staf aktif.
+  List<String> _pairingStaffNamesOrEmpty(String role) {
+    try {
+      return _controller.pairingStaffNames(role);
+    } on DomainException {
+      return const [];
+    }
+  }
+
+  /// Mengekspor ulang undangan perangkat yang belum memasang kunci publik.
+  Future<void> _exportInvitation(AuditDeviceRow device) async {
+    final pin = await showDialog<String>(
+      context: context,
+      builder: (context) => const _PairingPinDialog(),
+    );
+    if (pin == null || !mounted) {
+      return;
+    }
+    final invitation = await _controller.exportInvitation(
+      deviceId: device.id,
+      pairingPin: pin,
+    );
+    if (invitation == null || !mounted) {
+      return;
+    }
+    await _savePairingBytes(
+      invitation.fileBytes,
+      suggestedName: 'posarus-undangan-${invitation.deviceCode}.pair',
+      successPrefix: 'Undangan ${invitation.deviceCode} diekspor ulang',
     );
   }
 
@@ -555,10 +607,56 @@ class _AuditScreenState extends State<AuditScreen> {
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ],
+            if (_controller.lastInvitation != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                'Undangan ${_controller.lastInvitation!.deviceCode} memuat '
+                '${_controller.lastInvitation!.staffNames.length} staf '
+                '(${_controller.lastInvitation!.staffNames.join(', ')}) dan '
+                'batas sesi ${_controller.lastInvitation!.sessionTimeoutMinutes} '
+                'menit.',
+                key: const Key('audit-pair-invitation'),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
+            ..._buildUnpairedDevices(context),
           ],
         ),
       ),
     );
+  }
+
+  /// Undangan yang belum dipasangkan: boleh diekspor ulang dengan PIN baru.
+  List<Widget> _buildUnpairedDevices(BuildContext context) {
+    final pending = [
+      for (final device in _controller.devices)
+        if (!device.paired && device.revokedAt == null) device,
+    ];
+    if (pending.isEmpty) {
+      return const [];
+    }
+    return [
+      const SizedBox(height: 8),
+      for (final device in pending)
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Menunggu balasan: ${device.deviceCode} '
+                '(${device.allowedRole})${device.label == null ? '' : ' — ${device.label}'}',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+            TextButton(
+              key: Key('audit-pair-reexport-${device.deviceCode}'),
+              onPressed: _controller.busy
+                  ? null
+                  : () => _exportInvitation(device),
+              child: const Text('Ekspor ulang'),
+            ),
+          ],
+        ),
+    ];
   }
 
   Widget _buildImportCard(BuildContext context, SyncImportSummary result) {
@@ -1054,6 +1152,99 @@ class _MergeDialogState extends State<_MergeDialog> {
                 ))
               : null,
           child: const Text('Gabungkan'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Dialog PIN pairing baru saat mengekspor ulang undangan perangkat.
+class _PairingPinDialog extends StatefulWidget {
+  const _PairingPinDialog();
+
+  @override
+  State<_PairingPinDialog> createState() => _PairingPinDialogState();
+}
+
+class _PairingPinDialogState extends State<_PairingPinDialog> {
+  static final RegExp _pattern = RegExp(r'^[0-9]{4,6}$');
+
+  final _pinController = TextEditingController();
+  final _confirmController = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _pinController.dispose();
+    _confirmController.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final pin = _pinController.text.trim();
+    if (!_pattern.hasMatch(pin)) {
+      setState(() => _error = 'PIN pairing harus 4-6 digit angka.');
+      return;
+    }
+    if (pin != _confirmController.text.trim()) {
+      setState(() => _error = 'Ulangi PIN pairing dengan tepat.');
+      return;
+    }
+    Navigator.of(context).pop(pin);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('PIN Pairing Baru'),
+      content: SizedBox(
+        width: 380,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'Staf di undangan dibaca ulang dari Kelola Staf. PIN ini dipakai '
+              'perangkat untuk impor dan ekspor balasan, dan harus BERBEDA dari '
+              'PIN pribadi staf.',
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              key: const Key('pairing-export-pin'),
+              controller: _pinController,
+              keyboardType: TextInputType.number,
+              maxLength: 6,
+              obscureText: true,
+              decoration: const InputDecoration(
+                labelText: 'PIN pairing (4-6 angka)',
+              ),
+            ),
+            TextField(
+              key: const Key('pairing-export-pin-confirm'),
+              controller: _confirmController,
+              keyboardType: TextInputType.number,
+              maxLength: 6,
+              obscureText: true,
+              decoration: const InputDecoration(labelText: 'Ulangi PIN pairing'),
+            ),
+            if (_error != null)
+              Text(
+                _error!,
+                key: const Key('pairing-export-error'),
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Batal'),
+        ),
+        FilledButton(
+          key: const Key('pairing-export-submit'),
+          onPressed: _submit,
+          child: const Text('Ekspor'),
         ),
       ],
     );

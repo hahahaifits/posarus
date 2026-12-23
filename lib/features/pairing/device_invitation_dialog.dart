@@ -14,28 +14,47 @@ final class DeviceInvitationDraft {
     required this.deviceCode,
     required this.allowedRole,
     required this.warehouseId,
+    required this.pairingPin,
     required this.deviceLabel,
   });
 
   final String deviceCode;
   final String allowedRole;
   final String warehouseId;
+
+  /// PIN sekali pakai untuk impor di perangkat `C&W`.
+  final String pairingPin;
   final String? deviceLabel;
 }
 
 /// Dialog pembuatan undangan perangkat.
 class DeviceInvitationDialog extends StatefulWidget {
-  const DeviceInvitationDialog({super.key, required this.warehouses});
+  const DeviceInvitationDialog({
+    super.key,
+    required this.warehouses,
+    required this.roleStaffNames,
+    required this.sessionTimeoutMinutes,
+  });
 
   final List<AuditWarehouseRow> warehouses;
+
+  /// Nama staf Kelola Staf per peran perangkat, untuk pratinjau.
+  final Map<String, List<String>> roleStaffNames;
+
+  /// Batas sesi `C&W` yang akan dibawa undangan (menit).
+  final int sessionTimeoutMinutes;
 
   @override
   State<DeviceInvitationDialog> createState() => _DeviceInvitationDialogState();
 }
 
 class _DeviceInvitationDialogState extends State<DeviceInvitationDialog> {
+  static final RegExp _pinPattern = RegExp(r'^[0-9]{4,6}$');
+
   late final TextEditingController _codeController;
   late final TextEditingController _labelController;
+  late final TextEditingController _pinController;
+  late final TextEditingController _pinConfirmController;
   String _role = 'cashier';
   String? _warehouseId;
   String? _error;
@@ -45,6 +64,8 @@ class _DeviceInvitationDialogState extends State<DeviceInvitationDialog> {
     super.initState();
     _codeController = TextEditingController();
     _labelController = TextEditingController();
+    _pinController = TextEditingController();
+    _pinConfirmController = TextEditingController();
     if (widget.warehouses.isNotEmpty) {
       _warehouseId = widget.warehouses.first.id;
     }
@@ -54,6 +75,8 @@ class _DeviceInvitationDialogState extends State<DeviceInvitationDialog> {
   void dispose() {
     _codeController.dispose();
     _labelController.dispose();
+    _pinController.dispose();
+    _pinConfirmController.dispose();
     super.dispose();
   }
 
@@ -63,9 +86,26 @@ class _DeviceInvitationDialogState extends State<DeviceInvitationDialog> {
       setState(() => _error = 'Kode perangkat harus 4 huruf/angka.');
       return;
     }
+    if ((widget.roleStaffNames[_role] ?? const <String>[]).isEmpty) {
+      setState(
+        () => _error =
+            'Belum ada staf aktif untuk peran ini. Tambahkan dulu di '
+            'Pengaturan > Kelola Staf.',
+      );
+      return;
+    }
     final warehouse = _warehouseId;
     if (warehouse == null) {
       setState(() => _error = 'Pilih gudang perangkat.');
+      return;
+    }
+    final pin = _pinController.text.trim();
+    if (!_pinPattern.hasMatch(pin)) {
+      setState(() => _error = 'PIN pairing harus 4-6 digit angka.');
+      return;
+    }
+    if (pin != _pinConfirmController.text.trim()) {
+      setState(() => _error = 'Ulangi PIN pairing dengan tepat.');
       return;
     }
     final label = _labelController.text.trim();
@@ -74,8 +114,34 @@ class _DeviceInvitationDialogState extends State<DeviceInvitationDialog> {
         deviceCode: code,
         allowedRole: _role,
         warehouseId: warehouse,
+        pairingPin: pin,
         deviceLabel: label.isEmpty ? null : label,
       ),
+    );
+  }
+
+  Widget _buildStaffPreview(BuildContext context) {
+    final names = widget.roleStaffNames[_role] ?? const <String>[];
+    if (names.isEmpty) {
+      return Text(
+        'Belum ada staf aktif untuk peran ini. Tambahkan dulu di '
+        'Pengaturan > Kelola Staf.',
+        key: const Key('pairing-staff-empty'),
+        style: TextStyle(color: Theme.of(context).colorScheme.error),
+      );
+    }
+    return Wrap(
+      key: const Key('pairing-staff-list'),
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        for (final name in names)
+          Chip(
+            label: Text(name),
+            visualDensity: VisualDensity.compact,
+            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+      ],
     );
   }
 
@@ -85,7 +151,8 @@ class _DeviceInvitationDialogState extends State<DeviceInvitationDialog> {
       title: const Text('Pasangkan Perangkat'),
       content: SizedBox(
         width: 420,
-        child: Column(
+        child: SingleChildScrollView(
+          child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -149,6 +216,44 @@ class _DeviceInvitationDialogState extends State<DeviceInvitationDialog> {
                 hintText: 'mis. HP Kasir Depan',
               ),
             ),
+            const SizedBox(height: 12),
+            Text(
+              'Staf resmi Kelola Staf (${_role == 'warehouse' ? 'Gudang' : 'Kasir'})',
+              style: Theme.of(context).textTheme.labelLarge,
+            ),
+            const SizedBox(height: 4),
+            _buildStaffPreview(context),
+            const SizedBox(height: 12),
+            const Text(
+              'Buat PIN pairing sekali pakai. PIN ini dipakai perangkat untuk '
+              'mengimpor undangan dan mengekspor balasan, dan harus BERBEDA '
+              'dari PIN pribadi staf.',
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              key: const Key('pairing-device-pin'),
+              controller: _pinController,
+              keyboardType: TextInputType.number,
+              maxLength: 6,
+              obscureText: true,
+              decoration: const InputDecoration(
+                labelText: 'PIN pairing (4-6 angka)',
+              ),
+            ),
+            TextField(
+              key: const Key('pairing-device-pin-confirm'),
+              controller: _pinConfirmController,
+              keyboardType: TextInputType.number,
+              maxLength: 6,
+              obscureText: true,
+              decoration: const InputDecoration(
+                labelText: 'Ulangi PIN pairing',
+              ),
+            ),
+            Text(
+              'Batas sesi perangkat: ${widget.sessionTimeoutMinutes} menit '
+              '(ubah di Pengaturan).',
+            ),
             if (_error != null) ...[
               const SizedBox(height: 8),
               Text(
@@ -158,6 +263,7 @@ class _DeviceInvitationDialogState extends State<DeviceInvitationDialog> {
               ),
             ],
           ],
+          ),
         ),
       ),
       actions: [

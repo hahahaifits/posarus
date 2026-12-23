@@ -9,16 +9,26 @@ const String _createdAt = '2026-12-23T05:00:00.000Z';
 final String _deviceId = '01a2a112-e5e0-71b3-ab42-855a3b57adaa';
 final String _publicKey = 'a' * 64;
 
-DevicePairingInvitation _invitation({List<int>? secret}) =>
-    DevicePairingInvitation(
-      deviceId: _deviceId,
-      deviceCode: 'GDG1',
-      allowedRole: 'warehouse',
-      warehouseId: '01a2a200-0000-7000-8000-000000000001',
-      deviceLabel: 'Gudang 1',
-      pairingSecret: secret ?? List<int>.generate(32, (index) => index),
-      createdAt: _createdAt,
-    );
+DevicePairingInvitation _invitation({
+  List<int>? secret,
+  String deviceCode = 'GDG1',
+  String allowedRole = 'warehouse',
+  String? deviceLabel = 'Gudang 1',
+}) => DevicePairingInvitation(
+  deviceId: _deviceId,
+  deviceCode: deviceCode,
+  allowedRole: allowedRole,
+  warehouseId: '01a2a200-0000-7000-8000-000000000001',
+  deviceLabel: deviceLabel,
+  pairingSecret: secret ?? List<int>.generate(32, (index) => index),
+  createdAt: _createdAt,
+  staff: [
+    PairingStaffMember(id: 'staf-1', name: 'Budi', role: allowedRole),
+  ],
+  sessionTimeoutMinutes: 15,
+  pairingPinSalt: List<int>.generate(16, (index) => index),
+  pairingPinHash: List<int>.generate(32, (index) => index),
+);
 
 void main() {
   test('undangan tersegel dan terbaca lengkap', () {
@@ -145,42 +155,32 @@ void main() {
   test('field wajib salah ditolak sebelum berkas ditulis', () async {
     expect(
       () => encodePairingInvitation(
-        DevicePairingInvitation(
-          deviceId: _deviceId,
+        _invitation(
           deviceCode: 'GD',
-          allowedRole: 'warehouse',
-          warehouseId: 'wh-01',
           deviceLabel: null,
-          pairingSecret: List<int>.filled(32, 1),
-          createdAt: _createdAt,
+          secret: List<int>.filled(32, 1),
         ),
       ),
       throwsA(isA<PairingFormatException>()),
     );
     expect(
       () => encodePairingInvitation(
-        DevicePairingInvitation(
-          deviceId: _deviceId,
+        _invitation(
           deviceCode: 'ADM1',
           allowedRole: 'admin',
-          warehouseId: 'wh-01',
           deviceLabel: null,
-          pairingSecret: List<int>.filled(32, 1),
-          createdAt: _createdAt,
+          secret: List<int>.filled(32, 1),
         ),
       ),
       throwsA(isA<PairingFormatException>()),
     );
     expect(
       () => encodePairingInvitation(
-        DevicePairingInvitation(
-          deviceId: _deviceId,
+        _invitation(
           deviceCode: 'KSR1',
           allowedRole: 'cashier',
-          warehouseId: 'wh-01',
           deviceLabel: null,
-          pairingSecret: List<int>.filled(16, 1),
-          createdAt: _createdAt,
+          secret: List<int>.filled(16, 1),
         ),
       ),
       throwsA(isA<PairingFormatException>()),
