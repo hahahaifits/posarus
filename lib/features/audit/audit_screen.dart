@@ -5,6 +5,8 @@
 /// ditampilkan (ADR `0006` §4-§6).
 library;
 
+import 'dart:typed_data';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/crypto/sync_envelope.dart';
@@ -14,6 +16,8 @@ import '../../domain/services/app_bootstrap.dart';
 import '../../domain/services/audit_service.dart';
 import '../../domain/services/domain_errors.dart';
 import '../backup/backup_file_picker.dart';
+import '../pairing/device_invitation_dialog.dart';
+import '../pairing/pairing_file_io.dart';
 import '../products/money_format.dart';
 import 'audit_controller.dart';
 
@@ -28,12 +32,14 @@ class AuditScreen extends StatefulWidget {
     this.service,
     this.controller,
     this.packetPicker,
+    this.pairingIo,
   });
 
   final AppSession session;
   final AuditService? service;
   final AuditController? controller;
   final BackupFilePicker? packetPicker;
+  final PairingFileIo? pairingIo;
 
   @override
   State<AuditScreen> createState() => _AuditScreenState();
@@ -78,6 +84,85 @@ class _AuditScreenState extends State<AuditScreen> {
         maxBytes: kSyncMaxEnvelopeBytes,
         tooLargeMessage: kSyncPacketTooLargeMessage,
       );
+
+  PairingFileIo get _pairingIo => widget.pairingIo ?? PlatformPairingFileIo();
+
+  /// Membuat undangan perangkat lalu menyimpan berkas `PSRPAIR1`.
+  Future<void> _pairNewDevice() async {
+    final warehouses = _controller.warehouses();
+    if (warehouses.isEmpty) {
+      _showMessage('Belum ada gudang aktif untuk perangkat.');
+      return;
+    }
+    final draft = await showDialog<DeviceInvitationDraft>(
+      context: context,
+      builder: (context) => DeviceInvitationDialog(warehouses: warehouses),
+    );
+    if (draft == null) {
+      return;
+    }
+    final invitation = await _controller.createInvitation(
+      deviceCode: draft.deviceCode,
+      allowedRole: draft.allowedRole,
+      warehouseId: draft.warehouseId,
+      deviceLabel: draft.deviceLabel,
+    );
+    if (invitation == null || !mounted) {
+      return;
+    }
+    await _savePairingBytes(
+      invitation.fileBytes,
+      suggestedName: 'posarus-undangan-${invitation.deviceCode}.pair',
+      successPrefix: 'Undangan ${invitation.deviceCode} tersimpan',
+    );
+  }
+
+  /// Mengimpor berkas balasan `PSRPAIR2` dari perangkat `C&W`.
+  Future<void> _importDeviceConfirmation() async {
+    PickedPairingFile? picked;
+    try {
+      picked = await _pairingIo.pickPairingFile();
+    } on PairingFileIoException catch (error) {
+      if (mounted) {
+        _showMessage(error.message);
+      }
+      return;
+    }
+    if (picked == null) {
+      return;
+    }
+    final confirmation = await _controller.importConfirmation(picked.bytes);
+    if (!mounted || confirmation == null) {
+      return;
+    }
+    _showMessage(
+      confirmation.alreadyPaired
+          ? 'Perangkat ${confirmation.deviceCode} sudah punya kunci ini.'
+          : 'Perangkat ${confirmation.deviceCode} berhasil dipasangkan.',
+    );
+  }
+
+  Future<void> _savePairingBytes(
+    Uint8List bytes, {
+    required String suggestedName,
+    required String successPrefix,
+  }) async {
+    String? path;
+    try {
+      path = await _pairingIo.savePairingFile(
+        suggestedName: suggestedName,
+        bytes: bytes,
+      );
+    } on PairingFileIoException catch (error) {
+      if (mounted) {
+        _showMessage(error.message);
+      }
+      return;
+    }
+    if (path != null && mounted) {
+      _showMessage('$successPrefix: $path');
+    }
+  }
 
   Future<void> _importPacket() async {
     StagedBackupFile? staged;
@@ -311,6 +396,8 @@ class _AuditScreenState extends State<AuditScreen> {
               padding: const EdgeInsets.all(16),
               children: [
                 _buildHeaderCard(context),
+                const SizedBox(height: 12),
+                _buildDevicesCard(context),
                 if (_controller.error != null) ...[
                   const SizedBox(height: 12),
                   Card(
@@ -404,6 +491,67 @@ class _AuditScreenState extends State<AuditScreen> {
                 'Perangkat: ${_controller.devices.length} terpasang '
                 '(${_controller.devices.where((device) => device.paired).length} '
                 'sudah pairing).',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDevicesCard(BuildContext context) {
+    final devices = _controller.devices;
+    final paired = devices.where((device) => device.paired).length;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Perangkat',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              devices.isEmpty
+                  ? 'Belum ada perangkat terpasang.'
+                  : '${devices.length} perangkat terdaftar, $paired sudah '
+                        'punya kunci publik.',
+              key: const Key('audit-devices-summary'),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton.icon(
+                    key: const Key('audit-pair-device'),
+                    onPressed: _controller.busy ? null : _pairNewDevice,
+                    icon: const Icon(Icons.devices_other, size: 18),
+                    label: const Text('Pasangkan perangkat'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    key: const Key('audit-pair-import'),
+                    onPressed: _controller.busy
+                        ? null
+                        : _importDeviceConfirmation,
+                    icon: const Icon(Icons.key, size: 18),
+                    label: const Text('Impor balasan'),
+                  ),
+                ),
+              ],
+            ),
+            if (_controller.lastConfirmation != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                'Perangkat ${_controller.lastConfirmation!.deviceCode} '
+                '(${_controller.lastConfirmation!.allowedRole}) aktif sejak '
+                '${_controller.lastConfirmation!.pairedAt}.',
+                key: const Key('audit-pair-confirmed'),
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ],

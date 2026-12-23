@@ -354,6 +354,36 @@ List<AuditProductUnitRow> _proposalUnits(Database db, String productId) {
   ];
 }
 
+/// Gudang aktif untuk undangan pairing perangkat.
+final class AuditWarehouseRow {
+  const AuditWarehouseRow({
+    required this.id,
+    required this.name,
+    required this.isDefault,
+  });
+
+  final String id;
+  final String name;
+  final bool isDefault;
+}
+
+/// Gudang aktif, gudang baku lebih dulu.
+List<AuditWarehouseRow> listActiveWarehouses(Database db) {
+  final rows = selectQuery(
+    db,
+    'SELECT id, name, is_default FROM warehouses '
+    'WHERE is_active = 1 ORDER BY is_default DESC, name',
+  );
+  return [
+    for (final row in rows)
+      AuditWarehouseRow(
+        id: row['id'] as String,
+        name: row['name'] as String,
+        isDefault: (row['is_default'] as int) == 1,
+      ),
+  ];
+}
+
 /// Perangkat terpasang (untuk menampilkan sumber paket).
 List<AuditDeviceRow> listAuditDevices(Database db) {
   final rows = selectQuery(

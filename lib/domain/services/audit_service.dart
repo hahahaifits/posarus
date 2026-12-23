@@ -16,6 +16,7 @@ import '../../core/utils/id_gen.dart';
 import '../queries/audit_queries.dart';
 import '../queries/product_queries.dart';
 import '../sync/batch_closing.dart';
+import '../sync/pairing.dart';
 import '../sync/sync_errors.dart';
 import '../sync/sync_import.dart';
 import 'app_bootstrap.dart';
@@ -119,6 +120,50 @@ final class AuditClosingSummary {
   final int catalogVersion;
 }
 
+/// Hasil pembuatan undangan pairing (versi UI).
+final class DeviceInvitationSummary {
+  const DeviceInvitationSummary({
+    required this.deviceId,
+    required this.deviceCode,
+    required this.allowedRole,
+    required this.warehouseId,
+    required this.deviceLabel,
+    required this.createdAt,
+    required this.fileBytes,
+  });
+
+  final String deviceId;
+  final String deviceCode;
+  final String allowedRole;
+  final String warehouseId;
+  final String? deviceLabel;
+  final String createdAt;
+
+  /// Berkas `PSRPAIR1` siap diantar ke perangkat `C&W`.
+  final Uint8List fileBytes;
+}
+
+/// Hasil impor berkas balasan `PSRPAIR2` (versi UI).
+final class DeviceConfirmationSummary {
+  const DeviceConfirmationSummary({
+    required this.deviceId,
+    required this.deviceCode,
+    required this.allowedRole,
+    required this.signPublicKeyHex,
+    required this.pairedAt,
+    required this.alreadyPaired,
+  });
+
+  final String deviceId;
+  final String deviceCode;
+  final String allowedRole;
+  final String signPublicKeyHex;
+  final String pairedAt;
+
+  /// True bila berkas yang sama diimpor lebih dari sekali.
+  final bool alreadyPaired;
+}
+
 /// Facade Menu Audit dan Batch Closing.
 class AuditService {
   AuditService({required this.session, this.clock});
@@ -152,6 +197,74 @@ class AuditService {
   List<AuditDeviceRow> devices() {
     requireCapability(session, Capability.auditBatchClosing);
     return listAuditDevices(_db);
+  }
+
+  /// Gudang aktif untuk undangan pairing perangkat baru.
+  List<AuditWarehouseRow> warehouses() {
+    requireCapability(session, Capability.auditBatchClosing);
+    return listActiveWarehouses(_db);
+  }
+
+  /// Membuat berkas undangan `PSRPAIR1` + baris `paired_devices` baru.
+  ///
+  /// Berkasi biner dikembalikan agar UI menyimpannya lewat dialog berkas;
+  /// kunci privat tidak pernah dibuat atau disimpan di aplikasi `O&A`.
+  DeviceInvitationSummary createDeviceInvitation({
+    required String deviceCode,
+    required String allowedRole,
+    required String warehouseId,
+    String? deviceLabel,
+  }) {
+    requireCapability(session, Capability.auditBatchClosing);
+    try {
+      final file = createPairingInvitation(
+        _db,
+        deviceCode: deviceCode,
+        allowedRole: allowedRole,
+        warehouseId: warehouseId,
+        deviceLabel: deviceLabel,
+        clock: clock,
+      );
+      final invitation = file.invitation;
+      invitation.pairingSecret.fillRange(0, invitation.pairingSecret.length, 0);
+      return DeviceInvitationSummary(
+        deviceId: invitation.deviceId,
+        deviceCode: invitation.deviceCode,
+        allowedRole: invitation.allowedRole,
+        warehouseId: invitation.warehouseId,
+        deviceLabel: invitation.deviceLabel,
+        createdAt: invitation.createdAt,
+        fileBytes: file.fileBytes,
+      );
+    } on SyncException catch (error) {
+      throw AuditServiceException(error.message);
+    }
+  }
+
+  /// Mengimpor berkas balasan `PSRPAIR2` dan menyimpan kunci publik.
+  Future<DeviceConfirmationSummary> importDeviceConfirmation(
+    Uint8List fileBytes,
+  ) async {
+    requireCapability(session, Capability.auditBatchClosing);
+    try {
+      final result = await importPairingConfirmation(
+        _db,
+        fileBytes,
+        clock: clock,
+      );
+      return DeviceConfirmationSummary(
+        deviceId: result.deviceId,
+        deviceCode: result.deviceCode,
+        allowedRole: result.allowedRole,
+        signPublicKeyHex: result.signPublicKeyHex,
+        pairedAt: result.pairedAt,
+        alreadyPaired: result.alreadyPaired,
+      );
+    } on SyncException catch (error) {
+      throw AuditServiceException(error.message);
+    } on CoreException catch (error) {
+      throw AuditServiceException(error.message);
+    }
   }
 
   /// Produk resmi aktif untuk pilihan "Gabungkan ke barang resmi".

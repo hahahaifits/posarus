@@ -32,6 +32,8 @@ class AuditController extends ChangeNotifier {
   bool _busy = false;
   SyncImportSummary? _lastImport;
   AuditClosingSummary? _lastClosing;
+  DeviceInvitationSummary? _lastInvitation;
+  DeviceConfirmationSummary? _lastConfirmation;
 
   final Map<String, AuditProductDecision> _decisions = {};
   final Map<String, String> _rejectedEvents = {};
@@ -46,6 +48,11 @@ class AuditController extends ChangeNotifier {
   bool get busy => _busy;
   SyncImportSummary? get lastImport => _lastImport;
   AuditClosingSummary? get lastClosing => _lastClosing;
+  DeviceInvitationSummary? get lastInvitation => _lastInvitation;
+  DeviceConfirmationSummary? get lastConfirmation => _lastConfirmation;
+
+  /// Gudang aktif untuk undangan pairing perangkat baru.
+  List<AuditWarehouseRow> warehouses() => service.warehouses();
 
   AuditDayRow? get selectedDayRow {
     for (final day in _days) {
@@ -215,6 +222,68 @@ class AuditController extends ChangeNotifier {
       _busy = false;
       notifyListeners();
     }
+  }
+
+  /// Membuat undangan `PSRPAIR1` untuk perangkat baru.
+  Future<DeviceInvitationSummary?> createInvitation({
+    required String deviceCode,
+    required String allowedRole,
+    required String warehouseId,
+    String? deviceLabel,
+  }) async {
+    if (_busy) {
+      return null;
+    }
+    _busy = true;
+    _error = null;
+    _lastInvitation = null;
+    _lastConfirmation = null;
+    notifyListeners();
+    try {
+      final invitation = service.createDeviceInvitation(
+        deviceCode: deviceCode,
+        allowedRole: allowedRole,
+        warehouseId: warehouseId,
+        deviceLabel: deviceLabel,
+      );
+      _lastInvitation = invitation;
+      _devices = service.devices();
+      return invitation;
+    } on DomainException catch (error) {
+      _error = error.message;
+    } catch (_) {
+      _error = 'Undangan perangkat tidak dapat dibuat. Coba lagi.';
+    } finally {
+      _busy = false;
+      notifyListeners();
+    }
+    return null;
+  }
+
+  /// Mengimpor berkas balasan `PSRPAIR2` lalu memperbarui daftar perangkat.
+  Future<DeviceConfirmationSummary?> importConfirmation(Uint8List bytes) async {
+    if (_busy) {
+      return null;
+    }
+    _busy = true;
+    _error = null;
+    _lastInvitation = null;
+    _lastConfirmation = null;
+    notifyListeners();
+    try {
+      final confirmation = await service.importDeviceConfirmation(bytes);
+      _lastConfirmation = confirmation;
+      _devices = service.devices();
+      return confirmation;
+    } on DomainException catch (error) {
+      _error = error.message;
+    } catch (_) {
+      _error = 'Balasan perangkat tidak dapat diimpor. Coba lagi.';
+    } finally {
+      _busy = false;
+      notifyListeners();
+    }
+    return null;
   }
 
   /// Hari kerja yang memuat peristiwa baru impor (atau tetap hari terpilih).
