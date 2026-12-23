@@ -112,9 +112,11 @@ Skema lengkap ada di `docs/schema_v2.sql`; ringkasannya di
    `temp_entity_aliases`, `applied_events`, `paired_devices`,
    `batch_closings`. Paket `C&W` hanya boleh menulis ke lapisan ini. Buku besar
    dan master resmi ditulis oleh prosedur Batch Closing dalam **satu** DB
-   transaction, setelah audit ulang. DDL v005 sudah masuk migrator (Fase B) dan
-   mesin replay/audit/rollback ada di `lib/domain/sync/` (Fase C); entry point
-   dan UI `O&A`/`C&W` belum ada (Fase D–F).
+   transaction, setelah audit ulang. DDL v005 sudah masuk migrator (Fase B),
+   mesin replay/audit/rollback ada di `lib/domain/sync/` (Fase C), berkas temp
+   + POS offline `C&W` ada sejak Fase D, Menu Audit/Tutup Buku `O&A` sejak Fase
+   E, dan pairing perangkat + dua entry point (`main_owner.dart`, `main_cw.dart`)
+   sejak Fase F. Sisa Fase F: `flutter build` dua aplikasi + uji fisik.
 
 Cache turunan:
 

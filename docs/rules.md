@@ -468,10 +468,12 @@ izin menambah kode native kustom ke proyek.
 
 Aturan di bawah berlaku sebagai target track **Pemisahan 2 Aplikasi**
 (`docs/PROGRESS.md`). Fase A (dokumen), Fase B (skema v005 + lapisan
-kripto `Ed25519`/`PSREV01`), dan Fase C (mesin replay + audit ulang +
-rollback di `lib/domain/sync/`) sudah selesai; implementasi bertahap A -> F.
+kripto `Ed25519`/`PSREV01`), Fase C (mesin replay + audit ulang + rollback di
+`lib/domain/sync/`), Fase D (berkas temp + POS offline `C&W`), Fase E (Menu
+Audit/Tutup Buku `O&A`), dan Fase F (pairing `PSRPAIR1/2` + dua entry point)
+sudah selesai di repo; sisa Fase F = build dua aplikasi + uji fisik.
 Kode/skema v005 hanya boleh ada sejak Fase B; pemanggil alur impor/closing
-(entry point `O&A`/`C&W`, UI) baru ada sejak Fase D-E.
+(entry point `O&A`/`C&W`, UI) baru ada sejak Fase D-F.
 
 ### 20.1 Topologi dan batas data
 

@@ -1015,13 +1015,14 @@ Versi rilis ini `0.12.0-alpha+11` (`versionName='0.12.0-alpha'`,
   perangkat (belum diuji fisik). Build rilis `0.12.0-alpha+11` (APK
   `--split-per-abi` + Windows) sudah dibuat di repo.
 
-## ⬜ Track Pemisahan 2 Aplikasi (`feat/q-Version`) — O&A + C&W (Fase A–E selesai di repo, Fase F belum) (23 Des 2026)
+## ⬜ Track Pemisahan 2 Aplikasi (`feat/q-Version`) — O&A + C&W (Fase A–F selesai di repo kecuali uji fisik/build) (23 Des 2026)
 
 Status: **⬜ Fase A (dokumen) + Fase B (skema v005 + lapisan kripto + tes) +
 Fase C (mesin replay + audit ulang + rollback) + Fase D (berkas temp `C&W` +
 POS offline + staf lokal) + Fase E (Menu Audit `O&A` + impor amplop + Batch
-Closing + sinkron balik katalog) selesai di `feat/q-Version`;
-belum ada entry point/pairing perangkat (Fase F).** Track ini
+Closing + sinkron balik katalog) + Fase F (pairing Ed25519 `PSRPAIR1/2`,
+dua entry point, layar pairing/PIN `C&W`, dialog undangan `O&A`) selesai di
+repo; sisa Fase F: `flutter build` dua aplikasi + uji fisik Infinix Hot 40i.** Track ini
 **terpisah dari Bagian 0–10** dan **tidak memakai nomor Bagian**: Bagian 9 tetap
 dipesan `Pasca-v1.0` untuk Sistem hutang/kasbon. `0.12.0-alpha+11` tetap **▶**
 sampai uji fisik Infinix Hot 40i + merge selesai; track ini tidak membuka atau
@@ -1253,6 +1254,70 @@ admin saat closing.
   seperti Fase C/D; lolos sendiri 94 dtk, beban suite paralel, bukan regresi
   Fase E). `flutter analyze` bersih.
 
+#### Fase F — hasil yang sudah ditulis (23 Des 2026, pairing + dua entry point)
+
+- `lib/core/crypto/pairing_envelope.dart` — berkas pasangan `PSRPAIR1`
+  (undangan: `device_id`, `device_code`, `allowed_role`, `warehouse_id`,
+  `device_label`, `pairing_secret` 32 byte heks, `created_at`) dan `PSRPAIR2`
+  (balasan: kunci publik Ed25519 + HMAC-SHA256 atas body kanonik tanpa
+  `hmac_sha256`). Batas berkas 256 KiB; magic/versi/panjang/hex/HMAC divalidasi
+  sebelum body dipakai. `readPairingFileBody` hanya membaca body tanpa
+  mempercayainya.
+- `lib/core/crypto/signing_key_store.dart` — antarmuka `DeviceSigningKeyStore`
+  (`readSeedHex`/`writeSeed`/`clear`) + `readDeviceSigningKey`/
+  `writeDeviceSigningKey`; seed 32 byte hanya ada di perangkat. Adapter
+  `lib/domain/services/flutter_secure_storage_device_signing_store.dart`
+  memakai `flutter_secure_storage` (namespace `posarus.device.signing.seed.v1`).
+- `lib/domain/sync/pairing.dart` — `createPairingInvitation` (baris
+  `paired_devices` baru + audit `device_invited`, kunci publik masih NULL;
+  menolak kode/peran/gudang tidak sah) dan `importPairingConfirmation`
+  (verifikasi HMAC, perangkat asing/dicabut ditolak, simpan
+  `sign_public_key` + `paired_at` + audit `device_paired`; impor ganda
+  `alreadyPaired` tanpa baris audit baru).
+- `lib/domain/sync/cw_pairing.dart` — `pairCwDevice` membuat kunci Ed25519
+  (atau memakai seed yang ada), memverifikasi peran berkas = peran undangan,
+  menulis identitas ke `local_settings` temp (`device_id`, `device_code`,
+  `warehouse_id`, `sign_public_key`, `pairing_secret`, `allowed_role`,
+  `paired_at`), lalu menyegel `PSRPAIR2`. `readCwDeviceIdentity`/
+  `readCwPairingSecretHex` dipakai layar `C&W`.
+- `lib/domain/services/cw_device_service.dart` + `cw_environment.dart` —
+  facade `C&W`: `device()`, `pair()`, `staff()`, `sessionPolicy()`,
+  `catalogVersion()`, `verifyPin`, `setStaffPin`, plus
+  `loadDefaultCwEnvironment`/`openCwTemp` (Keystore bila tersedia, kata sandi
+  bila tidak). `lib/features/` hanya impor `domain/services/`.
+- `lib/features/pairing/pairing_file_io.dart` — abstraksi `PairingFileIo`
+  (`file_selector`, batas 256 KiB, nama berkas Android SAF ditampilkan
+  sebagai nama pendek) dan `device_invitation_dialog.dart` — dialog kode 4
+  huruf/angka, peran Kasir/Gudang, gudang aktif, nama perangkat.
+- `lib/features/audit/audit_screen.dart` — kartu "Perangkat" dengan tombol
+  "Pasangkan perangkat" (buat `PSRPAIR1` lalu simpan berkas) dan "Impor
+  balasan" (`PSRPAIR2`); `audit_queries.listActiveWarehouses` menyuplai
+  pilihan gudang. Kunci privat tidak pernah dibuat di aplikasi `O&A`.
+- `lib/features/cw/cw_gate.dart` — aplikasi `C&W`: pilih peran -> buka berkas
+  temp (Keystore/kata sandi) -> pairing bila belum -> PIN staf lokal -> beranda
+  peran (staf, kode perangkat, katalog, batas sesi; Ganti Staf/Kunci).
+  Setiap peran memakai berkas temp sendiri; DB Utama tidak pernah dibuka.
+- `lib/main_owner.dart` + `lib/main_cw.dart` — dua entry point Flutter.
+  `lib/main.dart` tetap mengekspor `main_owner.dart` agar `flutter run`/
+  `flutter build` tanpa `-t` membangun aplikasi Pemilik; aplikasi Kasir/Gudang
+  dibangun dengan `-t lib/main_cw.dart`.
+- Tes baru 21: `test/crypto/pairing_envelope_test.dart` (7),
+  `test/domain/sync/pairing_test.dart` (7), `test/domain/device_signing_store_test.dart`
+  (4), `test/features/cw_gate_test.dart` (2 — pilih peran/buka berkas/pairing,
+  pairing lalu PIN staf -> beranda -> Ganti Staf), dan
+  `test/features/pairing_ui_test.dart` (1 — Menu Audit membuat undangan,
+  perangkat `C&W` membalas, Audit mengimpor balasan).
+- Suite penuh **707 tes**: 704 lolos + 3 timeout `auth_meta_test` (`slot
+  recovery`, `password lama gagal`, `rotasi DEK` — tes KDF 600.000 yang sama
+  seperti Fase C/D/E; lolos sendiri 14/14 dalam 86 dtk, beban suite paralel,
+  bukan regresi Fase F). `flutter analyze` bersih.
+- **Belum:** `flutter build apk`/Windows untuk kedua entry point dan uji fisik
+  Infinix Hot 40i (pemilik diminta memutuskan sebelum build). Android sekarang
+  masih satu `applicationId`/label (`com.posarus.app`, "Posarus") dan Windows
+  satu nama exe; pemisahan nama/`applicationId`/flavor butuh keputusan pemilik
+  (konfigurasi build, bukan kode native). Versi tetap
+  **`0.13.0-alpha+12`** sampai Fase F/merge (keputusan pemilik).
+
 #### Sinkronisasi dokumen terkunci RBAC `auditBatchClosing` (izin pemilik 23 Des 2026)
 
 - Fase E menambah `Capability.auditBatchClosing` (Pemilik + Admin) tetapi tiga
@@ -1343,6 +1408,16 @@ admin saat closing.
   `sent_events` tanpa uang tetap ada.
 - Cloud sync (fase lanjut) memerlukan izin `INTERNET` + notifikasi otomatis:
   butuh ADR baru saat itu, tidak boleh ditambahkan diam-diam.
+
+#### 5. Layar POS/katalog `C&W` belum ada (Fase F baru gate + pairing)
+- Fase D menulis layanan `postCwSale`/`postCwPurchase`/`postCwVoidSale`, tetapi
+  layar POS yang ada (`lib/features/pos/`) memakai DB Utama dan tidak boleh
+  dibuka aplikasi `C&W`.
+- Fase F selesai di repo hanya untuk alur perangkat: pilih peran, buka berkas
+  temp, pairing, PIN staf lokal, beranda ringkas (staf/kode/katalog/sesi).
+- Sisa yang perlu keputusan pemilik: layar katalog + kasir + Gudang `C&W`,
+  pendaftaran staf lokal dari `O&A` (ID/nama/peran), dan alur antar amplop
+  `PSREV01` dari beranda `C&W`.
 
 ### Keputusan terkunci Q1–Q8 (ADR `0006` diterima sebagian, 23 Des 2026)
 

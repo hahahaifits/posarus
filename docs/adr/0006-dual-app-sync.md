@@ -1,10 +1,12 @@
 # ADR 0006: Pemisahan 2 aplikasi (`O&A` & `C&W`) + skema DB temp
 
 - **Status:** Diterima sebagian (Fase A dokumen + Fase B skema/kripto + Fase C
-  replay engine, 23 Desember 2026). **Belum ada alur UI/entry point**; DDL v005
-  sudah masuk `docs/schema_v2.sql` + migrator, lapisan tanda tangan/amplop ada di
+  replay engine + Fase D berkas temp `C&W` + Fase E Menu Audit `O&A` + Fase F
+  pairing/entry point, 23 Desember 2026). **Sisa Fase F:** `flutter build` dua
+  aplikasi + uji fisik Infinix Hot 40i; belum ada klaim rilis. DDL v005 sudah
+  masuk `docs/schema_v2.sql` + migrator, lapisan tanda tangan/amplop ada di
   `lib/core/crypto/`, mesin replay + audit ulang + rollback ada di
-  `lib/domain/sync/`. Fase D-F belum dimulai.
+  `lib/domain/sync/`.
 - **Tanggal:** 23 Desember 2026
 - **Rujukan:** `docs/PROGRESS.md` "Track Pemisahan 2 Aplikasi"; `docs/rules.md`
   §20; `docs/architecture.md` §1, §2, §3, §4, §10, §11; `docs/schema_v2.sql`
@@ -70,12 +72,16 @@ kasir/gudang hanya memegang katalog + antrean peristiwa.
      `device_id`, `device_code`, `allowed_role`, `warehouse_id`,
      `pairing_secret` (32 byte acak), dan `device_label`.
   2. `C&W` mengimpor berkas itu, membuat pasangan kunci Ed25519, menyimpan
-     privat di vault perangkat (Android Keystore / berkas terbungkus di
-     Windows), lalu menulis `PSRPAIR2` berisi kunci publik + HMAC-SHA256 atas
-     payload dengan `pairing_secret`.
+     privat di penyimpanan aman perangkat (`flutter_secure_storage`: Android
+     Keystore / Windows Credential Manager), lalu menulis `PSRPAIR2` berisi
+     kunci publik + HMAC-SHA256 atas payload dengan `pairing_secret`.
   3. `O&A` mengimpor `PSRPAIR2`, memverifikasi HMAC, menyimpan kunci publik,
      mengisi `paired_at`. `pairing_secret` tetap di DB Utama (terenkripsi
      SQLCipher) sebagai kunci amplop.
+     Catatan implementasi Fase F: berkas temp `C&W` juga menyimpan salinan
+     `pairing_secret` di `local_settings` (SQLCipher, DEK perangkat) karena
+     perangkat harus menyegel `PSREV01` saat masih offline; DB Utama tetap
+     pemilik otoritatif dan salinan temp tidak pernah dikirim ke perangkat lain.
 - `device_code` wajib unik antar-`paired_devices` **dan** terhadap
   `settings.device_code` perangkat `O&A` (validasi domain, bukan `CHECK` lintas
   tabel).
@@ -249,9 +255,11 @@ diukur di Infinix `X6528B` dan konstanta PIN `C&W` dikunci 25.000 iterasi;
 AT-08/AT-09 terbukti di tes; berkas temp + POS offline `C&W` terbukti di tes;
 Menu Audit `O&A` + impor amplop + Batch Closing + sinkron balik katalog
 terbukti di tes, termasuk siklus penuh AT-07 tanpa pairing fisik karena kunci
-publik perangkat ditanam di tes). **F belum dimulai**; siklus pairing
-sungguhan (Ed25519 di perangkat + `PSRPAIR1/2`) dan build dua entry point
-menunggu Fase F.
+publik perangkat ditanam di tes). **F ⬜ sebagian:** pairing `PSRPAIR1/2`
+(Ed25519 + HMAC), dua entry point (`main_owner.dart`, `main_cw.dart`), layar
+pairing/PIN/beranda `C&W`, dan dialog undangan di Menu Audit sudah ada serta
+lolos tes repo; sisa pintu keluar F = `flutter build` dua aplikasi + uji fisik
+Infinix Hot 40i.
 
 Versi: perubahan besar, **`0.13.0-alpha+12`** (dikunci pemilik 23 Des 2026).
 
