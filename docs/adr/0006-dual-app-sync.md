@@ -2,8 +2,9 @@
 
 - **Status:** Diterima sebagian (Fase A dokumen + Fase B skema/kripto + Fase C
   replay engine + Fase D berkas temp `C&W` + Fase E Menu Audit `O&A` + Fase F
-  pairing/entry point, 23 Desember 2026). **Sisa Fase F:** `flutter build` dua
-  aplikasi + uji fisik Infinix Hot 40i; belum ada klaim rilis. DDL v005 sudah
+  pairing/entry point, 23 Desember 2026). **Sisa Fase F:** uji fisik Infinix
+  Hot 40i; dua APK Android + build Windows (satu aplikasi, scheme/root
+  berbeda) sudah dibuat, belum ada klaim rilis. DDL v005 sudah
   masuk `docs/schema_v2.sql` + migrator, lapisan tanda tangan/amplop ada di
   `lib/core/crypto/`, mesin replay + audit ulang + rollback ada di
   `lib/domain/sync/`.
@@ -45,8 +46,9 @@ kasir/gudang hanya memegang katalog + antrean peristiwa.
 
 - Satu repo, dua entry point (`lib/main_owner.dart`, `lib/main_cw.dart`) + satu
   modul inti bersama agar aturan integer, UUIDv7, UTC, SQLCipher, dan
-  `divRoundHalfUp` tidak terduplikasi. Detail build (2 `applicationId` Android,
-  nama exe Windows) dibahas di Fase F; konfigurasi build bukan kode native.
+  `divRoundHalfUp` tidak terduplikasi. Detail build (Android: 2
+  `applicationId`/flavor; Windows: satu aplikasi `posarus.exe` dengan scheme +
+  root build berbeda) dibahas di Fase F; konfigurasi build bukan kode native.
 - `C&W` **tidak pernah** menyimpan DEK DB Utama, `stock_value`, `last_cost`,
   laba, laporan omzet, cadangan `.enc`, Pengaturan toko, atau kelola staf.
 - Satu perangkat `C&W` boleh dipakai bergantian dua peran **asal beda akun**:
@@ -247,7 +249,7 @@ Paket `C&W` **tidak pernah** menulis langsung ke `products`, `product_units`,
 | C | `lib/domain/sync/`: replay engine + audit ulang + rollback | AT-08/AT-09 lolos dengan vektor terkunci |
 | D | `C&W`: berkas temp, POS offline, `pending_events`, `local_staff` | AT-07 (izin peran + revoked) + uji POS |
 | E | `O&A`: Menu Audit, Batch Closing, sinkron balik | AT-07 siklus penuh + AT-09 |
-| F | Pairing/kunci perangkat, build 2 aplikasi, uji fisik | Uji fisik Infinix + `flutter build` kedua entry point |
+| F | Pairing/kunci perangkat, build (Android 2 APK, Windows satu aplikasi/scheme), uji fisik | Uji fisik Infinix + `flutter build` kedua entry point |
 
 Status 23 Des 2026: **A ✅, B ✅, C ✅, D ✅, E ✅** (tes `test/db` +
 `test/crypto` + `test/domain/sync` + berkas temp `C&W` lolos; spike KDF sudah
@@ -258,10 +260,11 @@ terbukti di tes, termasuk siklus penuh AT-07 tanpa pairing fisik karena kunci
 publik perangkat ditanam di tes). **F ⬜ sebagian:** pairing `PSRPAIR1/2`
 (Ed25519 + HMAC), dua entry point (`main_owner.dart`, `main_cw.dart`), layar
 pairing/PIN/beranda `C&W`, dan dialog undangan di Menu Audit sudah ada serta
-lolos tes repo; sisa pintu keluar F = `flutter build` dua aplikasi + uji fisik
-Infinix Hot 40i.
+lolos tes repo; dua APK Android dan dua build Windows (satu aplikasi, scheme/root
+berbeda) sudah dibuat; sisa pintu keluar F = uji fisik Infinix Hot 40i.
 
-Versi: perubahan besar, **`0.13.0-alpha+12`** (dikunci pemilik 23 Des 2026).
+Versi: perubahan besar, **`0.14.0-alpha+13`** (disetujui pemilik 23 Des 2026;
+build number +1).
 
 ## Konsekuensi
 

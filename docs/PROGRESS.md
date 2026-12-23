@@ -1015,14 +1015,17 @@ Versi rilis ini `0.12.0-alpha+11` (`versionName='0.12.0-alpha'`,
   perangkat (belum diuji fisik). Build rilis `0.12.0-alpha+11` (APK
   `--split-per-abi` + Windows) sudah dibuat di repo.
 
-## ⬜ Track Pemisahan 2 Aplikasi (`feat/q-Version`) — O&A + C&W (Fase A–F selesai di repo kecuali uji fisik/build) (23 Des 2026)
+## ⬜ Track Pemisahan 2 Aplikasi (`feat/q-Version`) — O&A + C&W (Fase A–F selesai di repo, sisa uji fisik) (23 Des 2026)
 
 Status: **⬜ Fase A (dokumen) + Fase B (skema v005 + lapisan kripto + tes) +
 Fase C (mesin replay + audit ulang + rollback) + Fase D (berkas temp `C&W` +
 POS offline + staf lokal) + Fase E (Menu Audit `O&A` + impor amplop + Batch
 Closing + sinkron balik katalog) + Fase F (pairing Ed25519 `PSRPAIR1/2`,
 dua entry point, layar pairing/PIN `C&W`, dialog undangan `O&A`) selesai di
-repo; sisa Fase F: `flutter build` dua aplikasi + uji fisik Infinix Hot 40i.** Track ini
+repo. Build debug sudah dibuat: dua APK Android (`app-owner-debug.apk`,
+`app-cw-debug.apk`) dan Windows satu aplikasi `posarus.exe` di
+`build/windows/x64/owner` + `build/windows/x64/cw`. Sisa Fase F: uji fisik
+Infinix Hot 40i.** Track ini
 **terpisah dari Bagian 0–10** dan **tidak memakai nomor Bagian**: Bagian 9 tetap
 dipesan `Pasca-v1.0` untuk Sistem hutang/kasbon. `0.12.0-alpha+11` tetap **▶**
 sampai uji fisik Infinix Hot 40i + merge selesai; track ini tidak membuka atau
@@ -1299,8 +1302,20 @@ admin saat closing.
   Setiap peran memakai berkas temp sendiri; DB Utama tidak pernah dibuka.
 - `lib/main_owner.dart` + `lib/main_cw.dart` — dua entry point Flutter.
   `lib/main.dart` tetap mengekspor `main_owner.dart` agar `flutter run`/
-  `flutter build` tanpa `-t` membangun aplikasi Pemilik; aplikasi Kasir/Gudang
-  dibangun dengan `-t lib/main_cw.dart`.
+  `flutter build` tanpa `-t` membangun aplikasi Pemilik.
+- Konfigurasi dua aplikasi (disetujui pemilik 23 Des 2026):
+  - Android: flavor `owner` (`applicationId com.posarus.app`, label
+    "Posarus") dan `cw` (`com.posarus.cw`, label "Posarus Kasir dan Gudang");
+    `default-flavor: owner` di `pubspec.yaml` membuat perintah tanpa
+    `--flavor` tetap membangun O&A.
+  - Windows: **tetap satu aplikasi** (`posarus.exe`); flavor hanya memisahkan
+    scheme + root build (`build/windows/x64/owner` vs
+    `build/windows/x64/cw`), bukan nama executable. Tidak ada perubahan
+    CMake/native proyek.
+  - Perintah build: `flutter build apk --flavor owner -t lib/main_owner.dart`,
+    `flutter build apk --flavor cw -t lib/main_cw.dart`,
+    `flutter build windows -t lib/main_owner.dart`,
+    `flutter build windows --flavor cw -t lib/main_cw.dart`.
 - Tes baru 21: `test/crypto/pairing_envelope_test.dart` (7),
   `test/domain/sync/pairing_test.dart` (7), `test/domain/device_signing_store_test.dart`
   (4), `test/features/cw_gate_test.dart` (2 — pilih peran/buka berkas/pairing,
@@ -1311,12 +1326,23 @@ admin saat closing.
   recovery`, `password lama gagal`, `rotasi DEK` — tes KDF 600.000 yang sama
   seperti Fase C/D/E; lolos sendiri 14/14 dalam 86 dtk, beban suite paralel,
   bukan regresi Fase F). `flutter analyze` bersih.
-- **Belum:** `flutter build apk`/Windows untuk kedua entry point dan uji fisik
-  Infinix Hot 40i (pemilik diminta memutuskan sebelum build). Android sekarang
-  masih satu `applicationId`/label (`com.posarus.app`, "Posarus") dan Windows
-  satu nama exe; pemisahan nama/`applicationId`/flavor butuh keputusan pemilik
-  (konfigurasi build, bukan kode native). Versi tetap
-  **`0.13.0-alpha+12`** sampai Fase F/merge (keputusan pemilik).
+- Build debug berhasil 23 Des 2026:
+  `flutter build apk --debug --flavor owner -t lib/main_owner.dart` ->
+  `build/app/outputs/flutter-apk/app-owner-debug.apk`;
+  `flutter build apk --debug --flavor cw -t lib/main_cw.dart` ->
+  `app-cw-debug.apk`; `flutter build windows --debug -t lib/main_owner.dart`
+  -> `build/windows/x64/owner/runner/Debug/posarus.exe`;
+  `flutter build windows --debug --flavor cw -t lib/main_cw.dart` ->
+  `build/windows/x64/cw/runner/Debug/posarus.exe` (satu nama aplikasi Windows,
+  scheme/root berbeda).
+- Verifikasi akhir 23 Des 2026: `flutter analyze` bersih; suite penuh **707
+  tes lolos** (`flutter test --timeout 120s`) setelah artefak build lama
+  dibersihkan (disk C: sempat penuh, bukan regresi kode).
+- **Versi `0.14.0-alpha+13`** (perubahan besar, build number +1) —
+  **disetujui pemilik 23 Des 2026**; `pubspec.yaml` (`0.14.0-alpha+13`),
+  `kAppVersion` (`0.14.0-alpha`), dan tes versi terkait disinkronkan.
+- **Belum:** uji fisik Infinix Hot 40i (pemilik memilih build + uji fisik
+  sebelum layar POS `C&W`).
 
 #### Sinkronisasi dokumen terkunci RBAC `auditBatchClosing` (izin pemilik 23 Des 2026)
 

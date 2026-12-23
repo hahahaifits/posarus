@@ -122,9 +122,21 @@ flutter test --timeout 120s
 ### Build Debug Versions
 
 ```bash
-flutter build apk --debug
-flutter build windows --debug
+# Aplikasi O&A (Pemilik/Admin, DB Utama) - flavor baku.
+flutter build apk --debug --flavor owner -t lib/main_owner.dart
+flutter build windows --debug -t lib/main_owner.dart
+
+# Aplikasi C&W (Kasir/Gudang, berkas temp).
+flutter build apk --debug --flavor cw -t lib/main_cw.dart
+flutter build windows --debug --flavor cw -t lib/main_cw.dart
 ```
+
+> Android memakai dua `applicationId` terpisah (flavor `owner`/`cw`), sehingga
+> kedua aplikasi bisa terpasang berdampingan. Tanpa `--flavor`, pubspec
+> `default-flavor: owner` membuat Flutter membangun aplikasi O&A.
+>
+> Windows tetap satu aplikasi (`posarus.exe`); flavor hanya memisahkan scheme +
+> root build (`build/windows/x64/owner` dan `build/windows/x64/cw`).
 
 > Android release builds require the appropriate signing configuration.
 
