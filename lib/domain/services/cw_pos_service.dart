@@ -434,19 +434,32 @@ Future<CwPurchaseResult> postCwPurchase(
       );
       continue;
     }
-    if (newProduct == null ||
-        !newProduct.units.any((unit) => unit.tempUnitId == input.tempUnitId)) {
+    if (newProduct == null) {
       throw const DomainValidationException(
         'Satuan sementara tidak ada di usulan barang baru.',
+      );
+    }
+    final proposed = newProduct.units
+        .where((unit) => unit.tempUnitId == input.tempUnitId)
+        .toList();
+    if (proposed.isEmpty) {
+      throw const DomainValidationException(
+        'Satuan sementara tidak ada di usulan barang baru.',
+      );
+    }
+    final unit = proposed.first;
+    if (unit.conversionFactor != input.conversionFactor) {
+      throw const DomainValidationException(
+        'Faktor satuan sementara tidak cocok dengan usulan barang baru.',
       );
     }
     resolved.add(
       _ResolvedPurchaseLine(
         lineNo: lineNo,
         tempProductId: input.tempProductId,
-        tempUnitId: input.tempUnitId,
-        unitName: input.unitName,
-        conversionFactor: input.conversionFactor,
+        tempUnitId: unit.tempUnitId,
+        unitName: unit.name,
+        conversionFactor: unit.conversionFactor,
         qty: input.qty,
         unitPrice: input.unitPrice,
       ),
@@ -560,6 +573,8 @@ Future<CwVoidResult> postCwVoidSale(
   _requireStaff(db, request.staffId, role: 'cashier');
   final reason = requireNonEmpty(request.reason, 'reason');
   final ref = requireNonEmpty(request.voidRefId, 'voidRefId');
+  final deviceId = requireNonEmpty(request.deviceId, 'deviceId');
+  final warehouseId = requireNonEmpty(request.warehouseId, 'warehouseId');
   final refRows = db.select(
     "SELECT event_type, business_date FROM pending_events WHERE event_id = ?",
     [ref],
@@ -581,16 +596,21 @@ Future<CwVoidResult> postCwVoidSale(
     );
   }
   final zoned = _storeContext(db, createdAt);
+  if ((refRows.first['business_date'] as String) != zoned.businessDate) {
+    throw const DomainValidationException(
+      'void_sale hanya untuk penjualan hari kerja yang sama.',
+    );
+  }
 
   return db.inAsyncTransaction(() async {
     final eventId = idGen.nextId();
     final payload = _canonicalEvent(
       eventId: eventId,
-      deviceId: request.deviceId,
+      deviceId: deviceId,
       eventType: 'void_sale',
       businessDate: zoned.businessDate,
       createdAt: createdAt,
-      warehouseId: request.warehouseId,
+      warehouseId: warehouseId,
       staffId: request.staffId,
       voidRefId: ref,
       reason: reason,
@@ -602,12 +622,12 @@ Future<CwVoidResult> postCwVoidSale(
       'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       [
         eventId,
-        request.deviceId,
+        deviceId,
         'void_sale',
         zoned.businessDate,
         createdAt,
         formatUtcIso8601(effectiveClock.nowUtc()),
-        request.warehouseId,
+        warehouseId,
         request.staffId,
         ref,
         reason,

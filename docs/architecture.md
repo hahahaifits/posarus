@@ -363,6 +363,9 @@ dan cloud sync.
   `foreign_keys`, lalu `PRAGMA foreign_key_check`.
 - Migrasi dan perubahan skema harus memperbarui `docs/schema_v2.sql` dan
   `docs/schema_v2.md` dalam commit yang sama.
+- Berkas temp `C&W` (`cashier.db`, `warehouse.db`) punya jalur skema sendiri di
+  `lib/core/db/temp/` dengan `PRAGMA user_version` terpisah; `docs/schema_v2.sql`
+  tetap sumber utama **DB Utama** saja.
 
 ## 10. Fitur/modul yang ditunda
 

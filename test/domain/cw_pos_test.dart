@@ -278,6 +278,53 @@ void main() {
     expect(result.eventId, isNotEmpty);
   });
 
+  test('postCwPurchase menolak faktor baris beda dengan usulan', () async {
+    final db = openCwDb(warehousePath);
+    addTearDown(db.close);
+    seedCwSettings(db, role: 'warehouse', deviceCode: 'GDG1');
+    _insertStaff(db, id: 'st-gdg', name: 'Gudang', role: 'warehouse');
+
+    await expectLater(
+      postCwPurchase(
+        db,
+        const CwPurchaseRequest(
+          deviceId: 'dev-gdg',
+          staffId: 'st-gdg',
+          warehouseId: 'wh-01',
+          totalBayar: 240000,
+          newProduct: CwNewProductInput(
+            tempProductId: 'tmp-kopi',
+            name: 'Kopi Kapal Api',
+            units: [
+              CwNewUnitInput(
+                tempUnitId: 'tmp-kopi-renceng',
+                name: 'renceng',
+                conversionFactor: 1,
+                isBaseUnit: true,
+              ),
+            ],
+          ),
+          lines: [
+            CwPurchaseLineInput(
+              tempProductId: 'tmp-kopi',
+              tempUnitId: 'tmp-kopi-renceng',
+              unitName: 'renceng',
+              conversionFactor: 12,
+              qty: 3,
+              unitPrice: 66667,
+            ),
+          ],
+        ),
+        clock: clock,
+      ),
+      throwsA(isA<DomainValidationException>()),
+    );
+    expect(
+      db.select('SELECT COUNT(*) AS c FROM catalog_products').first['c'],
+      0,
+    );
+  });
+
   test('postCwPurchase menolak berkas kasir', () async {
     final db = openCwDb(cashierPath);
     addTearDown(db.close);
@@ -369,6 +416,21 @@ void main() {
       0,
     );
 
+    await expectLater(
+      postCwVoidSale(
+        db,
+        CwVoidRequest(
+          deviceId: 'dev-ksr',
+          staffId: 'st-ksr',
+          warehouseId: 'wh-01',
+          voidRefId: sale.eventId,
+          reason: 'Hari lain',
+          createdAt: '2026-12-24T04:00:00.000Z',
+        ),
+        clock: clock,
+      ),
+      throwsA(isA<DomainValidationException>()),
+    );
     await expectLater(
       postCwVoidSale(
         db,

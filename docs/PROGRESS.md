@@ -1164,13 +1164,18 @@ admin saat closing.
   `postCwPurchase` (+ satu usulan barang baru `local_temp`), `postCwVoidSale`.
   Hanya menulis `pending_events` + lines; nomor invoice dari kode perangkat +
   zona toko + `last_invoice_seq`; `payload_sha256` kanonik; berkas kasir
-  menolak pembelian dan berkas Gudang menolak penjualan.
+  menolak pembelian dan berkas Gudang menolak penjualan; void hanya untuk
+  penjualan hari kerja yang sama dan faktor satuan sementara wajib cocok
+  dengan usulan barang baru.
 - `lib/core/crypto/pin_service.dart` — `createPin`/`verifyPin` menerima
   `iterations` (baku 600.000) agar PIN `C&W` bisa memakai 25.000.
-- Tes baru 27: `test/db/temp_database_test.dart` (8),
-  `test/domain/cw_pos_test.dart` (6), `test/domain/cw_local_staff_test.dart`
+- Tes baru 28: `test/db/temp_database_test.dart` (8),
+  `test/domain/cw_pos_test.dart` (7), `test/domain/cw_local_staff_test.dart`
   (7), `test/domain/cw_temp_db_service_test.dart` (6). `flutter analyze`
   bersih; seluruh tes baru lolos.
+- Suite penuh **663 tes**: 662 lolos + 1 timeout `auth_meta_test` (tes KDF
+  600.000 yang sama seperti Fase C; lolos sendiri 90 dtk, beban suite paralel,
+  bukan regresi Fase D).
 
 ### Backlog khusus Track Pemisahan 2 Aplikasi (koreksi audit pemilik, 23 Des 2026)
 
