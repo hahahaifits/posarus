@@ -1066,8 +1066,10 @@ admin saat closing.
   `sync_envelope.dart` (`PSREV01`: magic + versi + u32 header + header JSON +
   nonce/ciphertext/tag + signature; AAD mengikat header; batas 1 MiB header /
   64 MiB berkas; HKDF info `posarus.sync.envelope.v1`).
-- `spike/pin_kdf_bench.dart` — mengukur PBKDF2 25k/50k/100k, default 3 putaran;
-  **belum dijalankan di perangkat** (angka final Q4 tetap menunggu).
+- `spike/pin_kdf_bench.dart` + `spike/pin_kdf_bench_android.dart` — mengukur
+  PBKDF2 25k/50k/100k (CLI dan layar Flutter). **Sudah diukur 23 Des 2026 di
+  Infinix Hot 40i `X6528B`** (release): 949 ms / 1.900 ms / 3.803 ms; usul
+  konstanta 25k menunggu keputusan pemilik (lihat Backlog Q4).
 - Tes baru `test/crypto/device_signing_test.dart`, `sync_envelope_test.dart`
   (pemalsuan header/body/signature/secret ditolak pada langkah pertama).
 - Total suite 624 tes (11 tes baru). `test/db` 69 tes + `test/crypto` lolos;
@@ -1098,9 +1100,25 @@ admin saat closing.
   tidak mungkin dicapai oleh 25k/50k/100k.
 - Model linier dari angka itu: **25k ≈ 528 ms (0,53 dtk)**, **50k ≈ 1.056 ms
   (1,06 dtk)**, **100k ≈ 2.111 ms (2,11 dtk)**.
-- **Keputusan: pita diterima 500–2.000 ms.** Konstanta final menunggu spike
-  `spike/pin_kdf_bench.dart` di perangkat (25k/50k/100k). Iterasi tidak boleh
-  diturunkan diam-diam sebelum angka perangkat ada.
+- **Keputusan: pita diterima 500–2.000 ms.** Konstanta final menunggu spike di
+  perangkat (25k/50k/100k). Jalankan lewat Flutter agar angka tampil di layar
+  dan log:
+  `flutter run -d <id> -t spike/pin_kdf_bench_android.dart` (setara CLI:
+  `dart run spike/pin_kdf_bench.dart`). Iterasi tidak boleh diturunkan
+  diam-diam sebelum angka perangkat ada.
+- **Hasil ukur 23 Des 2026 (release, Infinix Hot 40i `X6528B`, Android 13/SDK
+  33, 5 putaran):**
+
+  | Iterasi | Rata-rata | Min | Maks | Pita 500–2.000 ms |
+  |---|---|---|---|---|
+  | 25.000 | **949,4 ms** | 905 | 966 | ya |
+  | 50.000 | **1.900,2 ms** | 1.898 | 1.903 | ya (batas atas) |
+  | 100.000 | **3.803,2 ms** | 3.802 | 3.804 | tidak |
+
+  Model linier dari angka `0.9.0-alpha` (600k = 12.669 ms) adalah 528/1.056/
+  2.111 ms; perangkat nyata ~1,8× lebih lambat. **Usul konstanta `C&W`:
+  25.000 iterasi** (margin ~1 dtk di bawah batas atas). Konstanta final tetap
+  menunggu keputusan pemilik.
 
 #### 3. Nama "Bagian 9" dan simbol ⏳ — BENTROK
 - "Bagian 9" sudah dipesan `Pasca-v1.0` (Sistem hutang/kasbon), dan legenda
