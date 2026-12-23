@@ -9,7 +9,7 @@
 
 Built with Flutter for **Android and Windows**, Posarus keeps shop data on the device in an encrypted database. Core point-of-sale features do not require an account, server, or internet connection.
 
-> **Current version:** `0.14.0-alpha+13`
+> **Current version:** `0.14.1-alpha+14`
 >
 > Posarus is currently in the **alpha** stage, so features and interfaces may change.
 

@@ -27,6 +27,7 @@ import '../reports/reports_screen.dart';
 import '../settings/settings_screen.dart';
 import '../setup/setup_screen.dart';
 import '../stock/stock_screen.dart';
+import '../sync/sync_screen.dart';
 import 'change_password_dialog.dart';
 import 'fast_unlock_offer_dialog.dart';
 
@@ -291,6 +292,12 @@ class _RoleHomeShellState extends State<RoleHomeShell> {
             builder: (_) => AuditScreen(session: session),
           ),
         );
+      case HomeMenuKind.sync:
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => SyncScreen(session: session, paths: widget.paths),
+          ),
+        );
       case HomeMenuKind.backup:
         await Navigator.of(context).push(
           MaterialPageRoute<void>(
@@ -353,6 +360,11 @@ class _RoleHomeShellState extends State<RoleHomeShell> {
       label: 'Audit & Tutup Buku',
       subtitle: 'Impor paket perangkat, putuskan usulan, tutup batch',
       icon: Icons.fact_check,
+    ),
+    HomeMenuKind.sync => (
+      label: 'Sinkronisasi Data',
+      subtitle: 'Impor paket, perbarui undangan, dan batas sesi perangkat',
+      icon: Icons.sync,
     ),
     HomeMenuKind.backup => (
       label: 'Cadangan / Backup',

@@ -17,6 +17,7 @@ import 'package:kasir_app/features/products/products_screen.dart';
 import 'package:kasir_app/features/reports/reports_screen.dart';
 import 'package:kasir_app/features/settings/settings_screen.dart';
 import 'package:kasir_app/features/stock/stock_screen.dart';
+import 'package:kasir_app/features/sync/sync_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '_support.dart';
@@ -256,6 +257,22 @@ void main() {
     }
     // Admin tidak mendapat aksi ganti kata sandi toko.
     expect(find.byKey(const Key('home-change-password')), findsNothing);
+  });
+
+  testWidgets('Pemilik bisa membuka Sinkronisasi Data dari beranda', (
+    WidgetTester tester,
+  ) async {
+    useTallViewport(tester);
+    await activateRole(StaffRole.owner, 'Pemilik Sync');
+    await tester.pumpWidget(_shell(setup, paths));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('home-menu-sync')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('home-menu-sync')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(SyncScreen), findsOneWidget);
+    expect(find.text('Sinkronisasi Data'), findsWidgets);
   });
 
   testWidgets('Gudang: hanya Produk dan Stok, tanpa menu kasir/laporan', (

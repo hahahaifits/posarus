@@ -11,6 +11,7 @@ import 'package:kasir_app/domain/services/audit_service.dart';
 import 'package:kasir_app/domain/services/cw_pos_service.dart';
 import 'package:kasir_app/domain/services/domain_errors.dart';
 import 'package:kasir_app/domain/sync/batch_closing.dart';
+import 'package:kasir_app/domain/sync/pairing.dart';
 import 'package:kasir_app/domain/sync/sync_export.dart';
 
 import '_support.dart';
@@ -129,7 +130,7 @@ void main() {
       temp,
       deviceKey: deviceKey,
       pairingSecret: hexToBytes('a' * 64),
-      appVersion: '0.14.0-alpha',
+      appVersion: '0.14.1-alpha',
       businessDate: '2026-12-23',
       clock: clock,
     );
@@ -157,6 +158,43 @@ void main() {
     expect(devices, hasLength(1));
     expect(devices.first.deviceCode, 'KSR1');
     expect(devices.first.paired, isTrue);
+  });
+
+  test('impor sinkron menolak berkas undangan pairing', () async {
+    final db = session.database;
+    final warehouseId = db
+        .select('SELECT id FROM warehouses LIMIT 1')
+        .first['id'] as String;
+    const t = '2026-12-22T00:00:00.000Z';
+    db.execute(
+      'INSERT INTO staff_users (id, name, role, pin_hash, pin_salt, '
+      'failed_attempts, locked_until, is_active, created_at, updated_at) '
+      "VALUES ('st-ksr', 'Kasir Sore', 'cashier', 'h', 's', 0, NULL, 1, ?, ?)",
+      [t, t],
+    );
+    final invitation = await createPairingInvitation(
+      db,
+      deviceCode: 'KSR7',
+      allowedRole: 'cashier',
+      warehouseId: warehouseId,
+      pairingPin: '1357',
+      staffId: 'st-ksr',
+      pinService: const TestPinService(),
+      clock: clock,
+    );
+
+    await expectLater(
+      service.importPacket(invitation.fileBytes),
+      throwsA(
+        isA<PairingFileImportException>()
+            .having((error) => error.alreadyRegistered, 'alreadyRegistered', true)
+            .having(
+              (error) => error.message,
+              'message',
+              allOf(contains('pairing'), contains('sudah terdaftar')),
+            ),
+      ),
+    );
   });
 
   test('peran tanpa kapabilitas Audit ditolak', () async {

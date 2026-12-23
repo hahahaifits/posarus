@@ -36,6 +36,9 @@ enum HomeMenuKind {
 
   /// Menu Audit: impor paket perangkat dan Tutup Buku.
   audit,
+
+  /// Sinkronisasi Data: impor paket, perbarui undangan, batas sesi C&W.
+  sync,
 }
 
 /// Kapabilitas yang menjaga tiap menu beranda.
@@ -50,6 +53,7 @@ extension HomeMenuKindCapability on HomeMenuKind {
     HomeMenuKind.history => Capability.sell,
     HomeMenuKind.voidHistory => Capability.requestVoid,
     HomeMenuKind.audit => Capability.auditBatchClosing,
+    HomeMenuKind.sync => Capability.auditBatchClosing,
   };
 }
 
@@ -105,6 +109,7 @@ final class RoleHomeConfig {
       HomeMenuKind.stock,
       HomeMenuKind.reports,
       HomeMenuKind.audit,
+      HomeMenuKind.sync,
       HomeMenuKind.backup,
       HomeMenuKind.settings,
     ],
@@ -126,6 +131,7 @@ final class RoleHomeConfig {
       HomeMenuKind.stock,
       HomeMenuKind.reports,
       HomeMenuKind.audit,
+      HomeMenuKind.sync,
       HomeMenuKind.backup,
       HomeMenuKind.settings,
     ],

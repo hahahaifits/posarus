@@ -1385,8 +1385,40 @@ admin saat closing.
     **712/712 lolos**; build debug `app-owner-debug.apk`, `app-cw-debug.apk`,
     `build/windows/x64/owner/runner/Debug/posarus.exe`, dan
     `build/windows/x64/cw/runner/Debug/posarus.exe` sukses.
-  - **Usulan versi menunggu keputusan pemilik:** `0.14.1-alpha+14` (perubahan
-    minor; alur pengguna berubah tanpa mengubah format DB).
+  - **Versi `0.14.1-alpha+14`** (perubahan minor; alur pengguna berubah tanpa
+    mengubah format DB) — disetujui pemilik 23 Des 2026; `pubspec.yaml`,
+    `kAppVersion` (`0.14.1-alpha`), README, dan tes versi disinkronkan.
+- **Penyesuaian UX pairing + Sinkronisasi Data (23 Des 2026, lanjutan):**
+  - `O&A` memilih **satu staf resmi** saat membuat undangan (dropdown
+    `pairing-staff-list`); `createPairingInvitation(staffId:)` hanya membawa
+    staf itu. Id staf yang tidak aktif untuk peran perangkat ditolak
+    `SyncValidationException`, bukan diam-diam dibuang.
+  - Ekspor ulang undangan kini berlaku juga untuk perangkat yang **sudah
+    memasang kunci publik**: dialog `DeviceExportDialog` memilih staf resmi
+    dan PIN pairing baru, lalu `exportPairingInvitation(staffId:)` mengirim
+    roster/batas sesi terbaru tanpa mengganti identitas perangkat. Tombol
+    `audit-pair-reexport-<KODE>` tampil untuk semua perangkat aktif
+    ("Perbarui" bila sudah terpasang).
+  - `C&W` menampilkan "Terima Paket Undangan / Sync Data" di login (tombol +
+    ikon AppBar) dan menu "Sinkronisasi Data" di beranda. Saat perangkat sudah
+    terpasang, layar pairing menampilkan isian PIN + tombol impor undangan
+    terbaru serta ekspor ulang balasan. Impor undangan pada perangkat yang sama
+    menyegarkan roster/batas sesi lalu kembali ke login dengan notifikasi.
+  - Menu utama `O&A` (Pemilik/Admin) menambah **Sinkronisasi Data**
+    (`HomeMenuKind.sync`, kapabilitas `auditBatchClosing`). Layar baru
+    `lib/features/sync/sync_screen.dart` menyatukan impor paket `PSREV01`,
+    impor balasan perangkat, ekspor ulang undangan, dan pengaturan batas sesi
+    `C&W` tanpa membuka Menu Audit lebih dulu.
+  - Impor paket di Menu Audit maupun Sinkronisasi Data menolak berkas
+    `PSRPAIR1`/`PSRPAIR2`. `PairingFileImportException.alreadyRegistered`
+    menandai perangkat/staf yang sudah terdaftar; UI menampilkan galat merah
+    plus dialog "Berkas pairing tidak bisa dipakai untuk sync".
+  - Tes baru: `pairing_test` (pemilihan staf + undangan ulang roster/sesi),
+    `audit_service_test` (penolakan berkas pairing di impor sync),
+    `sync_screen_test` (galat + dialog, kartu batas sesi), `home_shell_test`
+    (menu Sinkronisasi Data), dan `cw_gate_test` (impor undangan saat sudah
+    terpasang). **Verifikasi 23 Des 2026:** `flutter analyze` bersih;
+    `flutter test --timeout 120s` **718/718 lolos**.
 
 #### Sinkronisasi dokumen terkunci RBAC `auditBatchClosing` (izin pemilik 23 Des 2026)
 

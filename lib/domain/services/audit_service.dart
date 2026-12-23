@@ -31,6 +31,19 @@ class AuditServiceException extends DomainException {
   const AuditServiceException(super.message);
 }
 
+/// Berkas pairing dipilih di alur sinkron data (`PSREV01`).
+///
+/// [alreadyRegistered] true bila `device_id` atau staf di undangan sudah
+/// terdaftar di DB Utama; UI memakai ini untuk dialog penjelasan.
+class PairingFileImportException extends AuditServiceException {
+  const PairingFileImportException(
+    super.message, {
+    required this.alreadyRegistered,
+  });
+
+  final bool alreadyRegistered;
+}
+
 /// Hasil impor satu paket perangkat (versi UI).
 final class SyncImportSummary {
   const SyncImportSummary({
@@ -255,6 +268,7 @@ class AuditService {
     required String allowedRole,
     required String warehouseId,
     required String pairingPin,
+    String? staffId,
     String? deviceLabel,
   }) async {
     requireCapability(session, Capability.auditBatchClosing);
@@ -265,6 +279,7 @@ class AuditService {
         allowedRole: allowedRole,
         warehouseId: warehouseId,
         pairingPin: pairingPin,
+        staffId: staffId,
         deviceLabel: deviceLabel,
         clock: clock,
         pinService: pinService,
@@ -284,6 +299,7 @@ class AuditService {
   Future<DeviceInvitationSummary> exportDeviceInvitation({
     required String deviceId,
     required String pairingPin,
+    String? staffId,
   }) async {
     requireCapability(session, Capability.auditBatchClosing);
     try {
@@ -291,6 +307,7 @@ class AuditService {
         _db,
         deviceId: deviceId,
         pairingPin: pairingPin,
+        staffId: staffId,
         clock: clock,
         pinService: pinService,
       );
@@ -357,6 +374,7 @@ class AuditService {
   /// Mengimpor berkas paket `PSREV01` (bentuk biner hasil seal perangkat).
   Future<SyncImportSummary> importPacket(Uint8List envelopeBytes) async {
     requireCapability(session, Capability.auditBatchClosing);
+    _rejectPairingFileInSyncImport(envelopeBytes);
     try {
       final result = await importSyncEnvelope(
         _db,
@@ -378,6 +396,88 @@ class AuditService {
       // Amplop rusak berasal dari `lib/core/crypto/` (magic/header/signature).
       throw AuditServiceException(error.message);
     }
+  }
+
+  /// Menolak berkas pairing yang keliru dipilih di alur sinkron data.
+  ///
+  /// `PSRPAIR1`/`PSRPAIR2` bukan amplop `PSREV01`. Pesan menyebut perangkat
+  /// atau staf yang sudah terdaftar supaya Admin langsung tahu berkas itu
+  /// milik perangkat yang sudah dipasangkan dan tidak boleh dipakai untuk sync.
+  void _rejectPairingFileInSyncImport(Uint8List bytes) {
+    if (bytes.length < kPairingInvitationMagic.length) {
+      return;
+    }
+    final magic = String.fromCharCodes(
+      bytes.sublist(0, kPairingInvitationMagic.length),
+    );
+    if (magic != kPairingInvitationMagic && magic != kPairingResponseMagic) {
+      return;
+    }
+    Map<String, Object?>? body;
+    try {
+      body = readPairingFileBody(bytes);
+    } on CoreException {
+      body = null;
+    }
+    if (body == null) {
+      throw const PairingFileImportException(
+        'Berkas ini berkas pairing, bukan paket data transaksi. Antar berkas '
+        'undangan/balasan lewat alur Perangkat, bukan Sinkronisasi Data.',
+        alreadyRegistered: false,
+      );
+    }
+    final deviceId = body['device_id'];
+    final deviceCode = body['device_code'];
+    final registeredDevices = <Row>[];
+    if (deviceId is String && deviceId.isNotEmpty) {
+      registeredDevices.addAll(
+        _db.select(
+          'SELECT device_code FROM paired_devices WHERE id = ?',
+          [deviceId],
+        ),
+      );
+    }
+    final staffIds = <String>[];
+    final staff = body['staff'];
+    if (staff is List) {
+      for (final item in staff) {
+        if (item is Map) {
+          final id = item['id'];
+          if (id is String && id.isNotEmpty) {
+            staffIds.add(id);
+          }
+        }
+      }
+    }
+    final registeredStaff = <String>[];
+    for (final id in staffIds) {
+      final rows = _db.select(
+        'SELECT name FROM staff_users WHERE id = ?',
+        [id],
+      );
+      if (rows.isNotEmpty) {
+        registeredStaff.add(rows.first['name'] as String);
+      }
+    }
+    final registered =
+        registeredDevices.isNotEmpty || registeredStaff.isNotEmpty;
+    final parts = <String>[];
+    if (registeredDevices.isNotEmpty) {
+      final code = deviceCode is String && deviceCode.isNotEmpty
+          ? deviceCode
+          : deviceId;
+      parts.add('perangkat $code sudah terdaftar');
+    }
+    if (registeredStaff.isNotEmpty) {
+      parts.add('staf ${registeredStaff.join(', ')} sudah terdaftar');
+    }
+    final detail = parts.isEmpty ? '' : ' ${parts.join(' dan ')}.';
+    throw PairingFileImportException(
+      'Berkas ini paket undangan pairing, bukan paket data transaksi.$detail '
+      'Undangan hanya diimpor di aplikasi C&W lewat alur Perangkat, bukan '
+      'Sinkronisasi Data.',
+      alreadyRegistered: registered,
+    );
   }
 
   /// Menjalankan Tutup Buku satu hari kerja, atomik di lapisan sync.

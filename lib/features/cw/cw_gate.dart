@@ -88,11 +88,13 @@ class _CwGateState extends State<CwGate> {
   CwDeviceService? _service;
   String? _role;
   String? _error;
+  String? _notice;
   bool _needsPassword = false;
   bool _isNewFile = false;
   bool _busy = false;
   CwLocalStaff? _staff;
   CwPairingSummary? _paired;
+  _CwStage? _pairingReturnStage;
 
   @override
   void initState() {
@@ -163,6 +165,7 @@ class _CwGateState extends State<CwGate> {
     setState(() {
       _busy = true;
       _error = null;
+      _notice = null;
     });
     try {
       final temp = await widget.opener(environment, role, password: password);
@@ -231,6 +234,7 @@ class _CwGateState extends State<CwGate> {
       _busy = true;
       _error = null;
     });
+    final wasPaired = service.device() != null;
     try {
       final paired = await service.pair(
         picked.bytes,
@@ -239,12 +243,110 @@ class _CwGateState extends State<CwGate> {
       if (!mounted) {
         return;
       }
+      if (wasPaired) {
+        // Undangan ulang tidak mengubah kunci perangkat; cukup segarkan
+        // roster/batas sesi lalu kembali ke layar asal.
+        setState(() {
+          _busy = false;
+          _error = null;
+          _notice =
+              'Undangan diimpor. Roster staf dan batas sesi perangkat '
+              'diperbarui.';
+          _paired = null;
+          _pairingReturnStage = null;
+          _stage = _CwStage.login;
+        });
+        return;
+      }
       setState(() {
         _paired = paired;
         _busy = false;
         _error = null;
       });
     } on CwDeviceServiceException catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _busy = false;
+        _error = error.message;
+      });
+    }
+  }
+
+  /// Membuka layar undangan dari login/beranda tanpa menutup berkas temp.
+  ///
+  /// Dipakai juga saat perangkat sudah dipasangkan untuk menerima undangan
+  /// baru (roster staf/batas sesi) pada identitas perangkat yang sama.
+  void _openPairing({required _CwStage returnStage}) {
+    setState(() {
+      _pairingReturnStage = returnStage;
+      _stage = _CwStage.pairing;
+      _paired = null;
+      _error = null;
+      _notice = null;
+    });
+  }
+
+  /// Kembali dari layar undangan ke layar asal; berkas temp tetap terbuka.
+  void _closePairing() {
+    final target =
+        _pairingReturnStage ??
+        (_service?.device() == null ? _CwStage.role : _CwStage.login);
+    setState(() {
+      _pairingReturnStage = null;
+      _paired = null;
+      _error = null;
+      _notice = null;
+      _stage = target;
+    });
+  }
+
+  /// Menyimpan ulang berkas balasan pairing dari identitas tersimpan.
+  Future<void> _exportExistingResponse(String pairingPin) async {
+    final service = _service;
+    if (service == null || _busy) {
+      return;
+    }
+    if (pairingPin.trim().length < 4) {
+      setState(() => _error = 'Isi PIN pairing dari Admin (4-6 angka).');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+      _notice = null;
+    });
+    try {
+      final bytes = await service.exportResponse(
+        pairingPin: pairingPin.trim(),
+      );
+      final device = service.device();
+      if (!mounted || device == null) {
+        return;
+      }
+      final path = await _pairingIo.savePairingFile(
+        suggestedName: CwDeviceService.responseFileName(device.deviceCode),
+        bytes: Uint8List.fromList(bytes),
+      );
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _busy = false;
+        _notice = path == null
+            ? null
+            : 'Berkas balasan ${device.deviceCode} tersimpan: $path';
+      });
+    } on CwDeviceServiceException catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _busy = false;
+        _error = error.message;
+      });
+    } on PairingFileIoException catch (error) {
       if (!mounted) {
         return;
       }
@@ -277,7 +379,9 @@ class _CwGateState extends State<CwGate> {
     }
     setState(() {
       _error = null;
+      _notice = 'Berkas balasan ${paired.device.deviceCode} tersimpan: $path';
       _paired = null;
+      _pairingReturnStage = null;
       _stage = _CwStage.login;
     });
   }
@@ -348,7 +452,8 @@ class _CwGateState extends State<CwGate> {
           'Petugas';
       setState(() {
         _busy = false;
-        _error = 'PIN pribadi $name dibuat. Masuk dengan PIN itu.';
+        _error = null;
+        _notice = 'PIN pribadi $name dibuat. Masuk dengan PIN itu.';
       });
     } on CwDeviceServiceException catch (error) {
       if (!mounted) {
@@ -365,6 +470,7 @@ class _CwGateState extends State<CwGate> {
     setState(() {
       _staff = null;
       _error = null;
+      _notice = null;
       _stage = _CwStage.login;
     });
   }
@@ -379,6 +485,8 @@ class _CwGateState extends State<CwGate> {
       _role = null;
       _isNewFile = false;
       _error = null;
+      _notice = null;
+      _pairingReturnStage = null;
       _stage = _CwStage.role;
     });
   }
@@ -408,10 +516,13 @@ class _CwGateState extends State<CwGate> {
           role: _role ?? 'cashier',
           busy: _busy,
           error: _error,
+          notice: _notice,
+          existing: _service?.device(),
           paired: _paired,
           onPair: _pairDevice,
           onSave: _savePairingResponse,
-          onBack: _lock,
+          onExportResponse: _exportExistingResponse,
+          onBack: _closePairing,
         );
       case _CwStage.login:
         return _LoginScreen(
@@ -419,8 +530,10 @@ class _CwGateState extends State<CwGate> {
           staff: _service?.staff() ?? const [],
           busy: _busy,
           error: _error,
+          notice: _notice,
           onLogin: _login,
           onCreatePin: _createPersonalPin,
+          onSync: () => _openPairing(returnStage: _CwStage.login),
           onBack: _lock,
         );
       case _CwStage.home:
@@ -431,6 +544,7 @@ class _CwGateState extends State<CwGate> {
           deviceCode: device?.deviceCode ?? '',
           catalogVersion: _service?.catalogVersion() ?? '0',
           sessionMinutes: _service?.sessionPolicy().timeoutMinutes ?? 15,
+          onSync: () => _openPairing(returnStage: _CwStage.home),
           onSwitchStaff: _switchStaff,
           onLock: _lock,
         );
@@ -674,18 +788,24 @@ class _PairingScreen extends StatefulWidget {
     required this.role,
     required this.busy,
     required this.error,
+    required this.notice,
+    required this.existing,
     required this.paired,
     required this.onPair,
     required this.onSave,
+    required this.onExportResponse,
     required this.onBack,
   });
 
   final String role;
   final bool busy;
   final String? error;
+  final String? notice;
+  final CwDeviceSummary? existing;
   final CwPairingSummary? paired;
   final Future<void> Function(String pairingPin) onPair;
   final Future<void> Function() onSave;
+  final Future<void> Function(String pairingPin) onExportResponse;
   final VoidCallback onBack;
 
   @override
@@ -703,10 +823,14 @@ class _PairingScreenState extends State<_PairingScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final device = widget.paired?.device;
+    final theme = Theme.of(context);
+    final result = widget.paired?.device;
+    final existing = widget.existing;
+    final device = result ?? existing;
+    final alreadyPaired = existing != null;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Pasangkan Perangkat'),
+        title: Text(alreadyPaired ? 'Sinkronisasi Perangkat' : 'Pasangkan Perangkat'),
         leading: IconButton(
           key: const Key('cw-pair-back'),
           onPressed: widget.onBack,
@@ -721,9 +845,16 @@ class _PairingScreenState extends State<_PairingScreen> {
               padding: const EdgeInsets.all(16),
               children: [
                 Text(
-                  'Berkas ${_roleLabel(widget.role)} ini belum dipasangkan ke '
-                  'toko. Impor berkas undangan dari Menu Audit aplikasi '
-                  'Pemilik/Admin, lalu masukkan PIN pairing yang Admin buat.',
+                  alreadyPaired
+                      ? 'Perangkat ini sudah terpasang. Impor undangan terbaru '
+                            'dari aplikasi Pemilik/Admin untuk menambah staf '
+                            'resmi atau memperbarui batas sesi tanpa mengubah '
+                            'identitas perangkat.'
+                      : 'Berkas ${_roleLabel(widget.role)} ini belum '
+                            'dipasangkan ke toko. Impor berkas undangan dari '
+                            'Menu Audit/Sinkronisasi Data aplikasi '
+                            'Pemilik/Admin, lalu masukkan PIN pairing yang '
+                            'Admin buat.',
                 ),
                 const SizedBox(height: 12),
                 if (device == null) ...[
@@ -761,19 +892,29 @@ class _PairingScreenState extends State<_PairingScreen> {
                             'Perangkat ${device.deviceCode} '
                             '(${_roleLabel(device.allowedRole)})',
                             key: const Key('cw-pair-device'),
-                            style: Theme.of(context).textTheme.titleMedium,
+                            style: theme.textTheme.titleMedium,
                           ),
                           const SizedBox(height: 4),
                           Text('Gudang: ${device.warehouseId}'),
                           const SizedBox(height: 8),
-                          const Text(
-                            'Simpan berkas balasan, lalu impor berkas itu di '
-                            'Menu Audit aplikasi Pemilik/Admin.',
-                          ),
+                          if (result != null)
+                            const Text(
+                              'Simpan berkas balasan, lalu impor berkas itu di '
+                              'Menu Audit/Sinkronisasi Data aplikasi '
+                              'Pemilik/Admin.',
+                            )
+                          else
+                            const Text(
+                              'Kunci perangkat sudah terpasang. Perubahan '
+                              'staf dan batas sesi masuk lewat undangan '
+                              'terbaru dari Pemilik/Admin.',
+                            ),
                           const SizedBox(height: 8),
                           FilledButton.icon(
                             key: const Key('cw-pair-save'),
-                            onPressed: widget.busy ? null : widget.onSave,
+                            onPressed: result == null || widget.busy
+                                ? null
+                                : widget.onSave,
                             icon: const Icon(Icons.save_alt),
                             label: const Text('Simpan berkas balasan'),
                           ),
@@ -781,15 +922,76 @@ class _PairingScreenState extends State<_PairingScreen> {
                       ),
                     ),
                   ),
+                  const SizedBox(height: 12),
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            'Terima paket undangan',
+                            style: theme.textTheme.titleMedium,
+                          ),
+                          const SizedBox(height: 4),
+                          const Text(
+                            'Pilih berkas undangan terbaru dari Admin, isi PIN '
+                            'pairing yang menyertainya, lalu impor. Staf baru '
+                            'langsung muncul di daftar login.',
+                          ),
+                          const SizedBox(height: 8),
+                          TextField(
+                            key: const Key('cw-pair-import-pin'),
+                            controller: _pin,
+                            obscureText: true,
+                            keyboardType: TextInputType.number,
+                            maxLength: 6,
+                            decoration: const InputDecoration(
+                              labelText: 'PIN pairing dari Admin (4-6 angka)',
+                            ),
+                          ),
+                          OutlinedButton.icon(
+                            key: const Key('cw-pair-import'),
+                            onPressed: widget.busy
+                                ? null
+                                : () => widget.onPair(_pin.text),
+                            icon: const Icon(Icons.file_open),
+                            label: const Text('Impor undangan terbaru'),
+                          ),
+                          const SizedBox(height: 8),
+                          const Text(
+                            'Berkas balasan hanya perlu diekspor ulang bila '
+                            'Admin meminta. PIN pairing berbeda dari PIN '
+                            'pribadi staf.',
+                          ),
+                          const SizedBox(height: 4),
+                          OutlinedButton.icon(
+                            key: const Key('cw-pair-reexport'),
+                            onPressed: widget.busy
+                                ? null
+                                : () => widget.onExportResponse(_pin.text),
+                            icon: const Icon(Icons.ios_share),
+                            label: const Text('Ekspor ulang berkas balasan'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+                if (widget.notice != null) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    widget.notice!,
+                    key: const Key('cw-pair-notice'),
+                    style: TextStyle(color: theme.colorScheme.primary),
+                  ),
                 ],
                 if (widget.error != null) ...[
                   const SizedBox(height: 12),
                   Text(
                     widget.error!,
                     key: const Key('cw-pair-error'),
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
-                    ),
+                    style: TextStyle(color: theme.colorScheme.error),
                   ),
                 ],
               ],
@@ -807,8 +1009,10 @@ class _LoginScreen extends StatefulWidget {
     required this.staff,
     required this.busy,
     required this.error,
+    required this.notice,
     required this.onLogin,
     required this.onCreatePin,
+    required this.onSync,
     required this.onBack,
   });
 
@@ -816,12 +1020,14 @@ class _LoginScreen extends StatefulWidget {
   final List<CwLocalStaff> staff;
   final bool busy;
   final String? error;
+  final String? notice;
   final Future<void> Function(String staffId, String pin) onLogin;
   final Future<void> Function({
     required String staffId,
     required String pin,
   })
   onCreatePin;
+  final VoidCallback onSync;
   final VoidCallback onBack;
 
   @override
@@ -888,6 +1094,14 @@ class _LoginScreenState extends State<_LoginScreen> {
           onPressed: widget.onBack,
           icon: const Icon(Icons.arrow_back),
         ),
+        actions: [
+          IconButton(
+            key: const Key('cw-login-sync'),
+            tooltip: 'Sinkronisasi / undangan perangkat',
+            onPressed: widget.busy ? null : widget.onSync,
+            icon: const Icon(Icons.sync),
+          ),
+        ],
       ),
       body: SafeArea(
         child: Center(
@@ -965,6 +1179,25 @@ class _LoginScreenState extends State<_LoginScreen> {
                     label: Text(needsPin ? 'Buat PIN pribadi' : 'Masuk'),
                   ),
                 ],
+                const SizedBox(height: 16),
+                const Divider(),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  key: const Key('cw-login-import-invitation'),
+                  onPressed: widget.busy ? null : widget.onSync,
+                  icon: const Icon(Icons.file_download_outlined),
+                  label: const Text('Terima Paket Undangan / Sync Data'),
+                ),
+                if (widget.notice != null) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    widget.notice!,
+                    key: const Key('cw-login-notice'),
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                  ),
+                ],
                 if (widget.error != null) ...[
                   const SizedBox(height: 12),
                   Text(
@@ -1001,6 +1234,7 @@ class _HomeScreen extends StatelessWidget {
     required this.deviceCode,
     required this.catalogVersion,
     required this.sessionMinutes,
+    required this.onSync,
     required this.onSwitchStaff,
     required this.onLock,
   });
@@ -1010,6 +1244,7 @@ class _HomeScreen extends StatelessWidget {
   final String deviceCode;
   final String catalogVersion;
   final int sessionMinutes;
+  final VoidCallback onSync;
   final VoidCallback onSwitchStaff;
   final VoidCallback onLock;
 
@@ -1058,6 +1293,20 @@ class _HomeScreen extends StatelessWidget {
                         Text('Batas sesi: $sessionMinutes menit'),
                       ],
                     ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Card(
+                  child: ListTile(
+                    key: const Key('cw-home-sync'),
+                    leading: const Icon(Icons.sync),
+                    title: const Text('Sinkronisasi Data'),
+                    subtitle: const Text(
+                      'Terima undangan terbaru, tambah staf, atau ekspor ulang '
+                      'berkas balasan.',
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: onSync,
                   ),
                 ),
                 const SizedBox(height: 12),

@@ -61,8 +61,10 @@ final RegExp _deviceCodePattern = RegExp(r'^[0-9A-Za-z]{4}$');
 /// Membuat undangan `PSRPAIR1` + baris `paired_devices` yang belum punya kunci.
 ///
 /// Staf yang diundang diambil dari `staff_users` Kelola Staf `O&A` (aktif dan
-/// perannya sama dengan perangkat). [pairingPin] adalah PIN sekali pakai untuk
-/// impor di perangkat `C&W`; ia berbeda dari PIN pribadi login staf.
+/// perannya sama dengan perangkat). Bila [staffId] diisi, undangan hanya
+/// membawa staf resmi itu sehingga perangkat dipasangkan atas nama identitas
+/// yang dipilih Admin. [pairingPin] adalah PIN sekali pakai untuk impor di
+/// perangkat `C&W`; ia berbeda dari PIN pribadi login staf.
 ///
 /// Baris baru selalu dibuat: trigger `trg_paired_devices_restrict_update`
 /// mengunci identitas (`device_code`, `pairing_secret`, peran, gudang), jadi
@@ -74,6 +76,7 @@ Future<PairingInvitationFile> createPairingInvitation(
   required String allowedRole,
   required String warehouseId,
   required String pairingPin,
+  String? staffId,
   String? deviceLabel,
   Clock? clock,
   UuidV7Generator? ids,
@@ -98,7 +101,11 @@ Future<PairingInvitationFile> createPairingInvitation(
   final warehouse = requireNonEmpty(warehouseId, 'warehouseId');
   _requireWarehouse(db, warehouse);
 
-  final staff = listPairingStaff(db, role: allowedRole);
+  final staff = _selectPairingStaff(
+    db,
+    role: allowedRole,
+    staffId: staffId,
+  );
   final sessionMinutes = readCwSessionTimeoutMinutes(db);
   final pinRecord = await _createPairingPin(pairingPin, pinService: pinService);
 
@@ -168,15 +175,19 @@ Future<PairingInvitationFile> createPairingInvitation(
   }
 }
 
-/// Meng ekspor ulang undangan untuk perangkat yang belum memasang kunci.
+/// Mengekspor ulang undangan untuk perangkat terdaftar.
 ///
-/// Admin menetapkan PIN pairing baru saat ekspor; `pairing_secret` dan
-/// identitas perangkat tidak berubah (dikunci trigger DB). Daftar staf selalu
-/// dibaca ulang dari Kelola Staf agar undangan sama dengan staf resmi terbaru.
+/// Dipakai dua alur: melanjutkan pairing yang balasannya belum diimpor, dan
+/// memperbarui roster/batas sesi perangkat yang sudah terpasang. Admin
+/// menetapkan PIN pairing baru saat ekspor; `pairing_secret` dan identitas
+/// perangkat tidak berubah (dikunci trigger DB). Bila [staffId] diisi,
+/// undangan hanya membawa staf resmi itu; bila `null`, seluruh staf aktif
+/// peran perangkat ikut agar staf baru bisa ditambahkan ke perangkat.
 Future<PairingInvitationFile> exportPairingInvitation(
   Database db, {
   required String deviceId,
   required String pairingPin,
+  String? staffId,
   Clock? clock,
   UuidV7Generator? ids,
   PinService pinService = const PinService(),
@@ -201,13 +212,12 @@ Future<PairingInvitationFile> exportPairingInvitation(
       'Perangkat sudah dicabut. Buat undangan baru dengan kode lain.',
     );
   }
-  if (row['sign_public_key'] != null) {
-    throw const SyncValidationException(
-      'Perangkat sudah punya kunci publik; undangan tidak bisa diekspor ulang.',
-    );
-  }
   final allowedRole = row['allowed_role'] as String;
-  final staff = listPairingStaff(db, role: allowedRole);
+  final staff = _selectPairingStaff(
+    db,
+    role: allowedRole,
+    staffId: staffId,
+  );
   final sessionMinutes = readCwSessionTimeoutMinutes(db);
   final pinRecord = await _createPairingPin(pairingPin, pinService: pinService);
   try {
@@ -420,6 +430,28 @@ Future<PairingConfirmationResult> importPairingConfirmation(
     signPublicKeyHex: confirmed.signPublicKeyHex,
     pairedAt: pairedAt,
     alreadyPaired: false,
+  );
+}
+
+/// Memilih staf resmi undangan; [staffId] kosong berarti seluruh roster aktif.
+List<PairingStaffMember> _selectPairingStaff(
+  Database db, {
+  required String role,
+  String? staffId,
+}) {
+  final roster = listPairingStaff(db, role: role);
+  if (staffId == null || staffId.trim().isEmpty) {
+    return roster;
+  }
+  final wanted = staffId.trim();
+  for (final member in roster) {
+    if (member.id == wanted) {
+      return [member];
+    }
+  }
+  throw const SyncValidationException(
+    'Staf yang dipilih tidak aktif untuk peran ini. Muat ulang data staf di '
+    'Kelola Staf lalu buat undangan lagi.',
   );
 }
 

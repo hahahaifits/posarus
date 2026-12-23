@@ -9,6 +9,7 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/crypto/pairing_envelope.dart';
 import '../../core/crypto/sync_envelope.dart';
 import '../../domain/queries/audit_queries.dart';
 import '../../domain/queries/product_queries.dart';
@@ -94,12 +95,12 @@ class _AuditScreenState extends State<AuditScreen> {
       _showMessage('Belum ada gudang aktif untuk perangkat.');
       return;
     }
-    final Map<String, List<String>> roleStaffNames;
+    final Map<String, List<PairingStaffMember>> roleStaff;
     final int sessionTimeout;
     try {
-      roleStaffNames = {
+      roleStaff = {
         for (final role in const ['cashier', 'warehouse'])
-          role: _pairingStaffNamesOrEmpty(role),
+          role: _pairingStaffOrEmpty(role),
       };
       sessionTimeout = _controller.cwSessionTimeoutMinutes();
     } on DomainException catch (error) {
@@ -113,7 +114,7 @@ class _AuditScreenState extends State<AuditScreen> {
       context: context,
       builder: (context) => DeviceInvitationDialog(
         warehouses: warehouses,
-        roleStaffNames: roleStaffNames,
+        roleStaff: roleStaff,
         sessionTimeoutMinutes: sessionTimeout,
       ),
     );
@@ -125,6 +126,7 @@ class _AuditScreenState extends State<AuditScreen> {
       allowedRole: draft.allowedRole,
       warehouseId: draft.warehouseId,
       pairingPin: draft.pairingPin,
+      staffId: draft.staffId,
       deviceLabel: draft.deviceLabel,
     );
     if (invitation == null || !mounted) {
@@ -137,27 +139,44 @@ class _AuditScreenState extends State<AuditScreen> {
     );
   }
 
-  /// Nama staf peran [role]; daftar kosong bila belum ada staf aktif.
-  List<String> _pairingStaffNamesOrEmpty(String role) {
+  /// Staf resmi peran [role]; daftar kosong bila belum ada staf aktif.
+  List<PairingStaffMember> _pairingStaffOrEmpty(String role) {
     try {
-      return _controller.pairingStaffNames(role);
+      return _controller.pairingStaff(role);
     } on DomainException {
       return const [];
     }
   }
 
-  /// Mengekspor ulang undangan perangkat yang belum memasang kunci publik.
+  /// Mengekspor ulang undangan perangkat dengan roster/batas sesi terbaru.
   Future<void> _exportInvitation(AuditDeviceRow device) async {
-    final pin = await showDialog<String>(
+    final staff = _pairingStaffOrEmpty(device.allowedRole);
+    final int sessionTimeout;
+    try {
+      sessionTimeout = _controller.cwSessionTimeoutMinutes();
+    } on DomainException catch (error) {
+      _showMessage(error.message);
+      return;
+    }
+    if (!mounted) {
+      return;
+    }
+    final draft = await showDialog<DeviceExportDraft>(
       context: context,
-      builder: (context) => const _PairingPinDialog(),
+      builder: (context) => DeviceExportDialog(
+        deviceCode: device.deviceCode,
+        allowedRole: device.allowedRole,
+        staff: staff,
+        sessionTimeoutMinutes: sessionTimeout,
+      ),
     );
-    if (pin == null || !mounted) {
+    if (draft == null) {
       return;
     }
     final invitation = await _controller.exportInvitation(
       deviceId: device.id,
-      pairingPin: pin,
+      pairingPin: draft.pairingPin,
+      staffId: draft.staffId,
     );
     if (invitation == null || !mounted) {
       return;
@@ -234,7 +253,14 @@ class _AuditScreenState extends State<AuditScreen> {
     } finally {
       await staged.delete();
     }
-    if (mounted && _controller.lastImport != null) {
+    if (!mounted) {
+      return;
+    }
+    if (_controller.pairingFileImportBlocked) {
+      await _showPairingFileBlocked();
+      return;
+    }
+    if (_controller.lastImport != null) {
       final result = _controller.lastImport!;
       _showMessage(
         'Paket ${result.deviceCode} dibaca: ${result.staged} baru, '
@@ -289,6 +315,30 @@ class _AuditScreenState extends State<AuditScreen> {
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  /// Dialog penjelasan saat berkas pairing dipilih di alur impor paket.
+  ///
+  /// Pesan galat tetap tampil sebagai kartu merah di layar; dialog ini
+  /// memastikan pengguna membaca alasan penolakan.
+  Future<void> _showPairingFileBlocked() async {
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        key: const Key('audit-pairing-file-dialog'),
+        title: const Text('Berkas pairing tidak bisa dipakai untuk sync'),
+        content: Text(
+          _controller.error ??
+              'Berkas undangan/balasan pairing bukan paket data transaksi.',
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Mengerti'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _decideProposal(
@@ -619,31 +669,35 @@ class _AuditScreenState extends State<AuditScreen> {
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ],
-            ..._buildUnpairedDevices(context),
+            ..._buildDeviceActions(context),
           ],
         ),
       ),
     );
   }
 
-  /// Undangan yang belum dipasangkan: boleh diekspor ulang dengan PIN baru.
-  List<Widget> _buildUnpairedDevices(BuildContext context) {
-    final pending = [
+  /// Semua perangkat aktif: undangan boleh diekspor ulang dengan PIN baru.
+  ///
+  /// Perangkat yang sudah memasang kunci publik memakai ekspor ulang untuk
+  /// memperbarui roster/batas sesi tanpa mengganti identitas perangkat.
+  List<Widget> _buildDeviceActions(BuildContext context) {
+    final active = [
       for (final device in _controller.devices)
-        if (!device.paired && device.revokedAt == null) device,
+        if (device.revokedAt == null) device,
     ];
-    if (pending.isEmpty) {
+    if (active.isEmpty) {
       return const [];
     }
     return [
       const SizedBox(height: 8),
-      for (final device in pending)
+      for (final device in active)
         Row(
           children: [
             Expanded(
               child: Text(
-                'Menunggu balasan: ${device.deviceCode} '
-                '(${device.allowedRole})${device.label == null ? '' : ' — ${device.label}'}',
+                '${device.paired ? 'Terpasang' : 'Menunggu balasan'}: '
+                '${device.deviceCode} (${device.allowedRole})'
+                '${device.label == null ? '' : ' — ${device.label}'}',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ),
@@ -652,7 +706,7 @@ class _AuditScreenState extends State<AuditScreen> {
               onPressed: _controller.busy
                   ? null
                   : () => _exportInvitation(device),
-              child: const Text('Ekspor ulang'),
+              child: Text(device.paired ? 'Perbarui' : 'Ekspor ulang'),
             ),
           ],
         ),
@@ -1158,95 +1212,3 @@ class _MergeDialogState extends State<_MergeDialog> {
   }
 }
 
-/// Dialog PIN pairing baru saat mengekspor ulang undangan perangkat.
-class _PairingPinDialog extends StatefulWidget {
-  const _PairingPinDialog();
-
-  @override
-  State<_PairingPinDialog> createState() => _PairingPinDialogState();
-}
-
-class _PairingPinDialogState extends State<_PairingPinDialog> {
-  static final RegExp _pattern = RegExp(r'^[0-9]{4,6}$');
-
-  final _pinController = TextEditingController();
-  final _confirmController = TextEditingController();
-  String? _error;
-
-  @override
-  void dispose() {
-    _pinController.dispose();
-    _confirmController.dispose();
-    super.dispose();
-  }
-
-  void _submit() {
-    final pin = _pinController.text.trim();
-    if (!_pattern.hasMatch(pin)) {
-      setState(() => _error = 'PIN pairing harus 4-6 digit angka.');
-      return;
-    }
-    if (pin != _confirmController.text.trim()) {
-      setState(() => _error = 'Ulangi PIN pairing dengan tepat.');
-      return;
-    }
-    Navigator.of(context).pop(pin);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('PIN Pairing Baru'),
-      content: SizedBox(
-        width: 380,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Text(
-              'Staf di undangan dibaca ulang dari Kelola Staf. PIN ini dipakai '
-              'perangkat untuk impor dan ekspor balasan, dan harus BERBEDA dari '
-              'PIN pribadi staf.',
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              key: const Key('pairing-export-pin'),
-              controller: _pinController,
-              keyboardType: TextInputType.number,
-              maxLength: 6,
-              obscureText: true,
-              decoration: const InputDecoration(
-                labelText: 'PIN pairing (4-6 angka)',
-              ),
-            ),
-            TextField(
-              key: const Key('pairing-export-pin-confirm'),
-              controller: _confirmController,
-              keyboardType: TextInputType.number,
-              maxLength: 6,
-              obscureText: true,
-              decoration: const InputDecoration(labelText: 'Ulangi PIN pairing'),
-            ),
-            if (_error != null)
-              Text(
-                _error!,
-                key: const Key('pairing-export-error'),
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Batal'),
-        ),
-        FilledButton(
-          key: const Key('pairing-export-submit'),
-          onPressed: _submit,
-          child: const Text('Ekspor'),
-        ),
-      ],
-    );
-  }
-}

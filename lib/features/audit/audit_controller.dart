@@ -10,6 +10,7 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/crypto/pairing_envelope.dart';
 import '../../domain/queries/audit_queries.dart';
 import '../../domain/queries/product_queries.dart';
 import '../../domain/services/audit_service.dart';
@@ -34,6 +35,7 @@ class AuditController extends ChangeNotifier {
   AuditClosingSummary? _lastClosing;
   DeviceInvitationSummary? _lastInvitation;
   DeviceConfirmationSummary? _lastConfirmation;
+  bool _pairingFileImportBlocked = false;
 
   final Map<String, AuditProductDecision> _decisions = {};
   final Map<String, String> _rejectedEvents = {};
@@ -50,6 +52,10 @@ class AuditController extends ChangeNotifier {
   AuditClosingSummary? get lastClosing => _lastClosing;
   DeviceInvitationSummary? get lastInvitation => _lastInvitation;
   DeviceConfirmationSummary? get lastConfirmation => _lastConfirmation;
+
+  /// True bila impor paket terakhir ditolak karena berkas pairing
+  /// (`PSRPAIR1`/`PSRPAIR2`), bukan paket transaksi `PSREV01`.
+  bool get pairingFileImportBlocked => _pairingFileImportBlocked;
 
   /// Gudang aktif untuk undangan pairing perangkat baru.
   List<AuditWarehouseRow> warehouses() => service.warehouses();
@@ -90,6 +96,7 @@ class AuditController extends ChangeNotifier {
 
   /// Memuat ulang hari kerja; hari terbaru dipilih bila belum ada pilihan.
   void load({String? keepDay}) {
+    _pairingFileImportBlocked = false;
     try {
       _days = service.days();
       final wanted = keepDay ?? _selectedDay;
@@ -205,6 +212,7 @@ class AuditController extends ChangeNotifier {
     }
     _busy = true;
     _error = null;
+    _pairingFileImportBlocked = false;
     notifyListeners();
     try {
       final bytes = await File(path).readAsBytes();
@@ -212,6 +220,9 @@ class AuditController extends ChangeNotifier {
       _days = service.days();
       _selectedDay = _dayWithEvents();
       _loadDay();
+    } on PairingFileImportException catch (error) {
+      _pairingFileImportBlocked = true;
+      _error = error.message;
     } on AuditServiceException catch (error) {
       _error = error.message;
     } on FileSystemException {
@@ -224,10 +235,13 @@ class AuditController extends ChangeNotifier {
     }
   }
 
-  /// Staf aktif Kelola Staf untuk pratinjau undangan peran [allowedRole].
+  /// Staf aktif Kelola Staf (id + nama) untuk undangan peran [allowedRole].
+  List<PairingStaffMember> pairingStaff(String allowedRole) =>
+      service.pairingStaff(allowedRole: allowedRole);
+
+  /// Nama staf aktif Kelola Staf untuk pratinjau undangan peran [allowedRole].
   List<String> pairingStaffNames(String allowedRole) => [
-    for (final member in service.pairingStaff(allowedRole: allowedRole))
-      member.name,
+    for (final member in pairingStaff(allowedRole)) member.name,
   ];
 
   /// Batas sesi `C&W` (menit) yang akan dibawa undangan.
@@ -239,6 +253,7 @@ class AuditController extends ChangeNotifier {
     required String allowedRole,
     required String warehouseId,
     required String pairingPin,
+    String? staffId,
     String? deviceLabel,
   }) async {
     if (_busy) {
@@ -246,6 +261,7 @@ class AuditController extends ChangeNotifier {
     }
     _busy = true;
     _error = null;
+    _pairingFileImportBlocked = false;
     _lastInvitation = null;
     _lastConfirmation = null;
     notifyListeners();
@@ -255,6 +271,7 @@ class AuditController extends ChangeNotifier {
         allowedRole: allowedRole,
         warehouseId: warehouseId,
         pairingPin: pairingPin,
+        staffId: staffId,
         deviceLabel: deviceLabel,
       );
       _lastInvitation = invitation;
@@ -275,12 +292,14 @@ class AuditController extends ChangeNotifier {
   Future<DeviceInvitationSummary?> exportInvitation({
     required String deviceId,
     required String pairingPin,
+    String? staffId,
   }) async {
     if (_busy) {
       return null;
     }
     _busy = true;
     _error = null;
+    _pairingFileImportBlocked = false;
     _lastInvitation = null;
     _lastConfirmation = null;
     notifyListeners();
@@ -288,6 +307,7 @@ class AuditController extends ChangeNotifier {
       final invitation = await service.exportDeviceInvitation(
         deviceId: deviceId,
         pairingPin: pairingPin,
+        staffId: staffId,
       );
       _lastInvitation = invitation;
       _devices = service.devices();

@@ -473,6 +473,158 @@ void main() {
     expect(confirmed.alreadyPaired, isFalse);
   });
 
+  test('undangan membawa satu staf resmi yang dipilih Admin', () async {
+    final db = openDomainDb();
+    addTearDown(db.close);
+    seedSyncVector(db);
+
+    final file = await createPairingInvitation(
+      db,
+      deviceCode: 'KSR3',
+      allowedRole: 'cashier',
+      warehouseId: 'wh-01',
+      pairingPin: '1357',
+      staffId: 'siti',
+      pinService: const TestPinService(),
+      clock: clock,
+      ids: syncIds(420),
+      random: _fixedRandom(),
+    );
+    final decoded = decodePairingInvitation(file.fileBytes);
+    expect(decoded.staff, hasLength(1));
+    expect(decoded.staff.single.id, 'siti');
+    expect(decoded.staff.single.name, 'Siti');
+
+    // Staf peran lain atau id tak dikenal ditolak, bukan diam-diam dibuang.
+    await expectLater(
+      createPairingInvitation(
+        db,
+        deviceCode: 'KSR4',
+        allowedRole: 'cashier',
+        warehouseId: 'wh-01',
+        pairingPin: '1357',
+        staffId: 'budi',
+        pinService: const TestPinService(),
+        clock: clock,
+      ),
+      throwsA(isA<SyncValidationException>()),
+    );
+    await expectLater(
+      createPairingInvitation(
+        db,
+        deviceCode: 'KSR5',
+        allowedRole: 'cashier',
+        warehouseId: 'wh-01',
+        pairingPin: '1357',
+        staffId: 'tidak-ada',
+        pinService: const TestPinService(),
+        clock: clock,
+      ),
+      throwsA(isA<SyncValidationException>()),
+    );
+  });
+
+  test('undangan ulang memperbarui roster dan batas sesi perangkat', () async {
+    final db = openDomainDb();
+    addTearDown(db.close);
+    seedSyncVector(db);
+    final temp = openCwDb('${dir.path}${Platform.pathSeparator}warehouse.db');
+    addTearDown(temp.close);
+    seedCwSettings(temp, role: 'warehouse');
+    final store = _MemorySigningStore();
+
+    final first = await createPairingInvitation(
+      db,
+      deviceCode: 'GDG8',
+      allowedRole: 'warehouse',
+      warehouseId: 'wh-01',
+      pairingPin: '1357',
+      staffId: 'budi',
+      pinService: const TestPinService(),
+      clock: clock,
+      ids: syncIds(421),
+      random: _fixedRandom(),
+    );
+    final paired = await pairCwDevice(
+      db: temp,
+      pairingPin: '1357',
+      pinService: const TestPinService(),
+      invitationBytes: first.fileBytes,
+      store: store,
+      appVersion: '0.13.0-alpha',
+      clock: clock,
+      ids: syncIds(422),
+    );
+    await importPairingConfirmation(
+      db,
+      paired.responseBytes,
+      clock: clock,
+      ids: syncIds(423),
+    );
+    expect(
+      temp.select('SELECT name FROM local_staff ORDER BY name').map(
+        (row) => row['name'],
+      ),
+      ['Budi'],
+    );
+
+    // Admin menambah staf gudang dan menaikkan batas sesi.
+    db.execute(
+      "INSERT INTO staff_users (id, name, role, pin_hash, pin_salt, "
+      'failed_attempts, locked_until, is_active, created_at, updated_at) '
+      "VALUES ('tono', 'Tono', 'warehouse', 'h', 's', 0, NULL, 1, ?, ?)",
+      ['2026-12-23T05:00:00.000Z', '2026-12-23T05:00:00.000Z'],
+    );
+    db.execute(
+      "INSERT INTO settings (id, \"key\", value, updated_at) "
+      "VALUES ('set-cw-session', 'cw_session_timeout_minutes', '30', ?)",
+      ['2026-12-23T05:00:00.000Z'],
+    );
+
+    final updated = await exportPairingInvitation(
+      db,
+      deviceId: first.invitation.deviceId,
+      pairingPin: '2468',
+      staffId: 'tono',
+      pinService: const TestPinService(),
+      clock: clock,
+      ids: syncIds(424),
+    );
+    final decoded = decodePairingInvitation(updated.fileBytes);
+    expect(decoded.deviceId, first.invitation.deviceId);
+    expect(decoded.deviceCode, 'GDG8');
+    expect(decoded.staff.map((member) => member.id), ['tono']);
+    expect(decoded.sessionTimeoutMinutes, 30);
+
+    // Impor undangan terbaru di perangkat yang sama menambah staf baru.
+    final reseeded = await pairCwDevice(
+      db: temp,
+      pairingPin: '2468',
+      pinService: const TestPinService(),
+      invitationBytes: updated.fileBytes,
+      store: store,
+      appVersion: '0.13.0-alpha',
+      clock: clock,
+      ids: syncIds(425),
+    );
+    expect(reseeded.identity.deviceId, first.invitation.deviceId);
+    expect(
+      temp.select('SELECT name FROM local_staff ORDER BY name').map(
+        (row) => row['name'],
+      ),
+      ['Budi', 'Tono'],
+    );
+    expect(
+      temp
+          .select(
+            'SELECT value FROM local_settings WHERE "key" = ?',
+            ['cw_session_timeout_minutes'],
+          )
+          .single['value'],
+      '30',
+    );
+  });
+
   test('store kosong menghasilkan kunci baru saat dipasangkan', () async {
     final store = _MemorySigningStore();
     expect(await readDeviceSigningKey(store), isNull);

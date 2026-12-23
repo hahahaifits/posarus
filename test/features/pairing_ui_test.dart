@@ -156,7 +156,7 @@ void main() {
       pairingPin: '1357',
       pinService: const TestPinService(),
       store: _MemorySigningStore(),
-      appVersion: '0.14.0-alpha',
+      appVersion: '0.14.1-alpha',
       clock: clock,
     );
     io.response = paired.responseBytes;

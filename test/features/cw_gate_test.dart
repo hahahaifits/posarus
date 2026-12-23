@@ -110,7 +110,7 @@ void main() {
       dataDirectory: directory,
       keyStore: _FakeKeyStore(supported: keystoreSupported),
       signingStore: _MemorySigningStore(),
-      appVersion: '0.14.0-alpha',
+      appVersion: '0.14.1-alpha',
     );
     await tester.pumpWidget(
       CwApp(
@@ -230,6 +230,20 @@ void main() {
     expect(find.text('Siti'), findsOneWidget);
     expect(find.textContaining('KSR2'), findsOneWidget);
     expect(find.text('Peran: Kasir'), findsOneWidget);
+
+    // Perangkat sudah terpasang tetap bisa menerima undangan terbaru.
+    expect(find.byKey(const Key('cw-home-sync')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('cw-home-sync')));
+    await pumpUntil(
+      tester,
+      () => find.byKey(const Key('cw-pair-import')).evaluate().isNotEmpty,
+    );
+    expect(find.byKey(const Key('cw-pair-reexport')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('cw-pair-back')));
+    await pumpUntil(
+      tester,
+      () => find.byKey(const Key('cw-home')).evaluate().isNotEmpty,
+    );
 
     await tester.tap(find.byKey(const Key('cw-switch-staff')));
     await pumpUntil(
