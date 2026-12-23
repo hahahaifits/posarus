@@ -465,10 +465,11 @@ izin menambah kode native kustom ke proyek.
 ## 20. Pemisahan 2 aplikasi (`O&A` & `C&W`) — ADR `0006`
 
 Aturan di bawah berlaku sebagai target track **Pemisahan 2 Aplikasi**
-(`docs/PROGRESS.md`). Fase A (dokumen) dan Fase B (skema v005 + lapisan
-kripto `Ed25519`/`PSREV01`) sudah selesai; implementasi bertahap A -> F.
-Kode/skema v005 hanya boleh ada sejak Fase B, dan belum ada pemanggil alur
-impor/closing sampai Fase C.
+(`docs/PROGRESS.md`). Fase A (dokumen), Fase B (skema v005 + lapisan
+kripto `Ed25519`/`PSREV01`), dan Fase C (mesin replay + audit ulang +
+rollback di `lib/domain/sync/`) sudah selesai; implementasi bertahap A -> F.
+Kode/skema v005 hanya boleh ada sejak Fase B; pemanggil alur impor/closing
+(entry point `O&A`/`C&W`, UI) baru ada sejak Fase D-E.
 
 ### 20.1 Topologi dan batas data
 
@@ -577,9 +578,11 @@ impor/closing sampai Fase C.
 - Berkas temp dibuka sekali saat buka toko (Android: Buka Cepat Keystore bila
   tersedia; Windows: kata sandi perangkat, PBKDF2 600.000 hanya sekali).
 - Ganti shift memakai akun lokal perangkat (`local_staff`, `staff_id` resmi +
-  PIN) dengan KDF cepat. **Konstanta iterasi belum dikunci**: ukur
-  25k/50k/100k di Infinix Hot 40i `X6528B` (spike
-  `spike/pin_kdf_bench.dart`), pita diterima **500-2.000 ms**.
+  PIN) dengan KDF cepat. Konstanta **dikunci 25.000** iterasi
+  (`kCwPinPbkdf2Iterations`, lihat ADR `0006` §8) setelah pengukuran rilis di
+  Infinix Hot 40i `X6528B` (25k = 949 ms, 50k = 1.900 ms, 100k = 3.803 ms;
+  spike `spike/pin_kdf_bench.dart`), pita diterima **500-2.000 ms**. DEK DB
+  Utama tetap 600.000 dan tidak ikut berubah.
 - `failed_attempts` + `locked_until` wajib (ambang 5, backoff 5-60 menit,
   update atomik seperti §17). Durasi sesi diatur Admin/Pemilik
   (`settings.cw_session_timeout_minutes`, default 15) dan wajib ditutup pada

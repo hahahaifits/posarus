@@ -1,9 +1,10 @@
 # ADR 0006: Pemisahan 2 aplikasi (`O&A` & `C&W`) + skema DB temp
 
-- **Status:** Diterima sebagian (Fase A dokumen + Fase B skema/kripto, 23 Desember
-  2026). **Belum ada alur UI/entry point**; DDL v005 sudah masuk
-  `docs/schema_v2.sql` + migrator, lapisan tanda tangan/amplop ada di
-  `lib/core/crypto/`. Fase C-E belum dimulai.
+- **Status:** Diterima sebagian (Fase A dokumen + Fase B skema/kripto + Fase C
+  replay engine, 23 Desember 2026). **Belum ada alur UI/entry point**; DDL v005
+  sudah masuk `docs/schema_v2.sql` + migrator, lapisan tanda tangan/amplop ada di
+  `lib/core/crypto/`, mesin replay + audit ulang + rollback ada di
+  `lib/domain/sync/`. Fase D-F belum dimulai.
 - **Tanggal:** 23 Desember 2026
 - **Rujukan:** `docs/PROGRESS.md` "Track Pemisahan 2 Aplikasi"; `docs/rules.md`
   §20; `docs/architecture.md` §1, §2, §3, §4, §10, §11; `docs/schema_v2.sql`
@@ -242,9 +243,10 @@ Paket `C&W` **tidak pernah** menulis langsung ke `products`, `product_units`,
 | E | `O&A`: Menu Audit, Batch Closing, sinkron balik | AT-07 siklus penuh + AT-09 |
 | F | Pairing/kunci perangkat, build 2 aplikasi, uji fisik | Uji fisik Infinix + `flutter build` kedua entry point |
 
-Status 23 Des 2026: **A ✅, B ✅** (tes `test/db` + `test/crypto` lolos; spike
-KDF sudah diukur di Infinix `X6528B` dan konstanta PIN `C&W` dikunci 25.000
-iterasi). C–F belum dimulai.
+Status 23 Des 2026: **A ✅, B ✅, C ✅** (tes `test/db` + `test/crypto` +
+`test/domain/sync` lolos; spike KDF sudah diukur di Infinix `X6528B` dan
+konstanta PIN `C&W` dikunci 25.000 iterasi; AT-08/AT-09 terbukti di tes).
+D-F belum dimulai.
 
 Versi: perubahan besar, usul **`0.13.0-alpha+12`**, menunggu keputusan pemilik.
 

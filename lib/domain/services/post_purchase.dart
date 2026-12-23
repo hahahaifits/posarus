@@ -76,7 +76,27 @@ PostPurchaseResult postPurchase(
   PostPurchaseRequest request, {
   Clock? clock,
   UuidV7Generator? ids,
+}) => db.inTransaction(
+  () => postPurchaseInTransaction(db, request, clock: clock, ids: ids),
+);
+
+/// Inti [postPurchase] tanpa membuka transaksi baru.
+///
+/// Wajib dipanggil di dalam transaksi milik pemanggil (mis. replay Batch
+/// Closing) agar seluruh batch commit/rollback bersama. Melempar
+/// [StateError] bila dipanggil di luar transaksi supaya tidak ada tulisan
+/// setengah jadi.
+PostPurchaseResult postPurchaseInTransaction(
+  Database db,
+  PostPurchaseRequest request, {
+  Clock? clock,
+  UuidV7Generator? ids,
 }) {
+  if (db.autocommit) {
+    throw StateError(
+      'postPurchaseInTransaction wajib dipanggil di dalam transaksi.',
+    );
+  }
   if (!isUuidV7(request.purchaseRefId)) {
     throw const DomainValidationException('purchaseRefId harus UUIDv7.');
   }
@@ -100,91 +120,89 @@ PostPurchaseResult postPurchase(
   }
   final payload = _purchasePayload(warehouseId, request.lines);
 
-  return db.inTransaction(() {
-    final existingAudit = db.select(
-      'SELECT actor_id, details FROM audit_log WHERE event_type = ? '
-      'AND entity_type = ? AND entity_id = ? ORDER BY created_at LIMIT 1',
-      ['purchase', 'purchase', request.purchaseRefId],
-    );
-    if (existingAudit.isNotEmpty) {
-      final record = existingAudit.first;
-      final original = record['details'] as String?;
-      if ((record['actor_id'] as String?) != staffId || original != payload) {
-        throw const IdempotencyConflictException();
-      }
-      return _replayResult(db, request.purchaseRefId, request.lines);
-    }
-
-    final orphanMovement = db.select(
-      'SELECT 1 FROM stock_movements WHERE ref_type = ? AND ref_id = ? LIMIT 1',
-      ['purchase', request.purchaseRefId],
-    );
-    if (orphanMovement.isNotEmpty) {
+  final existingAudit = db.select(
+    'SELECT actor_id, details FROM audit_log WHERE event_type = ? '
+    'AND entity_type = ? AND entity_id = ? ORDER BY created_at LIMIT 1',
+    ['purchase', 'purchase', request.purchaseRefId],
+  );
+  if (existingAudit.isNotEmpty) {
+    final record = existingAudit.first;
+    final original = record['details'] as String?;
+    if ((record['actor_id'] as String?) != staffId || original != payload) {
       throw const IdempotencyConflictException();
     }
+    return _replayResult(db, request.purchaseRefId, request.lines);
+  }
 
-    final resolved = _resolvePurchase(db, request.lines);
-    var totalAmount = 0;
-    var valueAdded = 0;
-    for (final line in resolved) {
-      final product = readProduct(db, line.productId);
-      if (product.isActive != 1) {
-        throw const DomainValidationException('Produk tidak aktif.');
-      }
-      final cost = applyPurchaseCost(
-        qtyStok: product.stockQty,
-        stockValue: product.stockValue,
-        qtyBeli: line.qtyBase,
-        totalBayar: line.lineTotal,
-        lastCost: product.lastCost,
-        costKnown: product.costKnown,
-      );
-      final added = subtractInt64(cost.stockValue, product.stockValue);
-      insertMovement(
-        db,
-        ids: idGen,
-        productId: line.productId,
-        warehouseId: warehouseId,
-        movementType: 'purchase',
-        qtyDelta: line.qtyBase,
-        valueDelta: added,
-        refType: 'purchase',
-        refId: request.purchaseRefId,
-        createdBy: staffId,
-        createdAt: createdAt,
-      );
-      updateProductCache(
-        db,
-        productId: line.productId,
-        stockQty: cost.qty,
-        stockValue: cost.stockValue,
-        costKnown: cost.costKnown,
-        lastCost: cost.lastCost,
-        updatedAt: createdAt,
-      );
-      totalAmount = addInt64(totalAmount, line.lineTotal);
-      valueAdded = addInt64(valueAdded, added);
+  final orphanMovement = db.select(
+    'SELECT 1 FROM stock_movements WHERE ref_type = ? AND ref_id = ? LIMIT 1',
+    ['purchase', request.purchaseRefId],
+  );
+  if (orphanMovement.isNotEmpty) {
+    throw const IdempotencyConflictException();
+  }
+
+  final resolved = _resolvePurchase(db, request.lines);
+  var totalAmount = 0;
+  var valueAdded = 0;
+  for (final line in resolved) {
+    final product = readProduct(db, line.productId);
+    if (product.isActive != 1) {
+      throw const DomainValidationException('Produk tidak aktif.');
     }
-
-    insertAuditLog(
+    final cost = applyPurchaseCost(
+      qtyStok: product.stockQty,
+      stockValue: product.stockValue,
+      qtyBeli: line.qtyBase,
+      totalBayar: line.lineTotal,
+      lastCost: product.lastCost,
+      costKnown: product.costKnown,
+    );
+    final added = subtractInt64(cost.stockValue, product.stockValue);
+    insertMovement(
       db,
       ids: idGen,
-      eventType: 'purchase',
-      entityType: 'purchase',
-      entityId: request.purchaseRefId,
-      actorId: staffId,
-      approvedBy: null,
-      details: payload,
+      productId: line.productId,
+      warehouseId: warehouseId,
+      movementType: 'purchase',
+      qtyDelta: line.qtyBase,
+      valueDelta: added,
+      refType: 'purchase',
+      refId: request.purchaseRefId,
+      createdBy: staffId,
       createdAt: createdAt,
     );
-
-    return PostPurchaseResult(
-      purchaseRefId: request.purchaseRefId,
-      totalAmount: totalAmount,
-      valueAdded: valueAdded,
-      reusedExisting: false,
+    updateProductCache(
+      db,
+      productId: line.productId,
+      stockQty: cost.qty,
+      stockValue: cost.stockValue,
+      costKnown: cost.costKnown,
+      lastCost: cost.lastCost,
+      updatedAt: createdAt,
     );
-  });
+    totalAmount = addInt64(totalAmount, line.lineTotal);
+    valueAdded = addInt64(valueAdded, added);
+  }
+
+  insertAuditLog(
+    db,
+    ids: idGen,
+    eventType: 'purchase',
+    entityType: 'purchase',
+    entityId: request.purchaseRefId,
+    actorId: staffId,
+    approvedBy: null,
+    details: payload,
+    createdAt: createdAt,
+  );
+
+  return PostPurchaseResult(
+    purchaseRefId: request.purchaseRefId,
+    totalAmount: totalAmount,
+    valueAdded: valueAdded,
+    reusedExisting: false,
+  );
 }
 
 PostPurchaseResult _replayResult(

@@ -112,8 +112,9 @@ Skema lengkap ada di `docs/schema_v2.sql`; ringkasannya di
    `temp_entity_aliases`, `applied_events`, `paired_devices`,
    `batch_closings`. Paket `C&W` hanya boleh menulis ke lapisan ini. Buku besar
    dan master resmi ditulis oleh prosedur Batch Closing dalam **satu** DB
-   transaction, setelah audit ulang. DDL v005 sudah masuk migrator (Fase B);
-   belum ada alur impor/closing yang memakainya (Fase C–E).
+   transaction, setelah audit ulang. DDL v005 sudah masuk migrator (Fase B) dan
+   mesin replay/audit/rollback ada di `lib/domain/sync/` (Fase C); entry point
+   dan UI `O&A`/`C&W` belum ada (Fase D–F).
 
 Cache turunan:
 

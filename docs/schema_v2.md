@@ -5,8 +5,9 @@ berubah, keduanya wajib diubah dalam commit yang sama. Bila ada perbedaan,
 `docs/schema_v2.sql` adalah sumber utama yang dijalankan di tes.
 
 Status 23 Des 2026: migrator berhenti di **v005** (lapisan karantina Track
-Pemisahan 2 Aplikasi, ADR `0006`). Tabel v005 sudah dibuat dan diuji, tetapi
-belum ada alur impor/closing yang memakainya sampai Fase C-E. Rilis
+Pemisahan 2 Aplikasi, ADR `0006`). Tabel v005 sudah dibuat dan diuji, dan
+mesin replay + audit ulang + rollback ada di `lib/domain/sync/` (Fase C);
+entry point/UI impor/closing belum ada (Fase D-E). Rilis
 `0.12.0-alpha+11` di perangkat tidak memuat kode pemanggil v005.
 
 ## Konvensi

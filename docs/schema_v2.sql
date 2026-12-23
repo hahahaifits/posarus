@@ -461,8 +461,9 @@ ALTER TABLE staff_users__rebuild RENAME TO staff_users;
 -- Migrasi v005: lapisan karantina Track Pemisahan 2 Aplikasi (ADR 0006).
 -- Paket perangkat `C&W` masuk ke `staging_*`; Batch Closing menulis master +
 -- buku besar dalam satu DB transaction setelah audit ulang. Migrator sudah
--- menerapkan v005 (Fase B, 23 Des 2026); belum ada alur impor/closing sampai
--- Fase C-E, dan rilis perangkat `0.12.0-alpha+11` belum memuat kode pemanggil.
+-- menerapkan v005 (Fase B, 23 Des 2026) dan mesin replay ada di
+-- `lib/domain/sync/` (Fase C); entry point/UI dan rilis perangkat
+-- `0.12.0-alpha+11` belum memuat kode pemanggil (Fase D-E).
 ------------------------------------------------------------------------------
 
 CREATE TABLE paired_devices (

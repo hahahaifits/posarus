@@ -34,8 +34,9 @@ bagian yang bisa diuji di level domain/DB dijalankan lebih dulu lewat
 | AT-09 | Batch Closing atomik + rollback saat audit gagal | domain/sync + DB |
 
 > AT-07/AT-08/AT-09 adalah target **Track Pemisahan 2 Aplikasi** (ADR `0006`),
-> bukan Bagian 8 lama. Fase A (dokumen) dan Fase B (skema v005 + kripto) sudah
-> selesai; tes perilaku baru bisa dijalankan pada Fase C-E.
+> bukan Bagian 8 lama. Fase A (dokumen), Fase B (skema v005 + kripto), dan Fase
+> C (mesin replay + audit ulang) selesai; AT-08/AT-09 sudah terbukti di
+> `test/domain/sync/`, sedangkan AT-07 menunggu entry point Fase D-E.
 
 ---
 

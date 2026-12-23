@@ -1015,10 +1015,11 @@ Versi rilis ini `0.12.0-alpha+11` (`versionName='0.12.0-alpha'`,
   perangkat (belum diuji fisik). Build rilis `0.12.0-alpha+11` (APK
   `--split-per-abi` + Windows) sudah dibuat di repo.
 
-## ⬜ Track Pemisahan 2 Aplikasi (`feat/q-Version`) — O&A + C&W (Fase A–B selesai, Fase C–F belum) (23 Des 2026)
+## ⬜ Track Pemisahan 2 Aplikasi (`feat/q-Version`) — O&A + C&W (Fase A–C selesai, Fase D–F belum) (23 Des 2026)
 
-Status: **⬜ Fase A (dokumen) + Fase B (skema v005 + lapisan kripto + tes)
-selesai di `feat/q-Version`; alur impor/closing belum ada.** Track ini
+Status: **⬜ Fase A (dokumen) + Fase B (skema v005 + lapisan kripto + tes) +
+Fase C (mesin replay + audit ulang + rollback) selesai di `feat/q-Version`;
+belum ada entry point/UI `O&A`/`C&W`.** Track ini
 **terpisah dari Bagian 0–10** dan **tidak memakai nomor Bagian**: Bagian 9 tetap
 dipesan `Pasca-v1.0` untuk Sistem hutang/kasbon. `0.12.0-alpha+11` tetap **▶**
 sampai uji fisik Infinix Hot 40i + merge selesai; track ini tidak membuka atau
@@ -1075,6 +1076,60 @@ admin saat closing.
 - Total suite 624 tes (11 tes baru). `test/db` 69 tes + `test/crypto` lolos;
   `flutter analyze` bersih. `auth_meta_test` "rotasi DEK" yang timeout 30 dtk
   saat suite paralel lolos sendiri (beban mesin, bukan regresi kode).
+- **Usul versi `0.13.0-alpha+12`** (perubahan besar, build number +1) —
+  **belum diubah**, menunggu keputusan pemilik.
+
+#### Fase C — hasil yang sudah ditulis (23 Des 2026, mesin replay domain)
+
+- `lib/domain/sync/staging_store.dart` — `stageEvent` idempoten per `event_id`
+  (impor ganda tidak menggandakan baris), menyimpan header + lines + usulan
+  produk/unit temp, dan mengarantina langsung dengan `audit_log` bila
+  `device_revoked`, `role_violation`, atau `clock_skew` (`|created_at −
+  received_at| > 15 menit`).
+- `replay_order.dart` — total order
+  `(business_date, created_at, type_priority, device_id, event_id)`;
+  prioritas barang masuk `purchase`/`adjustment`/`transfer` = 0, `sale` = 1,
+  `void_sale` = 2 (tabrakan jam diputuskan deterministik). Fase 1 hanya
+  `sale`, `purchase`, `void_sale`; jenis lain dikarantina
+  `phase_not_enabled`.
+- `replay_engine.dart` — `loadStagedEvents`, `resolveStagedLines`,
+  `replayStagedEvent`, `isVoidReplayable`. Faktor satuan **master** yang
+  berwenang (koreksi admin 12 -> 10 mengubah `qty_base`, bukan ditolak);
+  pembelian memakai `total_bayar` nota sebagai otoritas lalu dibagi
+  proporsional ke baris (baris terakhir menyerap pembulatan, karena
+  3 × 66.666 ≠ 200.000); baris penjualan wajib ID resmi (tanpa usulan baru).
+- `reaudit.dart` — `runBatchReaudit` sebelum commit: `PRAGMA
+  foreign_key_check`, cache produk = `SUM` mutasi (`sum_qty`, `sum_value`),
+  invarian `stock_value`/`last_cost`/`cost_known`, barcode unik + unit
+  staging tercermin 1:1 di `product_units`, bentuk event (`paid = total +
+  change`, `total = Σ line_total`, invoice, qty/faktor > 0), dan
+  `replay_seq` unik berurutan per batch.
+- `batch_closing.dart` — `runBatchClosing` dalam **satu transaksi**:
+  memakai `batch_closings` `open` untuk tanggal kerja (dibuat bila belum
+  ada; menolak bila tanggal itu sudah `applied`), 3 keputusan admin
+  (`confirm` produk baru, `merge` ke produk resmi + alias unit, `reject` +
+  alasan), event yang ditolak admin atau otomatis (`phase_not_enabled`,
+  `product_rejected`, `void_ref_unavailable`) menyimpan `reject_reason` +
+  `audit_log`, lalu replay berurutan, audit ulang, `applied_events`
+  `replay_seq` unik, `catalog_version` +1, rilis karantina. **Satu cek gagal
+  -> `ROLLBACK` total** (barcode duplikat, `UNIQUE` unit bentrok, cache
+  tidak sama dengan `SUM`), tanpa baris tertinggal.
+- Refactor: `postSaleInTransaction`, `postPurchaseInTransaction`,
+  `postVoidInTransaction` diekstrak dari `post_sale`/`post_purchase`/
+  `post_void` agar replay memakai jalur posting yang sama (wrapper publik
+  tetap membuka `db.inTransaction`; inti melempar `StateError` bila
+  `db.autocommit`).
+- Tes baru `test/domain/sync/` (12 tes): AT-08 — impor ganda tidak
+  menggandakan, urutan berkas GDG/KSR tidak mengubah hasil, vektor terkunci
+  35 pcs / nilai 107.333 / laba kotor 10.833, Kopi 30 bks / nilai 200.000 /
+  `last_cost` 6.667, total persediaan 307.333, pembanding negatif urutan
+  salah 108.500 / laba 27.500, koreksi faktor 12 -> 10; AT-09 — sukses
+  atomik + `replay_seq` unik + katalog +1, rollback barcode duplikat,
+  rollback cache != `SUM`, rollback bentuk event, alasan penolakan + audit,
+  karantina jenis fase 2, replay `void_sale`, dan merge via alias.
+- `flutter analyze` bersih; total suite **636 tes** (12 tes baru). `flutter test`
+  penuh: 635 lolos + 1 timeout `auth_meta_test` "rotasi DEK" yang sama seperti
+  sebelumnya (lolos sendiri 21 dtk; beban suite paralel, bukan regresi Fase C).
 - **Usul versi `0.13.0-alpha+12`** (perubahan besar, build number +1) —
   **belum diubah**, menunggu keputusan pemilik.
 
