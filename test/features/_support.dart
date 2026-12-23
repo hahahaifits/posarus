@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kasir_app/core/crypto/device_key_vault.dart';
+import 'package:kasir_app/core/crypto/kdf.dart';
 import 'package:kasir_app/core/crypto/pin_service.dart';
 import 'package:kasir_app/domain/services/app_bootstrap.dart';
 import 'package:kasir_app/features/backup/backup_export_saver.dart';
@@ -132,7 +133,10 @@ class TestPinService extends PinService {
   }
 
   @override
-  Future<PinRecord> createPin(String pin) async {
+  Future<PinRecord> createPin(
+    String pin, {
+    int iterations = kPbkdf2DefaultIterations,
+  }) async {
     requireValidPinFormat(pin);
     return PinRecord(
       salt: List<int>.filled(kPinSaltLengthBytes, 7),
@@ -145,6 +149,7 @@ class TestPinService extends PinService {
     required String pin,
     required PinRecord record,
     DateTime? now,
+    int iterations = kPbkdf2DefaultIterations,
   }) async {
     if (!isValidPinFormat(pin)) {
       return false;

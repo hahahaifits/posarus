@@ -18,7 +18,10 @@ class _FastPinService extends PinService {
   static const int _iterations = 20;
 
   @override
-  Future<PinRecord> createPin(String pin) async {
+  Future<PinRecord> createPin(
+    String pin, {
+    int iterations = kPbkdf2DefaultIterations,
+  }) async {
     requireValidPinFormat(pin);
     final salt = generateKdfSalt(length: kPinSaltLengthBytes);
     final hash = await deriveKeyFromPasswordInBackground(
@@ -35,6 +38,7 @@ class _FastPinService extends PinService {
     required String pin,
     required PinRecord record,
     DateTime? now,
+    int iterations = kPbkdf2DefaultIterations,
   }) async {
     if (!isValidPinFormat(pin)) {
       return false;

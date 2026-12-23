@@ -1015,10 +1015,11 @@ Versi rilis ini `0.12.0-alpha+11` (`versionName='0.12.0-alpha'`,
   perangkat (belum diuji fisik). Build rilis `0.12.0-alpha+11` (APK
   `--split-per-abi` + Windows) sudah dibuat di repo.
 
-## ⬜ Track Pemisahan 2 Aplikasi (`feat/q-Version`) — O&A + C&W (Fase A–C selesai, Fase D–F belum) (23 Des 2026)
+## ⬜ Track Pemisahan 2 Aplikasi (`feat/q-Version`) — O&A + C&W (Fase A–D selesai di repo, Fase E–F belum) (23 Des 2026)
 
 Status: **⬜ Fase A (dokumen) + Fase B (skema v005 + lapisan kripto + tes) +
-Fase C (mesin replay + audit ulang + rollback) selesai di `feat/q-Version`;
+Fase C (mesin replay + audit ulang + rollback) + Fase D (berkas temp `C&W` +
+POS offline + staf lokal) selesai di `feat/q-Version`;
 belum ada entry point/UI `O&A`/`C&W`.** Track ini
 **terpisah dari Bagian 0–10** dan **tidak memakai nomor Bagian**: Bagian 9 tetap
 dipesan `Pasca-v1.0` untuk Sistem hutang/kasbon. `0.12.0-alpha+11` tetap **▶**
@@ -1132,8 +1133,44 @@ admin saat closing.
   penuh: 635 lolos + 1 timeout `auth_meta_test` "rotasi DEK" yang sama seperti
   sebelumnya (lolos sendiri 21 dtk; beban suite paralel, bukan regresi Fase C).
 - **Versi `0.13.0-alpha+12`** (perubahan besar, build number +1) —
-  **dikunci pemilik 23 Des 2026**; `pubspec.yaml` dan `kAppVersion` naik di
-  commit terpisah sebelum Fase D.
+  **dikunci pemilik 23 Des 2026**; commit `fd05cfd` menaikkan `pubspec.yaml`
+  (`0.13.0-alpha+12`), `kAppVersion` (`0.13.0-alpha`), dan tes layar Pengaturan.
+
+#### Fase D — hasil yang sudah ditulis (23 Des 2026, berkas temp + POS offline)
+
+- `lib/core/db/temp/temp_schema.dart` — skema berkas temp v1 (8 tabel, 4
+  indeks, 4 trigger): `local_settings`, `local_staff`, `catalog_products`,
+  `catalog_items` (satu unit dasar per produk + indeks pencarian),
+  `catalog_customers`, `pending_events` + `pending_event_lines` (append-only,
+  purge hanya setelah `sent_events`), `sent_events`. Seluruh tabel `STRICT` dan
+  memakai `CHECK` bentuk nota yang sama dengan DB Utama; tidak ada
+  `stock_value`, `last_cost`, `transactions`, atau `staff_users`.
+- `lib/core/db/temp/temp_database.dart` — `openTemporaryDb` (SQLCipher, FK ON,
+  WAL, cek `foreign_key_check`) + `migrateTemporaryDb` (`user_version` temp
+  terpisah, tolak downgrade) + `readTemporarySetting`/`writeTemporarySetting`.
+- `lib/core/db/database.dart` — `inAsyncTransaction` untuk badan transaksi
+  `async` (hash payload di tengah transaksi), semantik sama dengan
+  `inTransaction`.
+- `lib/domain/services/cw_temp_db_service.dart` — DEK **per berkas**:
+  `openCwTempWithKeystore` (Android, namespace Keystore per peran, DEK acak
+  tidak ditulis ulang bila cocok) dan `openCwTempWithPassword` (Windows,
+  PBKDF2 600.000 + salt berkas `<role>.salt`, hanya sekali saat buka toko).
+  Penyemaian `allowed_role` + `catalog_version`; berkas berperan lain ditolak.
+- `lib/domain/services/cw_local_staff_service.dart` — `local_staff` + PIN KDF
+  cepat `kCwPinPbkdf2Iterations` (25.000), backoff atomik (ambang 5, 5-60
+  menit), `unlockPin`, dan kebijakan sesi (`cw_session_timeout_minutes`,
+  baku 15). Peran staf wajib sama dengan berkas aktif.
+- `lib/domain/services/cw_pos_service.dart` — `postCwSale`,
+  `postCwPurchase` (+ satu usulan barang baru `local_temp`), `postCwVoidSale`.
+  Hanya menulis `pending_events` + lines; nomor invoice dari kode perangkat +
+  zona toko + `last_invoice_seq`; `payload_sha256` kanonik; berkas kasir
+  menolak pembelian dan berkas Gudang menolak penjualan.
+- `lib/core/crypto/pin_service.dart` — `createPin`/`verifyPin` menerima
+  `iterations` (baku 600.000) agar PIN `C&W` bisa memakai 25.000.
+- Tes baru 27: `test/db/temp_database_test.dart` (8),
+  `test/domain/cw_pos_test.dart` (6), `test/domain/cw_local_staff_test.dart`
+  (7), `test/domain/cw_temp_db_service_test.dart` (6). `flutter analyze`
+  bersih; seluruh tes baru lolos.
 
 ### Backlog khusus Track Pemisahan 2 Aplikasi (koreksi audit pemilik, 23 Des 2026)
 
