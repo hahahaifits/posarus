@@ -1,11 +1,15 @@
 # Threat model posarus (ringkas, pra-1.0)
 
-- **Status:** Hidup; diperbarui 22 Desember 2026 (Buka Cepat / `os_keystore`).
-- **Lingkup:** aplikasi kasir standalone Android + Windows, 100% offline.
-  Backend, cloud sync, mode LAN, dan printer thermal belum ada pada rilis 0.12.0.
-  Buka Cepat hanya aktif di Android; Windows tetap kata sandi admin.
-- **Rujukan:** `docs/architecture.md` §5.1, §6, §11; `docs/rules.md` §9.1, §17;
-  `docs/adr/0001`-`0005`.
+- **Status:** Hidup; diperbarui 23 Desember 2026 (ADR `0006`, Track Pemisahan 2
+  Aplikasi — **desain terkunci, belum aktif di kode**).
+- **Lingkup:** aplikasi kasir standalone Android + Windows, offline-strict.
+  Backend, cloud sync, mode LAN, dan printer thermal belum ada pada rilis
+  `0.12.0`. Rilis berikutnya memisahkan aplikasi `O&A` (Pemilik/Admin, DB
+  Utama) dan `C&W` (Kasir/Gudang, berkas temp DB) sesuai ADR `0006`; fase 1
+  transport tetap berkas fisik tanpa jaringan. Buka Cepat hanya aktif di
+  Android; Windows tetap kata sandi.
+- **Rujukan:** `docs/architecture.md` §5.1, §6, §11; `docs/rules.md` §9.1, §17,
+  §20; `docs/adr/0001`-`0006`.
 
 ## 1. Aset utama
 
@@ -20,6 +24,9 @@
 | Entri vault Buka Cepat (Android Keystore) | DEK 32 byte yang dilindungi kunci layar/biometrik; setara kunci data toko bagi pemegang perangkat |
 | `fast_unlock_offer_state.json` | Non-rahasia: `offers_shown`/`done`; tidak boleh memuat DEK/kredensial |
 | Log/ekspor diagnostik | Performa KDF, kode error; tidak boleh memuat rahasia/data pelanggan |
+| Berkas temp `C&W` (`cashier.db`, `warehouse.db`) | Katalog, antrean peristiwa, PIN lokal; berkas kasir tidak memuat harga beli/modal |
+| Kunci privat Ed25519 perangkat + `pairing_secret` | Membuktikan paket sync berasal dari perangkat resmi; secret juga kunci amplop |
+| Paket sync `PSREV01` | Data peristiwa harian yang berpindah antarperangkat lewat berkas fisik |
 
 ## 2. Aktor ancaman realistis (perangkat warung)
 
@@ -120,6 +127,34 @@ paksaan fisik terhadap pemilik.
 - **Tanpa jaringan.** Aplikasi 0.8 tidak membuka koneksi keluar; tidak ada akun,
   telemetri, atau sinkronisasi.
 
+## 3a. Desain mitigasi Track Pemisahan 2 Aplikasi (ADR `0006`, belum aktif)
+
+Bagian ini **belum** berlaku pada rilis `0.12.0`; ia mengikat Fase C-F agar
+tidak ada mitigasi yang ditambahkan diam-diam.
+
+- **Data sensitif tidak ikut ke perangkat staf.** `stock_value`/`last_cost`,
+  laba, laporan omzet, cadangan `.enc`, dan Pengaturan hanya ada di DB Utama
+  aplikasi `O&A`. `C&W` memakai dua berkas temp DB terpisah; berkas kasir tidak
+  pernah memuat harga beli/modal.
+- **Perangkat terdaftar + tanda tangan Ed25519.** Paket sync wajib lolos
+  verifikasi signature dengan kunci publik di `paired_devices`, cocok
+  `device_code`, belum dicabut, lalu lolos izin peran atas jenis event.
+  Enkripsi amplop AES-256-GCM dengan HKDF(`pairing_secret`) + AAD header.
+- **Karantina, bukan tulis langsung.** Paket hanya menulis `staging_*`; buku
+  besar ditulis oleh Batch Closing dalam satu DB transaction, dengan audit
+  ulang (`SUM`, `foreign_key_check`, barcode unik, invarian nilai) dan rollback
+  total bila satu cek gagal.
+- **Dedup permanen.** `applied_events` append-only dan tidak ikut dipangkas
+  retensi; kirim ulang berkas aman.
+- **Urutan deterministik.** Replay memakai total order
+  `(business_date, created_at, type_priority, device_id, event_id)` +
+  `replay_seq` tersimpan; jam perangkat yang menyimpang > 15 menit masuk
+  karantina.
+- **Void dua langkah.** Kasir membatalkan dengan PIN sendiri; admin wajib
+  mengonfirmasi saat closing, jejaknya di `audit_log`.
+- **Purge sesuai permintaan pemilik.** Baris event dihapus setelah closing
+  terkonfirmasi; nilai persediaan tidak pernah hidup di perangkat staf.
+
 ## 4. Risiko yang sengaja ditunda ke pra-1.0
 
 | Risiko | Alasan ditunda | Rencana |
@@ -130,7 +165,11 @@ paksaan fisik terhadap pemilik.
 | **Ekspor `.enc` ke luar folder aplikasi (risiko minor sisa)** | Ekspor sudah tersedia dan memitigasi jalur lama: hanya salinan `.enc` terenkripsi (tanpa membuka isi), validasi ukuran <= `kMaxBackupFileBytes` + header paket sebelum dialog, tolak menimpa berkas sumber di Windows, tanpa izin penyimpanan lama, dan tanpa memicu vault biometrik. Sisa risiko: `Log.d` native `flutter_file_dialog` mencetak path/nama berkas ekspor ke logcat (tanpa isi berkas atau kunci) | Jaga nama berkas ekspor bebas nama toko/data pelanggan; plugin resmi tidak diubah |
 | **Bug 1st-run/2nd-run Buka Cepat setelah aktivasi Tawaran #1/#2** | Aktivasi dari halaman/dialog tawaran lalu Keluar/Kunci tanpa restart: halaman kunci tampil tetapi sesi di RAM masih terbuka, sehingga tombol biometrik langsung masuk tanpa verifikasi ulang; normal lagi setelah restart | Audit `file:baris` status sesi di RAM dan autentikasi plugin pada proses yang sama; jangan menurunkan `requireBiometricsPerOperation` |
 | **Windows Hello / Buka Cepat Windows** | Adapter vault hanya Android; Windows melaporkan `platform` dan tetap PBKDF2 600k | Ditunda sampai ada adapter Windows yang teruji |
-| **Kalibrasi KDF PIN** | PIN masih memakai 600.000 iterasi dan jumlah iterasi belum disimpan di `PinRecord`; jauh di atas target < 0,5 dtk | Simpan parameter iterasi di `PinRecord`, turunkan ke level sedang, uji backoff di perangkat nyata |
+| **Kalibrasi KDF PIN** | PIN masih memakai 600.000 iterasi dan jumlah iterasi belum disimpan di `PinRecord`. Ukur rilis `0.9.0-alpha` di Infinix X6528B: **12.669 ms/600k** (linear: 25k ~528 ms, 50k ~1.056 ms, 100k ~2.111 ms). `C&W` menerima pita **500-2.000 ms**; target lama "PIN utama < 0,5 dtk" hanya tercapai di <= 24k dan belum final | Simpan parameter iterasi di `PinRecord`, ukur 25k/50k/100k lewat `spike/pin_kdf_bench.dart`, baru putuskan konstanta; jangan menurunkan iterasi diam-diam |
+| **Pencabutan perangkat tanpa jaringan** | `paired_devices.revoked_at` hanya dicek saat impor berkas; perangkat yang sudah diputus tetap bisa menjual sampai paketnya ditolak | Diterima sebagai batas jujur track; fase LAN/cloud mengurangi jendela waktu |
+| **Satu perangkat `C&W` memegang dua berkas temp** | Perangkat kasir/gudang boleh bergantian peran asal beda akun; berkas kasir tidak memuat harga beli, tetapi perangkat menyimpan kedua berkas | Batas berkas + akun; jangan menaruh `stock_value`/harga beli di berkas kasir |
+| **Kasir membatalkan penjualan sendiri** | Void lokal dengan PIN kasir mempercepat layanan; risiko penyalahgunaan ditutup jejak audit + konfirmasi admin saat closing, bukan pencegahan seketika | ADR `0006` §8; AT-07/AT-09 menguji alasan penolakan tercatat |
+| **`pairing_secret` tersimpan di DB Utama** | Kunci amplop simetris diperlukan kedua sisi; DB Utama sudah terenkripsi SQLCipher | Rotasi secret pada re-pair/pencabutan; fase LAN dinilai ulang (X25519 tersedia bila perlu) |
 | **Asesmen keamanan independen** | Belum ada anggaran/waktu sebelum pilot | Dilakukan sebelum 1.0; temuan kritis/tinggi wajib tuntas |
 | **Hash-chained audit log** | Butuh desain keyed hash/anchoring dan pemulihan | Spike kecil di 1.x |
 | **Anti-tamper kriptografis** | Pemegang DB + DEK tetap dapat mengubah data/trigger | Diterima sebagai batas jujur; `audit_log` hanya jejak aplikasi |

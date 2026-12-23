@@ -142,6 +142,11 @@ Aturan tambahan:
 ## 9. Void & PIN admin
 
 - Kasir mengajukan void; **PIN admin** disetujui di tempat.
+- **Perangkat `C&W` (ADR `0006` §8, dua langkah):** kasir membatalkan penjualan
+  hari itu dengan **PIN kasir sendiri**; event `void_sale` masuk Menu Audit dan
+  wajib **konfirmasi admin saat closing**. Bila admin menolak, penjualan tetap
+  sah dan alasannya tercatat. Void penjualan yang sudah masuk buku besar tetap
+  khusus `O&A` dengan PIN owner/admin seperti aturan di bawah.
 - `transactions.status` berubah `completed` -> `voided`, `approved_by` diisi
   admin, `voided_at` diisi, `void_reason` **wajib** tidak kosong/spasi, dan
   `audit_log` mencatat aktor + approver.
@@ -167,9 +172,13 @@ Aturan tambahan:
   (tanpa hapus permanen), stok/restok/koreksi/transfer, laporan penjualan &
   persediaan, buat/ekspor/jadwalkan cadangan, profil toko/struk, diagnostik,
   ganti PIN sendiri, Buka Cepat.
-- `warehouse` = produk (tanpa hapus permanen), lihat stok & nilai persediaan,
-  restok, koreksi stok, transfer, kunci sesi; tanpa POS/void/laporan
-  penjualan/cadangan/pengaturan/staf/Buka Cepat.
+- `warehouse` = produk (tanpa hapus permanen), lihat stok **tanpa nilai
+  persediaan**, restok, koreksi stok, transfer, kunci sesi; tanpa POS/void/
+  laporan penjualan/cadangan/pengaturan/staf/Buka Cepat. Di perangkat `C&W`,
+  "kelola produk" berarti **mengusulkan barang baru** (ADR `0006` §6), bukan
+  mengubah master resmi; nilai persediaan hanya ada di perangkat `O&A`.
+  Perubahan kode matriks (`staff_roles.dart`, `role_home_config.dart`) masuk
+  Fase D track Pemisahan 2 Aplikasi.
 - `cashier` = checkout POS, lihat katalog lewat POS, ajukan void, kunci sesi;
   tanpa menyetujui void/kelola produk/stok/laporan/cadangan/pengaturan/staf/
   Buka Cepat.
@@ -212,6 +221,10 @@ Aturan tambahan:
 - Urutan naik per perangkat; `settings.last_invoice_seq` boleh dipakai sebagai
   cache, tetapi keunikan tetap dijaga constraint DB.
 - `created_at` tetap UTC.
+- **Kode perangkat `C&W`** berasal dari `paired_devices.device_code` (tepat 4
+  karakter alfanumerik, `UNIQUE` antar-perangkat) dan **wajib berbeda** dari
+  `settings.device_code` perangkat `O&A` (validasi domain). Kasir tidak boleh
+  memilih atau mengubah kode perangkat sendiri (ADR `0006` §2).
 
 ### 12.1 Idempotency checkout
 
@@ -392,6 +405,24 @@ Visual Studio Build Tools 2022; tanpa `atlbase.h`/`atlstr.h`/`atls.lib`,
 `flutter build windows --release` gagal `C1083`. Ini prasyarat toolchain, bukan
 izin menambah kode native kustom ke proyek.
 
+### 17.4 Format `auth_meta.json` v2 (ADR `0006`)
+
+- Format v2 = `schema_version: 2` dengan **daftar slot** per akun pembuka DEK
+  (`owner`, `admin`) + slot `recovery`. Semua slot membungkus **DEK yang
+  sama**, dengan PBKDF2-HMAC-SHA256 600.000 + HKDF berlabel + AES-256-GCM
+  nonce 12 byte acak seperti v1.
+- **Ganti kredensial tidak sama dengan `rekey`.** Ganti kata sandi = bungkus
+  ulang slot akun itu saja (DEK tetap). `PRAGMA rekey` hanya lewat aksi
+  eksplisit Pemilik "Putar Kunci Data" yang membungkus ulang **semua** slot
+  dalam satu alur + `integrity_check`, dan wajib memberi tahu bahwa backup lama
+  tidak bisa dibuka lagi.
+- Lockout akun non-pemegang-slot hidup di `auth_meta.json` (plaintext) dan
+  bisa direset siapa pun yang memegang berkas; lockout pemegang slot dibaca
+  dari DB. Keduanya batas jujur, bukan pagar kriptografis.
+- Berkas v1 dibaca sebagai satu slot `owner` lalu ditulis ulang sebagai v2.
+  Aplikasi belum dirilis publik, jadi tidak ada beban kompatibilitas cadangan
+  lama; manifest `.enc` tetap wajib mencatat versi format slot yang dipakai.
+
 ## 18. Invariant DB yang harus dijaga
 
 - `stock_movements` append-only.
@@ -430,3 +461,135 @@ izin menambah kode native kustom ke proyek.
   disetujui pemilik.
 - Kenaikan versi menunggu keputusan pemilik: agen hanya mengaudit dan
   mengusulkan, tidak menaikkan versi diam-diam.
+
+## 20. Pemisahan 2 aplikasi (`O&A` & `C&W`) — ADR `0006`
+
+Aturan di bawah berlaku sebagai target track **Pemisahan 2 Aplikasi**
+(`docs/PROGRESS.md`). Fase A (dokumen) sudah menetapkannya; implementasi
+bertahap A -> F, dan **tidak ada** kode/skema v005 sebelum Fase B.
+
+### 20.1 Topologi dan batas data
+
+- Buku besar (`stock_movements`, `transactions`), nilai persediaan
+  (`stock_value`, `last_cost`, `cost_known`), master resmi, laporan, cadangan
+  `.enc`, dan Pengaturan **hanya** di DB Utama aplikasi `O&A`.
+- Aplikasi `C&W` memakai **2 berkas DB temp terpisah** (`cashier.db`,
+  `warehouse.db`), masing-masing DEK lokal, akun, dan `catalog_version`
+  sendiri. Berkas kasir **tidak pernah** memuat harga beli/modal.
+- Satu perangkat `C&W` boleh bergantian peran **asal beda akun**: ganti peran =
+  tutup berkas aktif lalu buka berkas lain.
+- `C&W` tidak pernah menerima DEK DB Utama dan tidak pernah menulis langsung
+  ke master/buku besar.
+
+### 20.2 Pairing dan kunci perangkat
+
+- Tanda tangan paket: **Ed25519**; privat di perangkat, publik (32 byte hex) di
+  `paired_devices`. Implementasi memakai `cryptography ^2.9.0` (`DartEd25519`),
+  tanpa dependensi baru.
+- Pairing offline dua berkas: `PSRPAIR1` (dibuat `O&A`, memuat `device_id`,
+  `device_code`, `allowed_role`, `warehouse_id`, `pairing_secret`) ->
+  `PSRPAIR2` (dibuat perangkat, memuat kunci publik + HMAC atas payload dengan
+  `pairing_secret`) -> diimpor `O&A`, isi `paired_at`.
+- `device_code` tepat 4 alfanumerik, unik antar-perangkat dan terhadap
+  `settings.device_code` perangkat `O&A`.
+- Pencabutan hanya menolak impor berikutnya: paket dengan
+  `created_at <= revoked_at` tetap diterima, setelah itu masuk karantina
+  `device_revoked`.
+
+### 20.3 Amplop `PSREV01`
+
+- Magic `PSREV01` + header JSON (<= 1 MiB) + nonce 12 byte + ciphertext
+  AES-256-GCM + signature Ed25519.
+- Kunci amplop `HKDF-SHA256(pairing_secret, info="posarus.sync.envelope.v1")`;
+  AAD mengikat header kanonik.
+- Header wajib: versi format, `device_id`, `device_code`, `allowed_role`,
+  `warehouse_id`, `business_date`, `event_count`, `schema_version` berkas temp,
+  `app_version`, `cipher_version`, `created_at`, `payload_sha256`.
+- Validasi impor berhenti di kegagalan pertama: ukuran berkas (<= 64 MiB) ->
+  header -> signature -> tag GCM -> perangkat dikenal/belum dicabut ->
+  izin peran atas jenis event -> bentuk event -> dedup -> karantina. Gagal satu
+  langkah = tidak ada yang ditulis.
+
+### 20.4 Karantina dan dedup
+
+- Paket masuk ke `staging_events` + `staging_event_lines`,
+  `staging_products` + `staging_product_units`; **tidak pernah** langsung ke
+  `products`/`stock_movements`.
+- `new_product` bukan event terpisah: barang baru masuk sebagai event
+  `purchase` dengan `product_ref` sementara. Satu nota fisik = satu event.
+- `event_id` (UUIDv7) unik dan **idempoten**: impor ganda aman. Registry
+  `applied_events` bersifat **permanen dan append-only**; jangan dipangkas
+  retensi atau hilang saat restore.
+- `staging_events` tidak boleh di-`DELETE`; penolakan/karantina wajib alasan +
+  `audit_log`.
+
+### 20.5 Urutan replay dan audit ulang
+
+- Total order replay: `(business_date, created_at, type_priority, device_id,
+  event_id)`; barang masuk sebelum penjualan, `void_sale` tepat setelah
+  penjualan yang dibatalkan. Urutan menentukan nilai (lihat AT-08).
+- Paket dengan `|created_at - received_at| > 15 menit` masuk karantina
+  `clock_skew`.
+- Replay wajib memakai `costing.dart` dan `rules.md` §4 apa adanya.
+- Eksekusi satu DB transaction, lalu audit ulang **sebelum** `COMMIT`:
+  `SUM(qty_delta)`, `SUM(value_delta)`, `PRAGMA foreign_key_check`, unik
+  barcode, `qty <= 0 => stock_value = 0`, `stock_value >= 0`,
+  `paid = total + change`, format invoice. Gagal satu cek = rollback seluruh
+  batch.
+
+### 20.6 Batch Closing dan 3 keputusan
+
+- Peristiwa resmi menunggu aksi **Tutup Buku / Proses Batch Closing**; tidak
+  masuk otomatis per berkas yang tiba lebih dulu.
+- Keputusan per item: **konfirmasi jadi barang baru** (boleh mengedit salah
+  ketik sebelum masuk, karena buku besar append-only), **gabungkan ke barang
+  resmi** (`temp_entity_aliases`), atau **tolak/karantina** (alasan +
+  `audit_log`).
+- **Hanya `warehouse` boleh menambah barang baru**, dan barang baru baru boleh
+  dijual setelah closing + konfirmasi admin di DB Utama. Tidak ada sync
+  katalog tengah hari.
+
+### 20.7 Sinkron balik katalog
+
+- Setelah batch `applied`, DB Utama menaikkan `settings.catalog_version` dan
+  mengirim katalog resmi + `temp_entity_aliases` + daftar `event_id` diterima.
+- Perangkat memperbarui `catalog` (`local_temp` -> `synced`), menerapkan
+  koreksi admin, lalu **menghapus** baris event yang sudah terkonfirmasi (Q7).
+  Registry ringan `sent_events` (tanpa uang) tetap disimpan untuk idempotensi.
+
+### 20.8 Berkas temp `C&W`: skema minimum
+
+- Tabel wajib per berkas: `catalog_products`/`catalog_items`,
+  `pending_events` + lines, `sent_events`, `local_staff`, `local_settings`
+  (`store_timezone`, identitas struk, `device_code`, `role`,
+  `catalog_version`, `last_invoice_seq`), plus snapshot qty dan
+  `customers.phone` baca-saja.
+- Seluruh tabel `STRICT` dan wajib memakai `CHECK` yang sama dengan DB Utama:
+  format invoice, `paid = total + change`, `qty > 0`, `factor > 0`,
+  `is_base_unit => factor = 1`, uang/qty `INTEGER`.
+- `pending_events` append-only (trigger menolak `UPDATE`/`DELETE`); diberi
+  header + lines agar satu nota multi-item tidak kehilangan header.
+
+### 20.9 Autentikasi dan sesi `C&W`
+
+- Berkas temp dibuka sekali saat buka toko (Android: Buka Cepat Keystore bila
+  tersedia; Windows: kata sandi perangkat, PBKDF2 600.000 hanya sekali).
+- Ganti shift memakai akun lokal perangkat (`local_staff`, `staff_id` resmi +
+  PIN) dengan KDF cepat. **Konstanta iterasi belum dikunci**: ukur
+  25k/50k/100k di Infinix Hot 40i `X6528B` (spike
+  `spike/pin_kdf_bench.dart`), pita diterima **500-2.000 ms**.
+- `failed_attempts` + `locked_until` wajib (ambang 5, backoff 5-60 menit,
+  update atomik seperti §17). Durasi sesi diatur Admin/Pemilik
+  (`settings.cw_session_timeout_minutes`, default 15) dan wajib ditutup pada
+  `closing_cutoff`.
+
+### 20.10 Batas jujur track ini
+
+- Satu perangkat `C&W` memegang dua berkas temp; pemisahan nilai persediaan
+  adalah batas berkas + akun, bukan batas kriptografis.
+- Pencabutan perangkat tidak menghentikan perangkat tanpa jaringan.
+- Admin memegang slot pembuka DEK DB Utama yang sama dengan Pemilik.
+- Kasir bisa membatalkan penjualannya sendiri; kontrolnya audit + konfirmasi
+  closing.
+- `applied_events` dan `audit_log` adalah jejak aplikasi, bukan anti-tamper
+  kriptografis terhadap pemegang DB + DEK.

@@ -1015,6 +1015,110 @@ Versi rilis ini `0.12.0-alpha+11` (`versionName='0.12.0-alpha'`,
   perangkat (belum diuji fisik). Build rilis `0.12.0-alpha+11` (APK
   `--split-per-abi` + Windows) sudah dibuat di repo.
 
+## ⬜ Track Pemisahan 2 Aplikasi (`feat/q-Version`) — O&A + C&W (rancangan, belum masuk kode) (23 Des 2026)
+
+Status: **⬜ Fase A (dokumen) selesai di `feat/q-Version`; belum boleh masuk
+kode.** Track ini **terpisah dari Bagian 0–10** dan **tidak memakai nomor
+Bagian**: Bagian 9 tetap dipesan `Pasca-v1.0` untuk Sistem hutang/kasbon.
+`0.12.0-alpha+11` tetap **▶** sampai uji fisik Infinix Hot 40i + merge selesai;
+track ini tidak membuka atau menutup tanda itu.
+
+Keputusan pemilik 23 Des 2026: dokumen terkunci boleh direvisi lewat ADR
+`0006-dual-app-sync.md`. Topologi: 1 DB Utama (`O&A`) + 2 berkas DB temp
+terpisah (`cashier.db`, `warehouse.db`), sinkronisasi bertahap (berkas `.enc`
+manual → LAN → cloud), kunci perangkat Ed25519, void kasir dengan konfirmasi
+admin saat closing.
+
+#### Fase A — hasil yang sudah ditulis (23 Des 2026, dokumen saja)
+
+- `docs/adr/0006-dual-app-sync.md` — ADR lengkap: topologi, pairing Ed25519 +
+  `PSRPAIR1/2`, amplop `PSREV01`, lapisan karantina, total order replay +
+  audit ulang (rollback total), Batch Closing 3 keputusan, sinkron balik
+  katalog, void 2 langkah, `auth_meta.json` v2 + `rekey`, sesi `C&W`, tabel
+  fase A–F, plus **Lampiran A: usulan DDL v005** (belum dijalankan).
+- `architecture.md` §1/§2/§3/§10/§11 — dua entry point (`main_owner.dart`,
+  `main_cw.dart`), `domain/sync/`, lapisan karantina, batas jujur baru.
+- `rules.md` §9 (void 2 langkah), §9.1 (Gudang tanpa nilai persediaan),
+  §12 (`device_code` dari `paired_devices`), §17.4 (`auth_meta.json` v2 +
+  `rekey`), dan **§20 baru** (aturan lengkap track).
+- `acceptance_tests.md` — AT-07/AT-08/AT-09 + baris matriks bukti minimal.
+- `threat_model.md` — aset baru, §3a mitigasi (belum aktif di 0.12.0), risiko
+  KDF PIN diperbarui (pita 500–2.000 ms) + 4 risiko batas jujur.
+- `docs/schema_v2.sql`/`.md` **tidak diubah**: v005 baru boleh masuk Fase B
+  bersama migrator, karena `schema_contract_test` membandingkan berkas itu
+  dengan statement migrator v001–v004.
+
+### Backlog khusus Track Pemisahan 2 Aplikasi (koreksi audit pemilik, 23 Des 2026)
+
+#### 1. Enkripsi `total_bayar` dengan HKDF(device_key, "purchase-cost") — DITOLAK
+- Rancangan awal: satu berkas temp DB + guard peran, harga beli "dikunci"
+  dengan subkunci HKDF + AES-256-GCM.
+- Alasan ditolak (pemilik): saat sesi kasir aktif, `device_key` sudah terbuka di
+  RAM untuk membuka SQLCipher, sehingga subkunci `purchase-cost` bisa diturunkan
+  ulang tanpa akun Gudang. Itu kamuflase angka, bukan penguncian.
+- Alasan tambahan: mengubah kolom uang menjadi `TEXT` base64 mematikan aturan
+  integer murni dan `CHECK (total_bayar >= 0)` di DB temp.
+- **Keputusan: kembali ke 2 berkas DB temp terpisah** (`cashier.db`,
+  `warehouse.db`), masing-masing DEK + akun + `catalog_version` sendiri. Berkas
+  kasir tidak pernah memuat harga beli/modal. Ganti peran = tutup berkas aktif,
+  buka berkas lain. Batas jujur tetap ditulis: satu perangkat memegang kedua
+  berkas.
+
+#### 2. Ambang performa Q4 `<= 250 ms` — SALAH, diganti 500–2.000 ms
+- Bukti rilis `0.9.0-alpha` di Infinix Hot 40i `X6528B`: `kdf_pin_timing`
+  **12.669 ms untuk 600.000 iterasi** (lihat Catatan performa). Ambang 250 ms
+  tidak mungkin dicapai oleh 25k/50k/100k.
+- Model linier dari angka itu: **25k ≈ 528 ms (0,53 dtk)**, **50k ≈ 1.056 ms
+  (1,06 dtk)**, **100k ≈ 2.111 ms (2,11 dtk)**.
+- **Keputusan: pita diterima 500–2.000 ms.** Konstanta final menunggu spike
+  `spike/pin_kdf_bench.dart` di perangkat (25k/50k/100k). Iterasi tidak boleh
+  diturunkan diam-diam sebelum angka perangkat ada.
+
+#### 3. Nama "Bagian 9" dan simbol ⏳ — BENTROK
+- "Bagian 9" sudah dipesan `Pasca-v1.0` (Sistem hutang/kasbon), dan legenda
+  `PROGRESS.md` tidak memakai ⏳ (hanya ✅ ▶ ⏭ ⬜ ⛔).
+- **Keputusan: pakai track terpisah "Track Pemisahan 2 Aplikasi"** dengan status
+  **⬜**, tanpa nomor Bagian, dan tanpa mengubah tanda `0.12.0-alpha+11` (tetap ▶).
+
+#### 4. Catatan celah rancangan lain (belum tertutup; tetap di backlog ini)
+- `pending_events` wajib **header + lines** (satu nota/struk bisa banyak item;
+  `event_id` jadi PK header, bukan per baris).
+- `new_product` digabung menjadi **satu event `purchase`** dengan `product_ref`
+  temp (hindari stok masuk tanpa produk / produk tanpa stok).
+- Urutan replay = kebenaran nilai: total order
+  `(business_date, created_at, type_priority, device_id, event_id)`, simpan
+  `replay_seq`, karantina bila `|created_at − received_at| > 15 menit`.
+- Registry dedup `applied_events` **permanen** di DB Utama (tidak ikut dipangkas
+  retensi/cadangan lama).
+- Tabel temp minimum (per berkas): `catalog_products`/`catalog_items`,
+  `pending_events` + lines, `sent_events`, `local_staff`, `local_settings`
+  (`store_timezone`, identitas struk, `device_code` 4 karakter, role,
+  `catalog_version`, `last_invoice_seq`), snapshot qty + `customers.phone`
+  baca-saja agar indikator sisa stok dan struk WhatsApp tidak regresi.
+- `paired_devices` wajib `warehouse_id` + `device_code` 4 alnum (`CHECK`);
+  paket dengan `created_at <= revoked_at` tetap diterima saat impor.
+- DB temp wajib `STRICT` + `CHECK` yang sama (format invoice,
+  `paid = total + change`, `qty > 0`, `factor > 0`, base unit factor 1) +
+  trigger append-only pada `pending_events`.
+- Backup C&W wajib jalur lokal (perangkat kasir mati = penjualan hari itu
+  hilang). Q7: baris event dihapus setelah closing terkonfirmasi, registry
+  `sent_events` tanpa uang tetap ada.
+- Cloud sync (fase lanjut) memerlukan izin `INTERNET` + notifikasi otomatis:
+  butuh ADR baru saat itu, tidak boleh ditambahkan diam-diam.
+
+### Keputusan terkunci Q1–Q8 (usul Fase A, menunggu ADR `0006`)
+
+| Q | Keputusan |
+|---|---|
+| Q1 | Satu perangkat C&W boleh gantian 2 peran (beda akun); **2 berkas DB temp terpisah** |
+| Q2 | 3 jalur bertahap: berkas `.enc` manual (SAF/`file_selector` yang ada) → LAN lokal → cloud |
+| Q3 | **Ed25519 asimetris**: privat di perangkat, publik di `paired_devices`; tersedia di `cryptography ^2.9.0` (pure Dart, tanpa dependensi baru) |
+| Q4 | Ukur 25k/50k/100k di Infinix Hot 40i; pita diterima 500–2.000 ms; durasi sesi perangkat diatur Admin/Pemilik |
+| Q5 | Void kasir dengan PIN kasir + **konfirmasi admin saat closing** di Menu Audit (mengubah `rules.md` §9) |
+| Q6 | Fase 1 fondasi: `sale`, `purchase` (barang baru = satu event), `void_sale`; adjustment/transfer skema siap, aturan bertahap |
+| Q7 | Pasca closing terkonfirmasi + audit: `pending_events`/lines **dihapus**, `catalog` tetap, `sent_events` ringan tetap |
+| Q8 | `auth_meta.json` v2 multi-slot diterima; `PRAGMA rekey` dipisah dari ganti kredensial; RBAC boleh diubah |
+
 ## Backlog Lanjutan (di luar alur aktif Bagian 0–8)
 
 ### MVP ringan (rencana Bagian 5 & 7)
