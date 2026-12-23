@@ -6,6 +6,7 @@ import 'package:kasir_app/core/db/migrations/v001_init.dart';
 import 'package:kasir_app/core/db/migrations/v002_product_price.dart';
 import 'package:kasir_app/core/db/migrations/v003_customer_phone.dart';
 import 'package:kasir_app/core/db/migrations/v004_staff_roles.dart';
+import 'package:kasir_app/core/db/migrations/v005_sync_staging.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 import '_support.dart';
@@ -23,7 +24,7 @@ void main() {
   tearDown(() => db.close());
 
   group('struktur skema', () {
-    test('1. 12 tabel ada dan semuanya STRICT', () {
+    test('1. 20 tabel ada dan semuanya STRICT', () {
       const expectedTables = {
         'products',
         'product_units',
@@ -37,6 +38,14 @@ void main() {
         'stock_transfers',
         'stock_transfer_items',
         'audit_log',
+        'paired_devices',
+        'batch_closings',
+        'staging_events',
+        'staging_event_lines',
+        'staging_products',
+        'staging_product_units',
+        'temp_entity_aliases',
+        'applied_events',
       };
       final rows = db.select(
         "SELECT name, sql FROM sqlite_master "
@@ -44,7 +53,7 @@ void main() {
       );
       final names = {for (final row in rows) row['name'] as String};
       expect(names, expectedTables);
-      expect(rows, hasLength(12));
+      expect(rows, hasLength(20));
       for (final row in rows) {
         expect(
           (row['sql'] as String).toUpperCase(),
@@ -54,7 +63,7 @@ void main() {
       }
     });
 
-    test('2. 12 indeks wajib ada', () {
+    test('2. 17 indeks wajib ada', () {
       const expected = {
         'idx_product_units_one_base_per_product',
         'idx_product_units_product_id',
@@ -68,6 +77,11 @@ void main() {
         'idx_stock_transfer_items_transfer_id',
         'idx_audit_log_created_at',
         'idx_audit_log_entity',
+        'idx_staging_product_units_barcode',
+        'idx_staging_product_units_one_base',
+        'idx_batch_closings_business_date',
+        'idx_staging_events_status_business_date',
+        'idx_applied_events_device',
       };
       final rows = db.select(
         "SELECT name FROM sqlite_master "
@@ -77,7 +91,7 @@ void main() {
       expect(names, expected);
     });
 
-    test('3. 13 trigger imutabilitas ada', () {
+    test('3. 19 trigger imutabilitas ada', () {
       const expected = {
         'trg_stock_movements_reject_update',
         'trg_stock_movements_reject_delete',
@@ -92,17 +106,23 @@ void main() {
         'trg_stock_transfer_items_completed_reject_delete',
         'trg_audit_log_reject_update',
         'trg_audit_log_reject_delete',
+        'trg_paired_devices_restrict_update',
+        'trg_staging_events_reject_delete',
+        'trg_temp_entity_aliases_reject_update',
+        'trg_temp_entity_aliases_reject_delete',
+        'trg_applied_events_reject_update',
+        'trg_applied_events_reject_delete',
       };
       final rows = db.select(
         "SELECT name FROM sqlite_master WHERE type = 'trigger'",
       );
       final names = {for (final row in rows) row['name'] as String};
       expect(names, expected);
-      expect(names, hasLength(13));
+      expect(names, hasLength(19));
     });
 
     test(
-      '4. DDL v001 + v002 + v003 + v004 identik dengan docs/schema_v2.sql',
+      '4. DDL v001 + v002 + v003 + v004 + v005 identik dengan docs/schema_v2.sql',
       () {
         final file = File('docs/schema_v2.sql');
         expect(file.existsSync(), isTrue);
@@ -114,6 +134,7 @@ void main() {
           ...v002Statements,
           ...v003Statements,
           ...v004Statements,
+          ...v005Statements,
         ].map(normalizeSql).toList();
 
         expect(actual, hasLength(expected.length));
@@ -868,6 +889,354 @@ void main() {
       expectSqliteFailure(
         () => db.execute("DELETE FROM audit_log WHERE id = 'al2'"),
         messageContains: 'append-only',
+      );
+    });
+  });
+
+  group('lapisan karantina v005', () {
+    void insertDevice(String id, String code) {
+      db.execute(
+        'INSERT INTO paired_devices (id, device_code, label, allowed_role, '
+        'warehouse_id, pairing_secret, created_at, updated_at) '
+        "VALUES (?, ?, ?, 'cashier', 'w1', ?, ?, ?)",
+        [id, code, 'Perangkat $id', 'a' * 64, _t, _t],
+      );
+    }
+
+    test('42. paired_devices: kode 4 alnum, unik, identitas dikunci', () {
+      insertDevice('dev1', 'KSR1');
+
+      expectSqliteFailure(
+        () => insertDevice('dev2', 'KS'),
+        messageContains: 'CHECK constraint failed',
+      );
+      expectSqliteFailure(
+        () => insertDevice('dev3', 'KS-1'),
+        messageContains: 'CHECK constraint failed',
+      );
+      expectSqliteFailure(
+        () => insertDevice('dev4', 'KSR1'),
+        messageContains: 'UNIQUE constraint failed',
+      );
+
+      expectSqliteFailure(
+        () => db.execute(
+          "UPDATE paired_devices SET device_code = 'KSR2' WHERE id = 'dev1'",
+        ),
+        messageContains: 'dikunci',
+      );
+
+      db.execute(
+        'UPDATE paired_devices SET sign_public_key = ?, paired_at = ?, '
+        "updated_at = ? WHERE id = 'dev1'",
+        ['b' * 64, _t, _t],
+      );
+      expect(
+        db
+            .select(
+              "SELECT sign_public_key FROM paired_devices WHERE id = 'dev1'",
+            )
+            .single['sign_public_key'],
+        'b' * 64,
+      );
+      expectSqliteFailure(
+        () => db.execute(
+          "UPDATE paired_devices SET paired_at = NULL WHERE id = 'dev1'",
+        ),
+        messageContains: 'dikunci',
+      );
+
+      db.execute(
+        "UPDATE paired_devices SET revoked_at = ? WHERE id = 'dev1'",
+        [_t],
+      );
+      expectSqliteFailure(
+        () => db.execute(
+          "UPDATE paired_devices SET revoked_at = NULL WHERE id = 'dev1'",
+        ),
+        messageContains: 'dikunci',
+      );
+    });
+
+    test('43. batch_closings: tanggal, status, dan penyetuju applied', () {
+      db.execute(
+        'INSERT INTO batch_closings (id, business_date, opened_by, '
+        "created_at, updated_at) VALUES ('bc1', '2026-12-23', 's1', ?, ?)",
+        [_t, _t],
+      );
+      expectSqliteFailure(
+        () => db.execute(
+          'INSERT INTO batch_closings (id, business_date, created_at, '
+          "updated_at) VALUES ('bcx', '23-12-2026', ?, ?)",
+          [_t, _t],
+        ),
+        messageContains: 'CHECK constraint failed',
+      );
+      expectSqliteFailure(
+        () => db.execute(
+          "UPDATE batch_closings SET status = 'applied' WHERE id = 'bc1'",
+        ),
+        messageContains: 'CHECK constraint failed',
+      );
+      db.execute(
+        'INSERT INTO batch_closings (id, business_date, status, opened_by, '
+        "approved_by, applied_at, created_at, updated_at) VALUES "
+        "('bc2', '2026-12-22', 'applied', 's1', 's1', ?, ?, ?)",
+        [_t, _t, _t],
+      );
+    });
+
+    test('44. staging_events: bentuk per jenis event dan status', () {
+      insertDevice('dev5', 'KSR5');
+      db.execute(
+        'INSERT INTO staging_events (event_id, device_id, event_type, '
+        'business_date, created_at, received_at, warehouse_id, staff_id, '
+        'invoice_number, payment_method, total_amount, paid_amount, '
+        'change_amount, payload_sha256) VALUES '
+        "('ev-sale', 'dev5', 'sale', '2026-12-23', ?, ?, 'w1', 's2', "
+        "'KSR5-261223-0001', 'cash', 87500, 100000, 12500, ?)",
+        [_t, _t, 'a' * 64],
+      );
+      expectSqliteFailure(
+        () => db.execute(
+          'INSERT INTO staging_events (event_id, device_id, event_type, '
+          'business_date, created_at, received_at, warehouse_id, staff_id, '
+          "payment_method, payload_sha256) VALUES "
+          "('ev-bad-sale', 'dev5', 'sale', '2026-12-23', ?, ?, 'w1', 's2', "
+          "'cash', ?)",
+          [_t, _t, 'a' * 64],
+        ),
+        messageContains: 'CHECK constraint failed',
+      );
+      expectSqliteFailure(
+        () => db.execute(
+          'INSERT INTO staging_events (event_id, device_id, event_type, '
+          'business_date, created_at, received_at, warehouse_id, '
+          "payload_sha256) VALUES "
+          "('ev-bad-purchase', 'dev5', 'purchase', '2026-12-23', ?, ?, 'w1', ?)",
+          [_t, _t, 'a' * 64],
+        ),
+        messageContains: 'CHECK constraint failed',
+      );
+      expectSqliteFailure(
+        () => db.execute(
+          'INSERT INTO staging_events (event_id, device_id, event_type, '
+          'business_date, created_at, received_at, warehouse_id, '
+          "payload_sha256) VALUES "
+          "('ev-bad-void', 'dev5', 'void_sale', '2026-12-23', ?, ?, 'w1', ?)",
+          [_t, _t, 'a' * 64],
+        ),
+        messageContains: 'CHECK constraint failed',
+      );
+      expectSqliteFailure(
+        () => db.execute(
+          'INSERT INTO staging_events (event_id, device_id, event_type, '
+          'business_date, created_at, received_at, warehouse_id, reason, '
+          "payload_sha256) VALUES "
+          "('ev-bad-adj', 'dev5', 'adjustment', '2026-12-23', ?, ?, 'w1', ' ', ?)",
+          [_t, _t, 'a' * 64],
+        ),
+        messageContains: 'CHECK constraint failed',
+      );
+      expectSqliteFailure(
+        () => db.execute(
+          'INSERT INTO staging_events (event_id, device_id, event_type, '
+          'business_date, created_at, received_at, warehouse_id, '
+          "payload_sha256) VALUES "
+          "('ev-bad-tr', 'dev5', 'transfer', '2026-12-23', ?, ?, 'w1', ?)",
+          [_t, _t, 'a' * 64],
+        ),
+        messageContains: 'CHECK constraint failed',
+      );
+      db.execute(
+        'INSERT INTO staging_events (event_id, device_id, event_type, '
+        'business_date, created_at, received_at, warehouse_id, '
+        'counterparty_warehouse_id, payload_sha256) VALUES '
+        "('ev-tr', 'dev5', 'transfer', '2026-12-23', ?, ?, 'w1', 'w2', ?)",
+        [_t, _t, 'a' * 64],
+      );
+      expectSqliteFailure(
+        () => db.execute(
+          "INSERT INTO staging_events (event_id, device_id, event_type, "
+          'business_date, created_at, received_at, warehouse_id, reason, '
+          'status, payload_sha256) VALUES '
+          "('ev-rejected', 'dev5', 'adjustment', '2026-12-23', ?, ?, 'w1', "
+          "'koreksi', 'rejected', ?)",
+          [_t, _t, 'a' * 64],
+        ),
+        messageContains: 'CHECK constraint failed',
+      );
+      expectSqliteFailure(
+        () => db.execute(
+          "UPDATE staging_events SET replay_seq = 1 WHERE event_id = 'ev-sale'",
+        ),
+        messageContains: 'CHECK constraint failed',
+      );
+    });
+
+    test('45. staging_event_lines: satu rujukan produk/satuan, total baris', () {
+      insertDevice('dev6', 'KSR6');
+      db.execute(
+        'INSERT INTO staging_events (event_id, device_id, event_type, '
+        'business_date, created_at, received_at, warehouse_id, staff_id, '
+        'invoice_number, payment_method, total_amount, paid_amount, '
+        'change_amount, payload_sha256) VALUES '
+        "('ev-line', 'dev6', 'sale', '2026-12-23', ?, ?, 'w1', 's2', "
+        "'KSR6-261223-0001', 'cash', 87500, 100000, 12500, ?)",
+        [_t, _t, 'a' * 64],
+      );
+      db.execute(
+        'INSERT INTO staging_event_lines (event_id, line_no, product_id, '
+        'unit_id, conversion_factor, qty, unit_price, line_total) '
+        "VALUES ('ev-line', 1, 'p1', 'u1', 1, 25, 3500, 87500)",
+      );
+      db.execute(
+        'INSERT INTO staging_products (id, device_id, name, event_id, '
+        "created_at, received_at) VALUES ('tp1', 'dev6', 'Kopi Baru', "
+        "'ev-line', ?, ?)",
+        [_t, _t],
+      );
+      db.execute(
+        'INSERT INTO staging_product_units (id, temp_product_id, name, '
+        "conversion_factor, is_base_unit, sell_price, created_at) VALUES "
+        "('tu1', 'tp1', 'pcs', 1, 1, 20000, ?)",
+        [_t],
+      );
+      db.execute(
+        'INSERT INTO staging_event_lines (event_id, line_no, temp_product_id, '
+        'temp_unit_id, unit_name, conversion_factor, qty, unit_price, '
+        'line_total) VALUES '
+        "('ev-line', 2, 'tp1', 'tu1', 'pcs', 1, 3, 20000, 60000)",
+      );
+
+      expectSqliteFailure(
+        () => db.execute(
+          'INSERT INTO staging_event_lines (event_id, line_no, '
+          'conversion_factor, qty, unit_price, line_total) VALUES '
+          "('ev-line', 3, 1, 1, 1000, 1000)",
+        ),
+        messageContains: 'CHECK constraint failed',
+      );
+      expectSqliteFailure(
+        () => db.execute(
+          'INSERT INTO staging_event_lines (event_id, line_no, product_id, '
+          'temp_product_id, unit_id, conversion_factor, qty, unit_price, '
+          "line_total) VALUES ('ev-line', 4, 'p1', 'tp1', 'u1', 1, 1, 1000, 1000)",
+        ),
+        messageContains: 'CHECK constraint failed',
+      );
+      expectSqliteFailure(
+        () => db.execute(
+          'INSERT INTO staging_event_lines (event_id, line_no, product_id, '
+          'unit_id, conversion_factor, qty, unit_price, line_total) '
+          "VALUES ('ev-line', 5, 'p1', 'u1', 1, 2, 1000, 3000)",
+        ),
+        messageContains: 'CHECK constraint failed',
+      );
+    });
+
+    test('46. staging_product_units: satu unit dasar dan barcode unik', () {
+      insertDevice('dev8', 'KSR8');
+      db.execute(
+        'INSERT INTO staging_products (id, device_id, name, created_at, '
+        "received_at) VALUES ('tp1', 'dev8', 'Kopi Baru', ?, ?)",
+        [_t, _t],
+      );
+      db.execute(
+        'INSERT INTO staging_product_units (id, temp_product_id, name, '
+        "conversion_factor, is_base_unit, sell_price, created_at) VALUES "
+        "('tu1', 'tp1', 'pcs', 1, 1, 20000, ?)",
+        [_t],
+      );
+      expectSqliteFailure(
+        () => db.execute(
+          'INSERT INTO staging_product_units (id, temp_product_id, name, '
+          "conversion_factor, is_base_unit, sell_price, created_at) VALUES "
+          "('tu2', 'tp1', 'dus', 1, 1, 1000, ?)",
+          [_t],
+        ),
+        messageContains: 'UNIQUE constraint failed',
+      );
+      expectSqliteFailure(
+        () => db.execute(
+          'INSERT INTO staging_product_units (id, temp_product_id, name, '
+          "conversion_factor, is_base_unit, sell_price, created_at) VALUES "
+          "('tu3', 'tp1', 'pcs', 20, 1, 1000, ?)",
+          [_t],
+        ),
+        messageContains: 'CHECK constraint failed',
+      );
+      db.execute(
+        'INSERT INTO staging_product_units (id, temp_product_id, name, '
+        'barcode, conversion_factor, is_base_unit, sell_price, created_at) '
+        "VALUES ('tu4', 'tp1', 'dus', 'BC-9', 10, 0, 5000, ?)",
+        [_t],
+      );
+      expectSqliteFailure(
+        () => db.execute(
+          'INSERT INTO staging_product_units (id, temp_product_id, name, '
+          'barcode, conversion_factor, is_base_unit, sell_price, created_at) '
+          "VALUES ('tu5', 'tp1', 'dus', 'BC-9', 10, 0, 5000, ?)",
+          [_t],
+        ),
+        messageContains: 'UNIQUE constraint failed',
+      );
+    });
+
+    test('47. registry karantina: append-only dan tolak DELETE', () {
+      insertDevice('dev7', 'KSR7');
+      db.execute(
+        'INSERT INTO batch_closings (id, business_date, opened_by, '
+        "created_at, updated_at) VALUES ('bc1', '2026-12-23', 's1', ?, ?)",
+        [_t, _t],
+      );
+      db.execute(
+        'INSERT INTO applied_events (event_id, device_id, event_type, '
+        'closing_id, replay_seq, applied_at) '
+        "VALUES ('ev-ok', 'dev7', 'sale', 'bc1', 1, ?)",
+        [_t],
+      );
+      db.execute(
+        'INSERT INTO staging_events (event_id, device_id, event_type, '
+        'business_date, created_at, received_at, warehouse_id, reason, '
+        "payload_sha256) VALUES ('ev-stage', 'dev7', 'adjustment', "
+        "'2026-12-23', ?, ?, 'w1', 'koreksi', ?)",
+        [_t, _t, 'a' * 64],
+      );
+      db.execute(
+        'INSERT INTO temp_entity_aliases (temp_id, entity_type, official_id, '
+        'device_id, created_at) '
+        "VALUES ('tp-alias', 'product', 'p1', 'dev7', ?)",
+        [_t],
+      );
+      expectSqliteFailure(
+        () => db.execute(
+          "UPDATE applied_events SET replay_seq = 2 WHERE event_id = 'ev-ok'",
+        ),
+        messageContains: 'append-only',
+      );
+      expectSqliteFailure(
+        () => db.execute("DELETE FROM applied_events WHERE event_id = 'ev-ok'"),
+        messageContains: 'append-only',
+      );
+      expectSqliteFailure(
+        () => db.execute(
+          "UPDATE temp_entity_aliases SET official_id = 'p2' "
+          "WHERE temp_id = 'tp-alias'",
+        ),
+        messageContains: 'append-only',
+      );
+      expectSqliteFailure(
+        () => db.execute(
+          "DELETE FROM temp_entity_aliases WHERE temp_id = 'tp-alias'",
+        ),
+        messageContains: 'append-only',
+      );
+      expectSqliteFailure(
+        () => db.execute(
+          "DELETE FROM staging_events WHERE event_id = 'ev-stage'",
+        ),
+        messageContains: 'karantina',
       );
     });
   });

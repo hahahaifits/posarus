@@ -4,6 +4,7 @@ import 'package:kasir_app/core/db/migrations/rebuild.dart';
 import 'package:kasir_app/core/db/migrations/v001_init.dart';
 import 'package:kasir_app/core/db/migrations/v002_product_price.dart';
 import 'package:kasir_app/core/db/migrations/v003_customer_phone.dart';
+import 'package:kasir_app/core/db/migrations/v005_sync_staging.dart';
 import 'package:kasir_app/core/errors.dart';
 import 'package:sqlite3/sqlite3.dart';
 
@@ -117,7 +118,7 @@ void _seedV001Data(Database db) {
 }
 
 void main() {
-  test('migrate menaikkan user_version 0 -> 4 dan membuat 12 tabel', () {
+  test('migrate menaikkan user_version 0 -> 5 dan membuat 20 tabel', () {
     final db = sqlite3.openInMemory();
     addTearDown(db.close);
     db.execute('PRAGMA foreign_keys = ON');
@@ -126,9 +127,9 @@ void main() {
     migrate(db);
 
     expect(db.userVersion, currentSchemaVersion);
-    expect(db.userVersion, 4);
-    expect(_count(db, 'table'), 12);
-    expect(_count(db, 'trigger'), 13);
+    expect(db.userVersion, v005Version);
+    expect(_count(db, 'table'), 20);
+    expect(_count(db, 'trigger'), 19);
     expect(foreignKeyViolations(db), isEmpty);
   });
 
@@ -169,7 +170,7 @@ void main() {
     expect(db.userVersion, currentSchemaVersion + 1);
   });
 
-  test('migrate 1 -> 4 menjaga seluruh data v001 dan sell_price default 0', () {
+  test('migrate 1 -> 5 menjaga seluruh data v001 dan sell_price default 0', () {
     final db = sqlite3.openInMemory();
     addTearDown(db.close);
     db.execute('PRAGMA foreign_keys = ON');
@@ -205,7 +206,7 @@ void main() {
     migrate(db);
 
     expect(db.userVersion, currentSchemaVersion);
-    expect(db.userVersion, 4);
+    expect(db.userVersion, v005Version);
 
     // Data v001 tidak boleh berubah sedikit pun.
     expect(_rows(db, 'SELECT * FROM products ORDER BY id'), productsBefore);
@@ -256,10 +257,10 @@ void main() {
 
     expect(foreignKeyViolations(db), isEmpty);
     expect(db.select('PRAGMA integrity_check').first.columnAt(0), 'ok');
-    expect(db.select('PRAGMA user_version').first.columnAt(0), 4);
+    expect(db.select('PRAGMA user_version').first.columnAt(0), 5);
   });
 
-  test('migrate 2 -> 4 menormalkan phone dan memasang batas unik', () {
+  test('migrate 2 -> 5 menormalkan phone dan memasang batas unik', () {
     final db = sqlite3.openInMemory();
     addTearDown(db.close);
     db.execute('PRAGMA foreign_keys = ON');
@@ -307,7 +308,7 @@ void main() {
 
     migrate(db);
 
-    expect(db.userVersion, 4);
+    expect(db.userVersion, v005Version);
     expect(
       _rows(
         db,
@@ -352,7 +353,7 @@ void main() {
     );
   });
 
-  test('migrate 3 -> 4 memetakan role staf tanpa memutus relasi FK', () {
+  test('migrate 3 -> 5 memetakan role staf tanpa memutus relasi FK', () {
     final db = sqlite3.openInMemory();
     addTearDown(db.close);
     db.execute('PRAGMA foreign_keys = ON');
@@ -378,7 +379,7 @@ void main() {
 
     migrate(db);
 
-    expect(db.userVersion, 4);
+    expect(db.userVersion, v005Version);
     expect(_rows(db, 'SELECT id, name, role FROM staff_users ORDER BY id'), [
       {'id': 's1', 'name': 'Admin', 'role': 'owner'},
       {'id': 's2', 'name': 'Kasir', 'role': 'cashier'},

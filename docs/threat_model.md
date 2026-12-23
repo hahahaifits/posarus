@@ -1,7 +1,7 @@
 # Threat model posarus (ringkas, pra-1.0)
 
 - **Status:** Hidup; diperbarui 23 Desember 2026 (ADR `0006`, Track Pemisahan 2
-  Aplikasi — **desain terkunci, belum aktif di kode**).
+  Aplikasi — **Fase A/B selesai; desain terkunci, belum aktif di alur UI**).
 - **Lingkup:** aplikasi kasir standalone Android + Windows, offline-strict.
   Backend, cloud sync, mode LAN, dan printer thermal belum ada pada rilis
   `0.12.0`. Rilis berikutnya memisahkan aplikasi `O&A` (Pemilik/Admin, DB
@@ -130,7 +130,9 @@ paksaan fisik terhadap pemilik.
 ## 3a. Desain mitigasi Track Pemisahan 2 Aplikasi (ADR `0006`, belum aktif)
 
 Bagian ini **belum** berlaku pada rilis `0.12.0`; ia mengikat Fase C-F agar
-tidak ada mitigasi yang ditambahkan diam-diam.
+tidak ada mitigasi yang ditambahkan diam-diam. Fase B sudah menaruh primitif
+`Ed25519` + amplop `PSREV01` dan tabel karantina v005, tetapi belum ada jalur
+impor/closing yang memakainya.
 
 - **Data sensitif tidak ikut ke perangkat staf.** `stock_value`/`last_cost`,
   laba, laporan omzet, cadangan `.enc`, dan Pengaturan hanya ada di DB Utama

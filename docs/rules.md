@@ -465,8 +465,10 @@ izin menambah kode native kustom ke proyek.
 ## 20. Pemisahan 2 aplikasi (`O&A` & `C&W`) — ADR `0006`
 
 Aturan di bawah berlaku sebagai target track **Pemisahan 2 Aplikasi**
-(`docs/PROGRESS.md`). Fase A (dokumen) sudah menetapkannya; implementasi
-bertahap A -> F, dan **tidak ada** kode/skema v005 sebelum Fase B.
+(`docs/PROGRESS.md`). Fase A (dokumen) dan Fase B (skema v005 + lapisan
+kripto `Ed25519`/`PSREV01`) sudah selesai; implementasi bertahap A -> F.
+Kode/skema v005 hanya boleh ada sejak Fase B, dan belum ada pemanggil alur
+impor/closing sampai Fase C.
 
 ### 20.1 Topologi dan batas data
 

@@ -1,12 +1,14 @@
 # ADR 0006: Pemisahan 2 aplikasi (`O&A` & `C&W`) + skema DB temp
 
-- **Status:** Diterima sebagian (Fase A dokumen, 23 Desember 2026). **Belum masuk
-  kode**; skema v005 baru usulan di Lampiran A dan baru boleh dijalankan setelah
-  Fase B bersama migrator + tes.
+- **Status:** Diterima sebagian (Fase A dokumen + Fase B skema/kripto, 23 Desember
+  2026). **Belum ada alur UI/entry point**; DDL v005 sudah masuk
+  `docs/schema_v2.sql` + migrator, lapisan tanda tangan/amplop ada di
+  `lib/core/crypto/`. Fase C-E belum dimulai.
 - **Tanggal:** 23 Desember 2026
 - **Rujukan:** `docs/PROGRESS.md` "Track Pemisahan 2 Aplikasi"; `docs/rules.md`
-  §20; `docs/architecture.md` §1, §2, §3, §4, §10, §11; Lampiran A (usulan
-  v005); `docs/acceptance_tests.md` AT-07/AT-08/AT-09; `docs/threat_model.md`.
+  §20; `docs/architecture.md` §1, §2, §3, §4, §10, §11; `docs/schema_v2.sql`
+  bagian v005 (sumber DDL final); `docs/acceptance_tests.md` AT-07/AT-08/AT-09;
+  `docs/threat_model.md`.
 - **Menggantikan keputusan lama:** `architecture.md` §1 "tidak ada sinkronisasi
   pada rilis ini" dan §10 "Sinkronisasi server dan multi-perangkat ditunda".
   Pemisahan ini **tidak** menghapus status offline-strict: fase 1 tetap tanpa
@@ -87,8 +89,10 @@ kasir/gudang hanya memegang katalog + antrean peristiwa.
 
 Satu berkas = satu batch perangkat untuk satu hari kerja.
 
-- Tata letak: magic `PSREV01`, header JSON (<= 1 MiB), nonce 12 byte acak,
-  ciphertext AES-256-GCM, signature Ed25519 64 byte.
+- Tata letak (implementasi `lib/core/crypto/sync_envelope.dart`): magic
+  `PSREV01` (7 byte) + versi format (1 byte, `1`) + panjang header JSON
+  (4 byte big-endian) + header JSON (<= 1 MiB) + nonce 12 byte + ciphertext +
+  tag 16 byte + signature Ed25519 64 byte.
 - Kunci amplop: `HKDF-SHA256(pairing_secret, info = "posarus.sync.envelope.v1")`.
   AAD mengikat header kanonik sehingga header tidak bisa diubah tanpa memutus
   tag GCM.
@@ -236,13 +240,19 @@ Paket `C&W` **tidak pernah** menulis langsung ke `products`, `product_units`,
 | E | `O&A`: Menu Audit, Batch Closing, sinkron balik | AT-07 siklus penuh + AT-09 |
 | F | Pairing/kunci perangkat, build 2 aplikasi, uji fisik | Uji fisik Infinix + `flutter build` kedua entry point |
 
+Status 23 Des 2026: **A ✅, B ✅** (tes `test/db` + `test/crypto` lolos; spike
+KDF belum dijalankan di perangkat sehingga konstanta Q4 masih terbuka).
+C–F belum dimulai.
+
 Versi: perubahan besar, usul **`0.13.0-alpha+12`**, menunggu keputusan pemilik.
 
 ## Konsekuensi
 
-- `docs/schema_v2.sql` tetap di v004 sampai Fase B. `test/db/
-  schema_contract_test.dart` membandingkan berkas itu dengan statement migrator
-  v001-v004, jadi menaikkan berkas skema lebih dulu akan memecahkan tes.
+- `docs/schema_v2.sql` sekarang berisi v005 dan migrator naik ke
+  `currentSchemaVersion = v005Version`; `schema_contract_test` membandingkan
+  berkas itu dengan statement migrator v001-v005 (20 tabel, 17 indeks,
+  19 trigger). Rilis `0.12.0-alpha+11` di perangkat belum memuat kode yang
+  memakai tabel karantina.
 - `rules.md` §4 (enam aturan `stock_value`) **tidak berubah**; replay hanya
   memanggil `costing.dart` dengan urutan yang benar.
 - `docs/architecture.md` §11 wajib menambah batas jujur baru (perangkat C&W
@@ -256,7 +266,18 @@ Versi: perubahan besar, usul **`0.13.0-alpha+12`**, menunggu keputusan pemilik.
   perangkat `C&W` berasal dari `paired_devices.device_code`, bukan dipilih
   kasir.
 
-## Lampiran A: usulan DDL v005 (belum dijalankan)
+## Lampiran A: DDL v005 (sudah diterapkan; sumber utama `docs/schema_v2.sql`)
+
+Blok di bawah adalah **ringkasan usulan awal** Fase A. DDL final sudah masuk
+`docs/schema_v2.sql` bagian v005 dan migrator `v005_sync_staging.dart`; bila ada
+perbedaan, berkas skema yang menang. Perbedaan yang disetujui saat Fase B:
+
+- `staging_events.counterparty_warehouse_id` (FK `warehouses`, `NULL`, wajib
+  berbeda dari `warehouse_id` untuk event `transfer`) dan jenis event
+  `transfer` ditambahkan agar skema transfer siap walau aturannya bertahap.
+- `paired_devices.sign_public_key` boleh `NULL` sampai `PSRPAIR2` diimpor,
+  dengan `CHECK ((sign_public_key IS NULL) = (paired_at IS NULL))`.
+- `applied_events.event_type` menerima `transfer` seperti `staging_events`.
 
 ```sql
 CREATE TABLE paired_devices (
@@ -268,13 +289,18 @@ CREATE TABLE paired_devices (
     allowed_role     TEXT    NOT NULL CHECK (allowed_role IN ('cashier', 'warehouse')),
     warehouse_id     TEXT    NOT NULL REFERENCES warehouses (id) ON DELETE RESTRICT,
     sign_algo        TEXT    NOT NULL DEFAULT 'ed25519' CHECK (sign_algo = 'ed25519'),
-    sign_public_key  TEXT    NOT NULL CHECK (length(sign_public_key) = 64),
-    pairing_secret   TEXT    NOT NULL CHECK (length(pairing_secret) = 64),
+    sign_public_key  TEXT    CHECK (sign_public_key IS NULL
+                                    OR (length(sign_public_key) = 64
+                                        AND sign_public_key NOT GLOB '*[^0-9a-f]*')),
+    pairing_secret   TEXT    NOT NULL
+                     CHECK (length(pairing_secret) = 64
+                            AND pairing_secret NOT GLOB '*[^0-9a-f]*'),
     paired_at        TEXT,
     revoked_at       TEXT,
     last_event_at    TEXT,
     created_at       TEXT    NOT NULL,
-    updated_at       TEXT    NOT NULL
+    updated_at       TEXT    NOT NULL,
+    CHECK ((sign_public_key IS NULL) = (paired_at IS NULL))
 ) STRICT;
 
 CREATE TABLE batch_closings (
@@ -298,11 +324,13 @@ CREATE TABLE staging_events (
     event_id       TEXT    PRIMARY KEY NOT NULL,
     device_id      TEXT    NOT NULL REFERENCES paired_devices (id) ON DELETE RESTRICT,
     event_type     TEXT    NOT NULL
-                   CHECK (event_type IN ('sale', 'purchase', 'void_sale', 'adjustment')),
+                   CHECK (event_type IN ('sale', 'purchase', 'void_sale',
+                                         'adjustment', 'transfer')),
     business_date  TEXT    NOT NULL,
     created_at     TEXT    NOT NULL,
     received_at    TEXT    NOT NULL,
     warehouse_id   TEXT    NOT NULL REFERENCES warehouses (id) ON DELETE RESTRICT,
+    counterparty_warehouse_id TEXT REFERENCES warehouses (id) ON DELETE RESTRICT,
     staff_id       TEXT    REFERENCES staff_users (id) ON DELETE RESTRICT,
     invoice_number TEXT,
     payment_method TEXT    CHECK (payment_method IS NULL
@@ -318,7 +346,7 @@ CREATE TABLE staging_events (
                    CHECK (status IN ('staged', 'approved', 'applied',
                                      'rejected', 'quarantined')),
     replay_seq     INTEGER CHECK (replay_seq IS NULL OR replay_seq >= 1),
-    payload_sha256 TEXT    NOT NULL,
+    payload_sha256 TEXT    NOT NULL CHECK (length(payload_sha256) = 64),
     reject_reason  TEXT,
     -- Penjaga bentuk per jenis event.
     CHECK (event_type <> 'sale'
@@ -328,6 +356,14 @@ CREATE TABLE staging_events (
                AND paid_amount = total_amount + change_amount)),
     CHECK (event_type <> 'purchase' OR total_bayar IS NOT NULL),
     CHECK (event_type <> 'void_sale' OR void_ref_id IS NOT NULL),
+    CHECK (event_type <> 'adjustment' OR NULLIF(trim(reason), '') IS NOT NULL),
+    CHECK (event_type <> 'transfer'
+           OR (counterparty_warehouse_id IS NOT NULL
+               AND counterparty_warehouse_id <> warehouse_id)),
+    CHECK (event_type <> 'transfer'
+           OR (payment_method IS NULL AND total_amount IS NULL
+               AND paid_amount IS NULL AND change_amount IS NULL
+               AND total_bayar IS NULL AND invoice_number IS NULL)),
     CHECK (status <> 'rejected' OR NULLIF(trim(reject_reason), '') IS NOT NULL),
     CHECK (replay_seq IS NULL OR status = 'applied')
 ) STRICT;
@@ -400,7 +436,8 @@ CREATE TABLE applied_events (
     event_id     TEXT    PRIMARY KEY NOT NULL,
     device_id    TEXT    NOT NULL REFERENCES paired_devices (id) ON DELETE RESTRICT,
     event_type   TEXT    NOT NULL
-                 CHECK (event_type IN ('sale', 'purchase', 'void_sale', 'adjustment')),
+                 CHECK (event_type IN ('sale', 'purchase', 'void_sale',
+                                       'adjustment', 'transfer')),
     closing_id   TEXT    NOT NULL REFERENCES batch_closings (id) ON DELETE RESTRICT,
     replay_seq   INTEGER NOT NULL CHECK (replay_seq >= 1),
     applied_at   TEXT    NOT NULL
@@ -409,8 +446,9 @@ CREATE TABLE applied_events (
 
 Trigger yang menyertai v005 (Fase B): `applied_events` dan
 `temp_entity_aliases` menolak `UPDATE`/`DELETE`; `staging_events` menolak
-`DELETE` (karantina tidak boleh hilang diam-diam); `paired_devices` hanya boleh
-`UPDATE` pada `revoked_at`/`last_event_at`/`updated_at`.
+`DELETE` (karantina tidak boleh hilang diam-diam); `paired_devices` mengunci
+identitas dan hanya boleh `UPDATE` pada pengisian kunci publik/`paired_at` dari
+`NULL`, `revoked_at` pertama, `last_event_at`, dan `updated_at`.
 
 Kunci `settings` baru: `catalog_version` (integer sebagai teks, default `1`),
 `cw_session_timeout_minutes` (default `15`), `closing_cutoff` (HH:MM zona toko,

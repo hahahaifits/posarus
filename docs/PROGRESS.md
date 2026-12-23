@@ -1015,13 +1015,14 @@ Versi rilis ini `0.12.0-alpha+11` (`versionName='0.12.0-alpha'`,
   perangkat (belum diuji fisik). Build rilis `0.12.0-alpha+11` (APK
   `--split-per-abi` + Windows) sudah dibuat di repo.
 
-## ⬜ Track Pemisahan 2 Aplikasi (`feat/q-Version`) — O&A + C&W (rancangan, belum masuk kode) (23 Des 2026)
+## ⬜ Track Pemisahan 2 Aplikasi (`feat/q-Version`) — O&A + C&W (Fase A–B selesai, Fase C–F belum) (23 Des 2026)
 
-Status: **⬜ Fase A (dokumen) selesai di `feat/q-Version`; belum boleh masuk
-kode.** Track ini **terpisah dari Bagian 0–10** dan **tidak memakai nomor
-Bagian**: Bagian 9 tetap dipesan `Pasca-v1.0` untuk Sistem hutang/kasbon.
-`0.12.0-alpha+11` tetap **▶** sampai uji fisik Infinix Hot 40i + merge selesai;
-track ini tidak membuka atau menutup tanda itu.
+Status: **⬜ Fase A (dokumen) + Fase B (skema v005 + lapisan kripto + tes)
+selesai di `feat/q-Version`; alur impor/closing belum ada.** Track ini
+**terpisah dari Bagian 0–10** dan **tidak memakai nomor Bagian**: Bagian 9 tetap
+dipesan `Pasca-v1.0` untuk Sistem hutang/kasbon. `0.12.0-alpha+11` tetap **▶**
+sampai uji fisik Infinix Hot 40i + merge selesai; track ini tidak membuka atau
+menutup tanda itu.
 
 Keputusan pemilik 23 Des 2026: dokumen terkunci boleh direvisi lewat ADR
 `0006-dual-app-sync.md`. Topologi: 1 DB Utama (`O&A`) + 2 berkas DB temp
@@ -1035,7 +1036,7 @@ admin saat closing.
   `PSRPAIR1/2`, amplop `PSREV01`, lapisan karantina, total order replay +
   audit ulang (rollback total), Batch Closing 3 keputusan, sinkron balik
   katalog, void 2 langkah, `auth_meta.json` v2 + `rekey`, sesi `C&W`, tabel
-  fase A–F, plus **Lampiran A: usulan DDL v005** (belum dijalankan).
+  fase A–F, plus **Lampiran A: DDL v005** (kini sudah diterapkan di Fase B).
 - `architecture.md` §1/§2/§3/§10/§11 — dua entry point (`main_owner.dart`,
   `main_cw.dart`), `domain/sync/`, lapisan karantina, batas jujur baru.
 - `rules.md` §9 (void 2 langkah), §9.1 (Gudang tanpa nilai persediaan),
@@ -1044,9 +1045,36 @@ admin saat closing.
 - `acceptance_tests.md` — AT-07/AT-08/AT-09 + baris matriks bukti minimal.
 - `threat_model.md` — aset baru, §3a mitigasi (belum aktif di 0.12.0), risiko
   KDF PIN diperbarui (pita 500–2.000 ms) + 4 risiko batas jujur.
-- `docs/schema_v2.sql`/`.md` **tidak diubah**: v005 baru boleh masuk Fase B
-  bersama migrator, karena `schema_contract_test` membandingkan berkas itu
-  dengan statement migrator v001–v004.
+- `docs/schema_v2.sql`/`.md` **tidak diubah** pada Fase A; v005 baru masuk
+  Fase B bersama migrator, karena `schema_contract_test` membandingkan berkas
+  itu dengan statement migrator v001–v005.
+
+#### Fase B — hasil yang sudah ditulis (23 Des 2026, skema + kripto + tes)
+
+- `lib/core/db/migrations/v005_sync_staging.dart` — 19 statement DDL baru:
+  8 tabel (`paired_devices`, `batch_closings`, `staging_events`,
+  `staging_event_lines`, `staging_products`, `staging_product_units`,
+  `temp_entity_aliases`, `applied_events`), 5 indeks baru (2 unik parsial
+  barcode/unit dasar + 3 pencarian), 6 trigger baru.
+- `docs/schema_v2.sql` bagian v005 + `docs/schema_v2.md` bagian "Lapisan
+  karantina v005" (kolom, CONSTRAINT, indeks, trigger, relasi).
+- `migrator.dart`: `currentSchemaVersion = v005Version`; migrasi 0/1/2/3 -> 5
+  lulus, data v001 tidak berubah. `schema_contract_test`: 20 tabel / 17 indeks /
+  19 trigger + 6 tes karantina baru (42–47).
+- `lib/core/crypto/hex_codec.dart`, `device_signing.dart` (Ed25519 dari
+  `cryptography ^2.9.0`, seed 32 byte, publik 64 hex, `destroy()`),
+  `sync_envelope.dart` (`PSREV01`: magic + versi + u32 header + header JSON +
+  nonce/ciphertext/tag + signature; AAD mengikat header; batas 1 MiB header /
+  64 MiB berkas; HKDF info `posarus.sync.envelope.v1`).
+- `spike/pin_kdf_bench.dart` — mengukur PBKDF2 25k/50k/100k, default 3 putaran;
+  **belum dijalankan di perangkat** (angka final Q4 tetap menunggu).
+- Tes baru `test/crypto/device_signing_test.dart`, `sync_envelope_test.dart`
+  (pemalsuan header/body/signature/secret ditolak pada langkah pertama).
+- Total suite 624 tes (11 tes baru). `test/db` 69 tes + `test/crypto` lolos;
+  `flutter analyze` bersih. `auth_meta_test` "rotasi DEK" yang timeout 30 dtk
+  saat suite paralel lolos sendiri (beban mesin, bukan regresi kode).
+- **Usul versi `0.13.0-alpha+12`** (perubahan besar, build number +1) —
+  **belum diubah**, menunggu keputusan pemilik.
 
 ### Backlog khusus Track Pemisahan 2 Aplikasi (koreksi audit pemilik, 23 Des 2026)
 
@@ -1106,7 +1134,7 @@ admin saat closing.
 - Cloud sync (fase lanjut) memerlukan izin `INTERNET` + notifikasi otomatis:
   butuh ADR baru saat itu, tidak boleh ditambahkan diam-diam.
 
-### Keputusan terkunci Q1–Q8 (usul Fase A, menunggu ADR `0006`)
+### Keputusan terkunci Q1–Q8 (ADR `0006` diterima sebagian, 23 Des 2026)
 
 | Q | Keputusan |
 |---|---|

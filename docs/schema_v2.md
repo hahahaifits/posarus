@@ -4,6 +4,11 @@ Dokumen ini diturunkan langsung dari `docs/schema_v2.sql`. Jika salah satu
 berubah, keduanya wajib diubah dalam commit yang sama. Bila ada perbedaan,
 `docs/schema_v2.sql` adalah sumber utama yang dijalankan di tes.
 
+Status 23 Des 2026: migrator berhenti di **v005** (lapisan karantina Track
+Pemisahan 2 Aplikasi, ADR `0006`). Tabel v005 sudah dibuat dan diuji, tetapi
+belum ada alur impor/closing yang memakainya sampai Fase C-E. Rilis
+`0.12.0-alpha+11` di perangkat tidak memuat kode pemanggil v005.
+
 ## Konvensi
 
 | Hal | Aturan |
@@ -317,6 +322,137 @@ transaction. Transfer tidak bisa dibatalkan; koreksi lewat transfer balik.
 `audit_log` bersifat append-only: trigger menolak `UPDATE` dan `DELETE`.
 Ini jejak audit aplikasi, **bukan** anti-tamper kriptografis.
 
+## Lapisan karantina v005 (ADR `0006`, belum aktif di rilis `0.12.0`)
+
+Migrasi **v005** menambah 8 tabel karantina. Paket perangkat `C&W` hanya boleh
+menulis ke lapisan ini; `products`, `stock_movements`, dan `transactions`
+ditulis prosedur Batch Closing dalam **satu** DB transaction setelah audit
+ulang. Uang/qty tetap `INTEGER`, semua tabel `STRICT`, waktu `TEXT` UTC.
+
+### `paired_devices`
+
+| Kolom | Tipe | Null | Constraint |
+|---|---|---|---|
+| `id` | `TEXT` | tidak | PK |
+| `device_code` | `TEXT` | tidak | `UNIQUE`, tepat 4 alfanumerik |
+| `label` | `TEXT` | ya | — |
+| `allowed_role` | `TEXT` | tidak | `cashier`/`warehouse` |
+| `warehouse_id` | `TEXT` | tidak | FK -> `warehouses.id` RESTRICT |
+| `sign_algo` | `TEXT` | tidak | `DEFAULT 'ed25519'`, `CHECK = 'ed25519'` |
+| `sign_public_key` | `TEXT` | ya | hex huruf kecil 64 karakter |
+| `pairing_secret` | `TEXT` | tidak | hex huruf kecil 64 karakter (32 byte) |
+| `paired_at` | `TEXT` | ya | — |
+| `revoked_at` | `TEXT` | ya | — |
+| `last_event_at` | `TEXT` | ya | — |
+| `created_at`, `updated_at` | `TEXT` | tidak | — |
+
+`sign_public_key` dan `paired_at` boleh `NULL` saat berkas `PSRPAIR1` dibuat,
+lalu diisi **sekali** saat `PSRPAIR2` diimpor (`CHECK ((sign_public_key IS NULL)
+= (paired_at IS NULL))`). Trigger `trg_paired_devices_restrict_update` mengunci
+identitas perangkat: hanya pengisian kunci publik/`paired_at` dari `NULL`,
+`revoked_at` pertama, `last_event_at`, dan `updated_at` yang boleh berubah.
+`device_code` wajib berbeda dari `settings.device_code` perangkat `O&A`
+(validasi domain, bukan `CHECK` lintas tabel).
+
+### `batch_closings`
+
+| Kolom | Tipe | Null | Constraint |
+|---|---|---|---|
+| `id` | `TEXT` | tidak | PK |
+| `business_date` | `TEXT` | tidak | `YYYY-MM-DD` |
+| `status` | `TEXT` | tidak | `DEFAULT 'open'`, `open`/`applied`/`rejected` |
+| `opened_by`, `approved_by` | `TEXT` | ya | FK -> `staff_users.id` RESTRICT |
+| `applied_at` | `TEXT` | ya | — |
+| `event_count`, `device_count` | `INTEGER` | tidak | `DEFAULT 0`, `>= 0` |
+| `note` | `TEXT` | ya | — |
+| `created_at`, `updated_at` | `TEXT` | tidak | — |
+
+`CHECK (status <> 'applied' OR (approved_by IS NOT NULL AND applied_at IS NOT
+NULL))`: batch tidak bisa diklaim diterapkan tanpa aktor dan waktu.
+
+### `staging_events`
+
+Satu baris per peristiwa (header nota); item ada di `staging_event_lines`.
+
+| Kolom | Tipe | Null | Constraint |
+|---|---|---|---|
+| `event_id` | `TEXT` | tidak | PK (UUIDv7 dari perangkat) |
+| `device_id` | `TEXT` | tidak | FK -> `paired_devices.id` RESTRICT |
+| `event_type` | `TEXT` | tidak | `sale`/`purchase`/`void_sale`/`adjustment`/`transfer` |
+| `business_date` | `TEXT` | tidak | `YYYY-MM-DD` |
+| `created_at`, `received_at` | `TEXT` | tidak | UTC |
+| `warehouse_id` | `TEXT` | tidak | FK -> `warehouses.id` RESTRICT |
+| `counterparty_warehouse_id` | `TEXT` | ya | FK -> `warehouses.id` RESTRICT |
+| `staff_id` | `TEXT` | ya | FK -> `staff_users.id` RESTRICT |
+| `invoice_number` | `TEXT` | ya | format `{4 alnum}-{6 digit}-{urutan}` |
+| `payment_method` | `TEXT` | ya | `cash`/`qris`/`transfer` |
+| `total_amount`, `paid_amount`, `change_amount` | `INTEGER` | ya | `>= 0` |
+| `total_bayar` | `INTEGER` | ya | `>= 0` (harga beli nota) |
+| `void_ref_id` | `TEXT` | ya | referensi `event_id` penjualan |
+| `reason` | `TEXT` | ya | wajib non-kosong untuk `adjustment` |
+| `closing_id` | `TEXT` | ya | FK -> `batch_closings.id` RESTRICT |
+| `status` | `TEXT` | tidak | `DEFAULT 'staged'`; `staged`/`approved`/`applied`/`rejected`/`quarantined` |
+| `replay_seq` | `INTEGER` | ya | `>= 1`, hanya boleh diisi saat `applied` |
+| `payload_sha256` | `TEXT` | tidak | 64 karakter (hash amplop) |
+| `reject_reason` | `TEXT` | ya | wajib non-kosong saat `rejected` |
+
+`CHECK` bentuk per jenis event: `sale` wajib invoice + staf + metode bayar +
+`paid = total + change`; `purchase` wajib `total_bayar`; `void_sale` wajib
+`void_ref_id`; `transfer` wajib `counterparty_warehouse_id` berbeda dari
+`warehouse_id` dan tidak memuat kolom uang. Karantina tidak boleh dihapus
+(trigger `trg_staging_events_reject_delete`); penolakan wajib alasan +
+`audit_log`.
+
+### `staging_event_lines`
+
+| Kolom | Tipe | Null | Constraint |
+|---|---|---|---|
+| `event_id` | `TEXT` | tidak | FK -> `staging_events.event_id` RESTRICT |
+| `line_no` | `INTEGER` | tidak | `>= 1`, PK bersama `event_id` |
+| `product_id` / `temp_product_id` | `TEXT` | salah satu | tepat satu terisi |
+| `unit_id` / `temp_unit_id` | `TEXT` | salah satu | tepat satu terisi |
+| `unit_name` | `TEXT` | ya | — |
+| `conversion_factor` | `INTEGER` | tidak | `> 0` |
+| `qty` | `INTEGER` | tidak | `> 0` (satuan yang dipilih) |
+| `unit_price` | `INTEGER` | tidak | `DEFAULT 0`, `>= 0` |
+| `line_total` | `INTEGER` | tidak | `DEFAULT 0`, `= qty * unit_price` |
+| `note` | `TEXT` | ya | — |
+
+### `staging_products` dan `staging_product_units`
+
+| `staging_products` | Tipe | Null | Constraint |
+|---|---|---|---|
+| `id` | `TEXT` | tidak | PK (UUIDv7, dipakai ulang sebagai ID resmi) |
+| `device_id` | `TEXT` | tidak | FK -> `paired_devices.id` RESTRICT |
+| `name` | `TEXT` | tidak | — |
+| `category` | `TEXT` | ya | — |
+| `status` | `TEXT` | tidak | `pending`/`approved`/`merged`/`rejected` |
+| `official_product_id` | `TEXT` | ya | FK -> `products.id` RESTRICT |
+| `event_id`, `closing_id` | `TEXT` | ya | FK RESTRICT |
+| `reject_reason` | `TEXT` | ya | wajib saat `rejected` |
+| `created_at`, `received_at` | `TEXT` | tidak | — |
+
+`staging_product_units` memuat `temp_product_id` (FK RESTRICT), `name`,
+`barcode` (unik parsial antar-usulan), `conversion_factor > 0`,
+`is_base_unit IN (0,1)`, `sell_price >= 0`, dan
+`CHECK (is_base_unit = 0 OR conversion_factor = 1)`. Indeks unik parsial
+`idx_staging_product_units_one_base` memastikan satu unit dasar per usulan.
+
+### `temp_entity_aliases`
+
+Pemetaan ID sementara -> ID resmi saat admin memilih **gabungkan ke barang
+resmi**. Kolom: `temp_id` (PK), `entity_type` (`product`/`unit`), `official_id`,
+`device_id` FK RESTRICT, `event_id` FK RESTRICT, `created_at`, `approved_by`.
+Append-only: trigger menolak `UPDATE` dan `DELETE`.
+
+### `applied_events`
+
+Registry dedup `event_id` **permanen**: `event_id` (PK), `device_id` FK
+RESTRICT, `event_type`, `closing_id` FK RESTRICT, `replay_seq >= 1`,
+`applied_at`. Append-only (trigger menolak `UPDATE`/`DELETE`); tidak boleh
+dipangkas retensi atau hilang saat restore, karena kirim ulang berkas pasca-
+restore akan menggandakan stok bila registry hilang.
+
 ## Daftar indeks
 
 | Nama | Tabel | Kolom | Catatan |
@@ -332,6 +468,11 @@ Ini jejak audit aplikasi, **bukan** anti-tamper kriptografis.
 | `idx_stock_transfer_items_transfer_id` | `stock_transfer_items` | `(transfer_id)` | — |
 | `idx_audit_log_created_at` | `audit_log` | `(created_at)` | — |
 | `idx_audit_log_entity` | `audit_log` | `(entity_type, entity_id)` | — |
+| `idx_staging_product_units_barcode` | `staging_product_units` | `(barcode)` | Unik parsial `WHERE barcode IS NOT NULL` |
+| `idx_staging_product_units_one_base` | `staging_product_units` | `(temp_product_id)` | Unik parsial `WHERE is_base_unit = 1` |
+| `idx_batch_closings_business_date` | `batch_closings` | `(business_date, status)` | v005 |
+| `idx_staging_events_status_business_date` | `staging_events` | `(status, business_date)` | v005 |
+| `idx_applied_events_device` | `applied_events` | `(device_id, applied_at)` | v005 |
 
 Indeks otomatis tambahan dibuat SQLite untuk setiap `PRIMARY KEY` dan `UNIQUE`.
 
@@ -352,6 +493,12 @@ Indeks otomatis tambahan dibuat SQLite untuk setiap `PRIMARY KEY` dan `UNIQUE`.
 | `trg_stock_transfer_items_completed_reject_delete` | `stock_transfer_items` | `BEFORE DELETE` bila transfer `OLD.transfer_id` completed | Tolak hapus item |
 | `trg_audit_log_reject_update` | `audit_log` | `BEFORE UPDATE` | Tolak ubah log |
 | `trg_audit_log_reject_delete` | `audit_log` | `BEFORE DELETE` | Tolak hapus log |
+| `trg_paired_devices_restrict_update` | `paired_devices` | `BEFORE UPDATE` | Kunci identitas; hanya kunci publik/`paired_at` dari `NULL`, `revoked_at` pertama, `last_event_at`, `updated_at` |
+| `trg_staging_events_reject_delete` | `staging_events` | `BEFORE DELETE` | Tolak hapus baris karantina |
+| `trg_temp_entity_aliases_reject_update` | `temp_entity_aliases` | `BEFORE UPDATE` | Append-only |
+| `trg_temp_entity_aliases_reject_delete` | `temp_entity_aliases` | `BEFORE DELETE` | Append-only |
+| `trg_applied_events_reject_update` | `applied_events` | `BEFORE UPDATE` | Append-only |
+| `trg_applied_events_reject_delete` | `applied_events` | `BEFORE DELETE` | Append-only |
 
 `trg_transactions_only_void` mengunci seluruh kolom historis dengan
 `NEW.<kolom> IS OLD.<kolom>`: `id`, `invoice_number`, `warehouse_id`,
@@ -375,6 +522,14 @@ staff_users 1---N audit_log (actor_id, approved_by)
 transactions 1---N transaction_items
 stock_transfers 1---N stock_transfer_items
 customers 1---N transactions
+paired_devices 1---N staging_events
+paired_devices 1---N staging_products
+batch_closings 1---N staging_events (closing_id)
+batch_closings 1---N applied_events (closing_id)
+staging_events 1---N staging_event_lines
+staging_events 1---0..1 staging_products (event_id)
+staging_products 1---N staging_product_units
+applied_events 1---1 staging_events (event_id)
 ```
 
 Tidak ada kolom `barcode` di `products`. Tidak ada kolom cache qty per gudang.

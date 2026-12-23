@@ -27,6 +27,7 @@ keputusan teknis proyek. `docs/spec.md` tidak dipakai.
 lib/
   core/
     crypto/        # KDF, HKDF, AES-256-GCM, key slot, recovery key, PIN,
+                   # Ed25519 tanda tangan perangkat + amplop PSREV01,
                    # abstraksi DeviceKeyVault (murni Dart)
     db/            # SATU-SATUNYA tempat SQL tulis; open/pragma/migrasi/audit
     errors.dart
@@ -111,7 +112,8 @@ Skema lengkap ada di `docs/schema_v2.sql`; ringkasannya di
    `temp_entity_aliases`, `applied_events`, `paired_devices`,
    `batch_closings`. Paket `C&W` hanya boleh menulis ke lapisan ini. Buku besar
    dan master resmi ditulis oleh prosedur Batch Closing dalam **satu** DB
-   transaction, setelah audit ulang. DDL v005 baru dijalankan pada Fase B.
+   transaction, setelah audit ulang. DDL v005 sudah masuk migrator (Fase B);
+   belum ada alur impor/closing yang memakainya (Fase C–E).
 
 Cache turunan:
 
