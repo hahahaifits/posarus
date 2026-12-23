@@ -1076,8 +1076,9 @@ admin saat closing.
 - Total suite 624 tes (11 tes baru). `test/db` 69 tes + `test/crypto` lolos;
   `flutter analyze` bersih. `auth_meta_test` "rotasi DEK" yang timeout 30 dtk
   saat suite paralel lolos sendiri (beban mesin, bukan regresi kode).
-- **Usul versi `0.13.0-alpha+12`** (perubahan besar, build number +1) —
-  **belum diubah**, menunggu keputusan pemilik.
+- **Versi `0.13.0-alpha+12`** (perubahan besar, build number +1) —
+  **dikunci pemilik 23 Des 2026**; `pubspec.yaml` dan `kAppVersion` naik di
+  commit terpisah sebelum Fase D.
 
 #### Fase C — hasil yang sudah ditulis (23 Des 2026, mesin replay domain)
 
@@ -1130,8 +1131,9 @@ admin saat closing.
 - `flutter analyze` bersih; total suite **636 tes** (12 tes baru). `flutter test`
   penuh: 635 lolos + 1 timeout `auth_meta_test` "rotasi DEK" yang sama seperti
   sebelumnya (lolos sendiri 21 dtk; beban suite paralel, bukan regresi Fase C).
-- **Usul versi `0.13.0-alpha+12`** (perubahan besar, build number +1) —
-  **belum diubah**, menunggu keputusan pemilik.
+- **Versi `0.13.0-alpha+12`** (perubahan besar, build number +1) —
+  **dikunci pemilik 23 Des 2026**; `pubspec.yaml` dan `kAppVersion` naik di
+  commit terpisah sebelum Fase D.
 
 ### Backlog khusus Track Pemisahan 2 Aplikasi (koreksi audit pemilik, 23 Des 2026)
 

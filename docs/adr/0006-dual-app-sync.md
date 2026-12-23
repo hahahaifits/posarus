@@ -248,7 +248,7 @@ Status 23 Des 2026: **A ✅, B ✅, C ✅** (tes `test/db` + `test/crypto` +
 konstanta PIN `C&W` dikunci 25.000 iterasi; AT-08/AT-09 terbukti di tes).
 D-F belum dimulai.
 
-Versi: perubahan besar, usul **`0.13.0-alpha+12`**, menunggu keputusan pemilik.
+Versi: perubahan besar, **`0.13.0-alpha+12`** (dikunci pemilik 23 Des 2026).
 
 ## Konsekuensi
 

@@ -27,7 +27,10 @@ class _FastPinService extends PinService {
   static const int _iterations = 20;
 
   @override
-  Future<PinRecord> createPin(String pin) async {
+  Future<PinRecord> createPin(
+    String pin, {
+    int iterations = kPbkdf2DefaultIterations,
+  }) async {
     requireValidPinFormat(pin);
     final salt = generateKdfSalt(length: kPinSaltLengthBytes);
     final hash = await deriveKeyFromPasswordInBackground(
@@ -44,6 +47,7 @@ class _FastPinService extends PinService {
     required String pin,
     required PinRecord record,
     DateTime? now,
+    int iterations = kPbkdf2DefaultIterations,
   }) async {
     if (!isValidPinFormat(pin) || isLocked(record.backoff, now: now)) {
       return false;
@@ -539,7 +543,7 @@ void main() {
     expect(clipboardCalls.single.arguments['text'], files.last.path);
   });
 
-  testWidgets('info sistem menampilkan versi aplikasi 0.12.0-alpha', (
+  testWidgets('info sistem menampilkan versi aplikasi 0.13.0-alpha', (
     WidgetTester tester,
   ) async {
     useTallViewport(tester);
@@ -555,7 +559,7 @@ void main() {
         matching: find.text(kAppVersion),
       ),
     );
-    expect(version.data, '0.12.0-alpha');
+    expect(version.data, '0.13.0-alpha');
   });
 
   testWidgets('ganti kata sandi salah tampil ramah, yang benar berhasil', (
