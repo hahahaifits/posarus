@@ -1068,8 +1068,8 @@ admin saat closing.
   64 MiB berkas; HKDF info `posarus.sync.envelope.v1`).
 - `spike/pin_kdf_bench.dart` + `spike/pin_kdf_bench_android.dart` — mengukur
   PBKDF2 25k/50k/100k (CLI dan layar Flutter). **Sudah diukur 23 Des 2026 di
-  Infinix Hot 40i `X6528B`** (release): 949 ms / 1.900 ms / 3.803 ms; usul
-  konstanta 25k menunggu keputusan pemilik (lihat Backlog Q4).
+  Infinix Hot 40i `X6528B`** (release): 949 ms / 1.900 ms / 3.803 ms; pemilik
+  mengunci **25.000 iterasi** (`kCwPinPbkdf2Iterations`).
 - Tes baru `test/crypto/device_signing_test.dart`, `sync_envelope_test.dart`
   (pemalsuan header/body/signature/secret ditolak pada langkah pertama).
 - Total suite 624 tes (11 tes baru). `test/db` 69 tes + `test/crypto` lolos;
@@ -1116,9 +1116,10 @@ admin saat closing.
   | 100.000 | **3.803,2 ms** | 3.802 | 3.804 | tidak |
 
   Model linier dari angka `0.9.0-alpha` (600k = 12.669 ms) adalah 528/1.056/
-  2.111 ms; perangkat nyata ~1,8× lebih lambat. **Usul konstanta `C&W`:
-  25.000 iterasi** (margin ~1 dtk di bawah batas atas). Konstanta final tetap
-  menunggu keputusan pemilik.
+  2.111 ms; perangkat nyata ~1,8× lebih lambat.
+- **Dikunci pemilik 23 Des 2026: `kCwPinPbkdf2Iterations = 25000`**
+  (`lib/core/crypto/kdf.dart`), ±0,95 dtk di perangkat target. Kunci utama DB
+  Utama tetap 600.000.
 
 #### 3. Nama "Bagian 9" dan simbol ⏳ — BENTROK
 - "Bagian 9" sudah dipesan `Pasca-v1.0` (Sistem hutang/kasbon), dan legenda
@@ -1159,7 +1160,7 @@ admin saat closing.
 | Q1 | Satu perangkat C&W boleh gantian 2 peran (beda akun); **2 berkas DB temp terpisah** |
 | Q2 | 3 jalur bertahap: berkas `.enc` manual (SAF/`file_selector` yang ada) → LAN lokal → cloud |
 | Q3 | **Ed25519 asimetris**: privat di perangkat, publik di `paired_devices`; tersedia di `cryptography ^2.9.0` (pure Dart, tanpa dependensi baru) |
-| Q4 | Ukur 25k/50k/100k di Infinix Hot 40i; pita diterima 500–2.000 ms; durasi sesi perangkat diatur Admin/Pemilik |
+| Q4 | **Dikunci 23 Des 2026: KDF PIN `C&W` 25.000 iterasi** (`kCwPinPbkdf2Iterations`); ukur Infinix Hot 40i: 25k = 949 ms, 50k = 1.900 ms, 100k = 3.803 ms; pita diterima 500–2.000 ms; durasi sesi perangkat diatur Admin/Pemilik |
 | Q5 | Void kasir dengan PIN kasir + **konfirmasi admin saat closing** di Menu Audit (mengubah `rules.md` §9) |
 | Q6 | Fase 1 fondasi: `sale`, `purchase` (barang baru = satu event), `void_sale`; adjustment/transfer skema siap, aturan bertahap |
 | Q7 | Pasca closing terkonfirmasi + audit: `pending_events`/lines **dihapus**, `catalog` tetap, `sent_events` ringan tetap |

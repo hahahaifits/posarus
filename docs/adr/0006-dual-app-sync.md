@@ -217,10 +217,10 @@ Paket `C&W` **tidak pernah** menulis langsung ke `products`, `product_units`,
   Keystore bila tersedia, Windows lewat kata sandi perangkat + PBKDF2 600.000
   (hanya sekali, bukan per shift).
 - Ganti shift memakai akun lokal per perangkat (`local_staff`, `staff_id`
-  resmi + PIN) dengan KDF cepat. Konstanta iterasi **belum dikunci**: hasil ukur
-  23 Des 2026 di Infinix Hot 40i `X6528B` (release, 5 putaran) adalah
-  **25k = 949 ms, 50k = 1.900 ms, 100k = 3.803 ms**, jadi usul konstanta
-  **25.000 iterasi** menunggu keputusan pemilik.
+  resmi + PIN) dengan KDF cepat. Konstanta iterasi **dikunci pemilik 23 Des
+  2026: `kCwPinPbkdf2Iterations = 25000`** (`lib/core/crypto/kdf.dart`).
+  Bukti ukur release di Infinix Hot 40i `X6528B` (5 putaran): 25k = 949 ms,
+  50k = 1.900 ms (mentok batas atas), 100k = 3.803 ms (gagal pita).
 - Pita diterima: **500-2.000 ms** per verifikasi (koreksi pemilik 23 Des 2026
   atas usulan 250 ms yang tidak realistis). Model linier dari
   `kdf_pin_timing` 12.669 ms/600k (528/1.056/2.111 ms) ternyata ~1,8x lebih
@@ -243,9 +243,8 @@ Paket `C&W` **tidak pernah** menulis langsung ke `products`, `product_units`,
 | F | Pairing/kunci perangkat, build 2 aplikasi, uji fisik | Uji fisik Infinix + `flutter build` kedua entry point |
 
 Status 23 Des 2026: **A ✅, B ✅** (tes `test/db` + `test/crypto` lolos; spike
-KDF sudah diukur di Infinix `X6528B`: 25k = 949 ms, 50k = 1.900 ms,
-100k = 3.803 ms, konstanta final masih menunggu keputusan pemilik).
-C–F belum dimulai.
+KDF sudah diukur di Infinix `X6528B` dan konstanta PIN `C&W` dikunci 25.000
+iterasi). C–F belum dimulai.
 
 Versi: perubahan besar, usul **`0.13.0-alpha+12`**, menunggu keputusan pemilik.
 
