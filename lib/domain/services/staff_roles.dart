@@ -34,6 +34,7 @@ enum StaffRole {
       Capability.sell,
       Capability.requestVoid,
       Capability.approveVoid,
+      Capability.auditBatchClosing,
       Capability.manageProducts,
       Capability.viewStock,
       Capability.manageStock,
@@ -88,6 +89,9 @@ enum Capability {
 
   /// Menyetujui void dengan PIN owner/admin.
   approveVoid,
+
+  /// Menu Audit: impor paket perangkat dan Tutup Buku/Batch Closing.
+  auditBatchClosing,
 
   /// Buat/ubah produk, harga, satuan, aktif/nonaktif.
   manageProducts,

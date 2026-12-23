@@ -243,12 +243,15 @@ Paket `C&W` **tidak pernah** menulis langsung ke `products`, `product_units`,
 | E | `O&A`: Menu Audit, Batch Closing, sinkron balik | AT-07 siklus penuh + AT-09 |
 | F | Pairing/kunci perangkat, build 2 aplikasi, uji fisik | Uji fisik Infinix + `flutter build` kedua entry point |
 
-Status 23 Des 2026: **A ✅, B ✅, C ✅, D ✅** (tes `test/db` + `test/crypto` +
-`test/domain/sync` + berkas temp `C&W` lolos; spike KDF sudah diukur di Infinix
-`X6528B` dan konstanta PIN `C&W` dikunci 25.000 iterasi; AT-08/AT-09 terbukti di
-tes; berkas temp + POS offline `C&W` terbukti di tes, termasuk izin peran dan
-`revoked` karantina dari Fase C). **E-F belum dimulai**; siklus pairing penuh
-(AT-07) menunggu Fase F.
+Status 23 Des 2026: **A ✅, B ✅, C ✅, D ✅, E ✅** (tes `test/db` +
+`test/crypto` + `test/domain/sync` + berkas temp `C&W` lolos; spike KDF sudah
+diukur di Infinix `X6528B` dan konstanta PIN `C&W` dikunci 25.000 iterasi;
+AT-08/AT-09 terbukti di tes; berkas temp + POS offline `C&W` terbukti di tes;
+Menu Audit `O&A` + impor amplop + Batch Closing + sinkron balik katalog
+terbukti di tes, termasuk siklus penuh AT-07 tanpa pairing fisik karena kunci
+publik perangkat ditanam di tes). **F belum dimulai**; siklus pairing
+sungguhan (Ed25519 di perangkat + `PSRPAIR1/2`) dan build dua entry point
+menunggu Fase F.
 
 Versi: perubahan besar, **`0.13.0-alpha+12`** (dikunci pemilik 23 Des 2026).
 

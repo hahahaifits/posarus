@@ -186,6 +186,18 @@ class SyncEnvelopeCodec {
   }
 }
 
+/// Membaca header JSON amplop **tanpa** memverifikasi tanda tangan atau tag.
+///
+/// Dipakai lapisan impor untuk mencari perangkat (`device_code`/`device_id`)
+/// sebelum kunci publiknya diketahui; keputusan menerima paket tetap menunggu
+/// [SyncEnvelopeCodec.open] yang memeriksa tanda tangan dan tag GCM.
+Map<String, Object?> readSyncEnvelopeHeader(List<int> envelopeBytes) {
+  if (envelopeBytes.length > kSyncMaxEnvelopeBytes) {
+    throw const SyncEnvelopeFormatException('Berkas amplop melebihi 64 MiB.');
+  }
+  return Map<String, Object?>.unmodifiable(_parse(envelopeBytes).header);
+}
+
 /// Hash SHA-256 payload sebagai hex huruf kecil.
 Future<String> syncPayloadSha256(List<int> payload) async {
   final hash = await Sha256().hash(payload);

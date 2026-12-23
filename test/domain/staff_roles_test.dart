@@ -33,6 +33,7 @@ void main() {
       Capability.sell,
       Capability.requestVoid,
       Capability.approveVoid,
+      Capability.auditBatchClosing,
       Capability.manageProducts,
       Capability.viewStock,
       Capability.manageStock,
@@ -86,6 +87,7 @@ void main() {
     for (final capability in const <Capability>[
       Capability.sell,
       Capability.approveVoid,
+      Capability.auditBatchClosing,
       Capability.viewSalesReports,
       Capability.createBackup,
       Capability.restoreBackup,
@@ -105,6 +107,7 @@ void main() {
     // Kasir hanya menjual, melihat katalog, mengajukan void, dan kunci sesi.
     for (final capability in const <Capability>[
       Capability.approveVoid,
+      Capability.auditBatchClosing,
       Capability.manageProducts,
       Capability.deleteProductPermanently,
       Capability.viewStock,

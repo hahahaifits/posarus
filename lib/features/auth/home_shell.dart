@@ -16,6 +16,7 @@ import '../../domain/services/app_bootstrap.dart';
 import '../../domain/services/fast_unlock_offer_store.dart';
 import '../../domain/services/staff_roles.dart';
 import '../../domain/services/store_backup_service.dart';
+import '../audit/audit_screen.dart';
 import '../backup/backup_screen.dart';
 import '../dashboard/role_home_config.dart';
 import '../dashboard/role_home_data.dart';
@@ -284,6 +285,12 @@ class _RoleHomeShellState extends State<RoleHomeShell> {
             builder: (_) => ReportsScreen(session: session),
           ),
         );
+      case HomeMenuKind.audit:
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => AuditScreen(session: session),
+          ),
+        );
       case HomeMenuKind.backup:
         await Navigator.of(context).push(
           MaterialPageRoute<void>(
@@ -341,6 +348,11 @@ class _RoleHomeShellState extends State<RoleHomeShell> {
       label: 'Laporan',
       subtitle: 'Omzet, laba, terlaris, dan void',
       icon: Icons.bar_chart,
+    ),
+    HomeMenuKind.audit => (
+      label: 'Audit & Tutup Buku',
+      subtitle: 'Impor paket perangkat, putuskan usulan, tutup batch',
+      icon: Icons.fact_check,
     ),
     HomeMenuKind.backup => (
       label: 'Cadangan / Backup',

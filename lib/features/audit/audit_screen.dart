@@ -1,0 +1,913 @@
+/// Layar Menu Audit `O&A`: impor paket perangkat, keputusan admin, Tutup Buku.
+///
+/// Layar ini hanya membaca DB Utama lewat `lib/domain/queries/` + `AuditService`;
+/// tidak ada SQL di `lib/features/` dan tidak ada angka modal/persediaan yang
+/// ditampilkan (ADR `0006` §4-§6).
+library;
+
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/crypto/sync_envelope.dart';
+import '../../domain/queries/audit_queries.dart';
+import '../../domain/queries/product_queries.dart';
+import '../../domain/services/app_bootstrap.dart';
+import '../../domain/services/audit_service.dart';
+import '../../domain/services/domain_errors.dart';
+import '../backup/backup_file_picker.dart';
+import '../products/money_format.dart';
+import 'audit_controller.dart';
+
+/// Pesan penolakan ukuran paket sync (ADR `0006` §3: maksimum 64 MiB).
+const String kSyncPacketTooLargeMessage =
+    'Ukuran paket melebihi batas 64 MiB. Pilih berkas lain.';
+
+class AuditScreen extends StatefulWidget {
+  const AuditScreen({
+    super.key,
+    required this.session,
+    this.service,
+    this.controller,
+    this.packetPicker,
+  });
+
+  final AppSession session;
+  final AuditService? service;
+  final AuditController? controller;
+  final BackupFilePicker? packetPicker;
+
+  @override
+  State<AuditScreen> createState() => _AuditScreenState();
+}
+
+class _AuditScreenState extends State<AuditScreen> {
+  late final AuditService _service;
+  late final AuditController _controller;
+  bool _ownsController = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _service = widget.service ?? AuditService(session: widget.session);
+    if (widget.controller != null) {
+      _controller = widget.controller!;
+    } else {
+      _controller = AuditController(service: _service);
+      _ownsController = true;
+    }
+    _controller.addListener(_onChanged);
+  }
+
+  @override
+  void dispose() {
+    _controller.removeListener(_onChanged);
+    if (_ownsController) {
+      _controller.dispose();
+    }
+    super.dispose();
+  }
+
+  void _onChanged() {
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  BackupFilePicker get _picker =>
+      widget.packetPicker ??
+      PlatformBackupFilePicker(
+        maxBytes: kSyncMaxEnvelopeBytes,
+        tooLargeMessage: kSyncPacketTooLargeMessage,
+      );
+
+  Future<void> _importPacket() async {
+    StagedBackupFile? staged;
+    try {
+      staged = await _picker.pickBackupFile();
+    } on BackupFilePickerException catch (error) {
+      if (mounted) {
+        _showMessage(error.message);
+      }
+      return;
+    }
+    if (staged == null) {
+      return;
+    }
+    try {
+      await _controller.importPacketFile(staged.path);
+    } finally {
+      await staged.delete();
+    }
+    if (mounted && _controller.lastImport != null) {
+      final result = _controller.lastImport!;
+      _showMessage(
+        'Paket ${result.deviceCode} dibaca: ${result.staged} baru, '
+        '${result.quarantined} karantina, ${result.duplicated} sudah ada.',
+      );
+    }
+  }
+
+  Future<void> _closeBatch() async {
+    final day = _controller.selectedDayRow;
+    if (day == null) {
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Tutup Buku'),
+        content: Text(
+          'Batch tanggal ${_dayLabel(day.businessDate)} akan diproses '
+          'sekaligus. Satu cek gagal membatalkan seluruh batch.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            key: const Key('audit-confirm-close'),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Proses'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) {
+      return;
+    }
+    await _controller.closeBatch();
+    final result = _controller.lastClosing;
+    if (!mounted) {
+      return;
+    }
+    if (result != null) {
+      _showMessage(
+        'Tutup Buku selesai: ${result.appliedEvents} diterapkan, '
+        '${result.rejectedEvents} ditolak, katalog v${result.catalogVersion}.',
+      );
+    }
+  }
+
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _decideProposal(
+    AuditProductProposalRow proposal,
+    AuditProductDecisionKind kind,
+  ) async {
+    switch (kind) {
+      case AuditProductDecisionKind.confirm:
+        final edited = await _askConfirm(proposal);
+        if (edited == null) {
+          return;
+        }
+        _controller.confirmProposal(
+          proposal.id,
+          name: edited.name,
+          category: edited.category,
+        );
+      case AuditProductDecisionKind.merge:
+        final official = await _askMerge(proposal);
+        if (official == null) {
+          return;
+        }
+        _controller.mergeProposal(
+          proposal.id,
+          officialProductId: official.officialProductId,
+          unitAliases: official.unitAliases,
+        );
+      case AuditProductDecisionKind.reject:
+        final reason = await _askReason('Tolak usulan barang ${proposal.name}');
+        if (reason == null) {
+          return;
+        }
+        _controller.rejectProposal(proposal.id, reason: reason);
+    }
+  }
+
+  Future<({String name, String? category})?> _askConfirm(
+    AuditProductProposalRow proposal,
+  ) {
+    final nameController = TextEditingController(text: proposal.name);
+    final categoryController = TextEditingController(
+      text: proposal.category ?? '',
+    );
+    return showDialog<({String name, String? category})>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Konfirmasi barang baru'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: nameController,
+              decoration: const InputDecoration(labelText: 'Nama barang'),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: categoryController,
+              decoration: const InputDecoration(labelText: 'Kategori (boleh kosong)'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final name = nameController.text.trim();
+              if (name.isEmpty) {
+                return;
+              }
+              final category = categoryController.text.trim();
+              Navigator.of(
+                context,
+              ).pop((name: name, category: category.isEmpty ? null : category));
+            },
+            child: const Text('Konfirmasi'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<({String officialProductId, Map<String, String> unitAliases})?>
+  _askMerge(AuditProductProposalRow proposal) async {
+    final List<ProductCatalogRow> products;
+    try {
+      products = _controller.officialProducts();
+    } on DomainException catch (error) {
+      _showMessage(error.message);
+      return null;
+    }
+    if (products.isEmpty) {
+      _showMessage('Belum ada produk resmi untuk digabungkan.');
+      return null;
+    }
+    return showDialog<({String officialProductId, Map<String, String> unitAliases})>(
+      context: context,
+      builder: (context) => _MergeDialog(proposal: proposal, products: products),
+    );
+  }
+
+  Future<String?> _askReason(String title) {
+    final reasonController = TextEditingController();
+    return showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(title),
+        content: TextField(
+          controller: reasonController,
+          maxLines: 2,
+          decoration: const InputDecoration(
+            labelText: 'Alasan (wajib, disimpan di audit)',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final reason = reasonController.text.trim();
+              if (reason.isEmpty) {
+                return;
+              }
+              Navigator.of(context).pop(reason);
+            },
+            child: const Text('Simpan'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final day = _controller.selectedDayRow;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Audit & Tutup Buku'),
+        actions: [
+          IconButton(
+            tooltip: 'Muat ulang',
+            onPressed: () => _controller.load(),
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
+      ),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1100),
+            child: ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                _buildHeaderCard(context),
+                if (_controller.error != null) ...[
+                  const SizedBox(height: 12),
+                  Card(
+                    color: theme.colorScheme.errorContainer,
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Text(
+                        _controller.error!,
+                        key: const Key('audit-error'),
+                      ),
+                    ),
+                  ),
+                ],
+                if (_controller.lastImport != null) ...[
+                  const SizedBox(height: 12),
+                  _buildImportCard(context, _controller.lastImport!),
+                ],
+                if (day != null) ...[
+                  const SizedBox(height: 12),
+                  _buildSummaryCard(context, day),
+                ],
+                if (_controller.proposals.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  _buildProposalsCard(context),
+                ],
+                if (_controller.events.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  _buildEventsCard(context),
+                ],
+                if (day != null) ...[
+                  const SizedBox(height: 12),
+                  _buildCloseCard(context, day),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHeaderCard(BuildContext context) {
+    final days = _controller.days;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: days.isEmpty
+                      ? const Text('Belum ada paket perangkat yang diimpor.')
+                      : DropdownButton<String>(
+                          key: const Key('audit-days'),
+                          isExpanded: true,
+                          value: _controller.selectedDay,
+                          hint: const Text('Pilih hari kerja'),
+                          items: [
+                            for (final day in days)
+                              DropdownMenuItem<String>(
+                                value: day.businessDate,
+                                child: Text(
+                                  '${_dayLabel(day.businessDate)} • '
+                                  '${day.staged} baru, '
+                                  '${day.quarantined} karantina'
+                                  '${day.closingStatus == null ? '' : ' • ${day.closingStatus}'}',
+                                ),
+                              ),
+                          ],
+                          onChanged: (value) {
+                            if (value != null) {
+                              _controller.selectDay(value);
+                            }
+                          },
+                        ),
+                ),
+                const SizedBox(width: 8),
+                FilledButton.icon(
+                  key: const Key('audit-import'),
+                  onPressed: _controller.busy ? null : _importPacket,
+                  icon: const Icon(Icons.upload_file, size: 18),
+                  label: const Text('Impor paket'),
+                ),
+              ],
+            ),
+            if (_controller.devices.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(
+                'Perangkat: ${_controller.devices.length} terpasang '
+                '(${_controller.devices.where((device) => device.paired).length} '
+                'sudah pairing).',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildImportCard(BuildContext context, SyncImportSummary result) {
+    final theme = Theme.of(context);
+    return Card(
+      color: theme.colorScheme.secondaryContainer,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Text(
+          'Paket ${result.deviceCode} (${result.allowedRole}) — '
+          '${result.eventCount} peristiwa: ${result.staged} baru, '
+          '${result.quarantined} karantina, ${result.duplicated} sudah pernah masuk.',
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSummaryCard(BuildContext context, AuditDayRow day) {
+    final theme = Theme.of(context);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Hari kerja ${_dayLabel(day.businessDate)}',
+              style: theme.textTheme.titleMedium,
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 16,
+              runSpacing: 4,
+              children: [
+                Text('Perangkat: ${day.deviceCount}'),
+                Text('Baru: ${day.staged}'),
+                Text('Karantina: ${day.quarantined}'),
+                Text('Sudah closing: ${day.applied}'),
+                Text('Ditolak: ${day.rejected}'),
+                Text('Usulan barang: ${day.productProposals}'),
+              ],
+            ),
+            if (day.closingStatus != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                day.closingStatus == 'applied'
+                    ? 'Batch tanggal ini sudah ditutup.'
+                    : 'Batch tanggal ini masih terbuka.',
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildProposalsCard(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Usulan barang baru', style: theme.textTheme.titleMedium),
+            const SizedBox(height: 8),
+            for (final proposal in _controller.proposals)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${proposal.name}'
+                      '${proposal.category == null ? '' : ' • ${proposal.category}'}',
+                      style: theme.textTheme.titleSmall,
+                    ),
+                    Text(
+                      'Dari ${proposal.deviceId} • '
+                      '${proposal.units.map((unit) => '${unit.name} ×${unit.conversionFactor}').join(', ')}',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        ChoiceChip(
+                          label: const Text('Konfirmasi'),
+                          selected:
+                              _decisionKind(proposal) ==
+                              AuditProductDecisionKind.confirm,
+                          onSelected: (_) => _decideProposal(
+                            proposal,
+                            AuditProductDecisionKind.confirm,
+                          ),
+                        ),
+                        ChoiceChip(
+                          label: const Text('Gabungkan'),
+                          selected:
+                              _decisionKind(proposal) ==
+                              AuditProductDecisionKind.merge,
+                          onSelected: (_) => _decideProposal(
+                            proposal,
+                            AuditProductDecisionKind.merge,
+                          ),
+                        ),
+                        ChoiceChip(
+                          label: const Text('Tolak'),
+                          selected:
+                              _decisionKind(proposal) ==
+                              AuditProductDecisionKind.reject,
+                          onSelected: (_) => _decideProposal(
+                            proposal,
+                            AuditProductDecisionKind.reject,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  AuditProductDecisionKind? _decisionKind(AuditProductProposalRow proposal) =>
+      _controller.decisionFor(proposal.id)?.kind;
+
+  Widget _buildEventsCard(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Peristiwa karantina', style: theme.textTheme.titleMedium),
+            const SizedBox(height: 8),
+            for (final event in _controller.events)
+              _EventTile(
+                event: event,
+                rejectedReason: _controller.rejectionReasonFor(event.eventId),
+                releaseQuarantine: _controller.isQuarantineReleased(event.eventId),
+                onReject: () async {
+                  final reason = await _askReason(
+                    'Tolak peristiwa ${_eventTitle(event)}',
+                  );
+                  if (reason != null) {
+                    _controller.rejectEvent(event.eventId, reason: reason);
+                  }
+                },
+                onClearReject: () =>
+                    _controller.clearEventRejection(event.eventId),
+                onRelease: () => _controller.releaseQuarantine(event.eventId),
+                onUnrelease: () =>
+                    _controller.unreleaseQuarantine(event.eventId),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCloseCard(BuildContext context, AuditDayRow day) {
+    final theme = Theme.of(context);
+    final closed = day.closingStatus == 'applied';
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Tutup Buku (Batch Closing)', style: theme.textTheme.titleMedium),
+            const SizedBox(height: 6),
+            Text(
+              closed
+                  ? 'Batch tanggal ini sudah ditutup. Pilih hari kerja lain.'
+                  : 'Tiga keputusan admin atas usulan barang wajib lengkap '
+                        'sebelum Tutup Buku. Satu cek gagal membatalkan '
+                        'seluruh batch.',
+              style: theme.textTheme.bodySmall,
+            ),
+            if (!closed && !_controller.allProposalsDecided) ...[
+              const SizedBox(height: 6),
+              Text(
+                'Masih ada usulan barang yang belum diputuskan.',
+                style: theme.textTheme.bodySmall,
+              ),
+            ],
+            const SizedBox(height: 10),
+            FilledButton.icon(
+              key: const Key('audit-close'),
+              onPressed: _controller.canClose && !closed ? _closeBatch : null,
+              icon: const Icon(Icons.task_alt, size: 18),
+              label: const Text('Tutup Buku sekarang'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+String _dayLabel(String isoDay) {
+  final parts = isoDay.split('-');
+  if (parts.length != 3) return isoDay;
+  return '${parts[2]}/${parts[1]}/${parts[0]}';
+}
+
+String _eventTitle(AuditEventRow event) {
+  if (event.invoiceNumber != null) {
+    return '${event.eventType} ${event.invoiceNumber}';
+  }
+  return '${event.eventType} ${event.eventId.substring(0, 8)}';
+}
+
+class _EventTile extends StatelessWidget {
+  const _EventTile({
+    required this.event,
+    required this.rejectedReason,
+    required this.releaseQuarantine,
+    required this.onReject,
+    required this.onClearReject,
+    required this.onRelease,
+    required this.onUnrelease,
+  });
+
+  final AuditEventRow event;
+  final String? rejectedReason;
+  final bool releaseQuarantine;
+  final VoidCallback onReject;
+  final VoidCallback onClearReject;
+  final VoidCallback onRelease;
+  final VoidCallback onUnrelease;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final canDecide = event.needsDecision;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        border: Border.all(color: theme.colorScheme.outlineVariant),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(_eventTitle(event), style: theme.textTheme.titleSmall),
+              ),
+              Chip(
+                visualDensity: VisualDensity.compact,
+                label: Text(
+                  releaseQuarantine ? 'rilis' : event.status,
+                ),
+              ),
+            ],
+          ),
+          Text(
+            '${event.deviceId} • ${event.warehouseId} • '
+            '${_shortTime(event.createdAt)}',
+            style: theme.textTheme.bodySmall,
+          ),
+          for (final line in event.lines)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(
+                '${line.productId ?? line.tempProductId ?? '?'} '
+                '${line.unitName ?? ''} ${line.qty} × '
+                '${formatRupiah(line.unitPrice)} = '
+                '${formatRupiah(line.lineTotal)}',
+                style: theme.textTheme.bodySmall,
+              ),
+            ),
+          if (event.totalAmount != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(
+                'Total ${formatRupiah(event.totalAmount!)}',
+                style: theme.textTheme.bodySmall,
+              ),
+            ),
+          if (event.totalBayar != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(
+                'Nota ${formatRupiah(event.totalBayar!)}',
+                style: theme.textTheme.bodySmall,
+              ),
+            ),
+          if (event.rejectReason != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(
+                'Karantina: ${event.rejectReason}',
+                style: theme.textTheme.bodySmall,
+              ),
+            ),
+          if (rejectedReason != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(
+                'Ditolak admin: $rejectedReason',
+                style: theme.textTheme.bodySmall,
+              ),
+            ),
+          if (canDecide) ...[
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              children: [
+                if (event.status == 'quarantined')
+                  releaseQuarantine
+                      ? TextButton(
+                          onPressed: onUnrelease,
+                          child: const Text('Batalkan rilis'),
+                        )
+                      : TextButton(
+                          onPressed: onRelease,
+                          child: const Text('Setujui karantina'),
+                        ),
+                if (rejectedReason != null)
+                  TextButton(
+                    onPressed: onClearReject,
+                    child: const Text('Batalkan penolakan'),
+                  )
+                else
+                  TextButton(onPressed: onReject, child: const Text('Tolak')),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// `2026-12-23T04:00:00.000Z` -> `23/12 04:00`.
+String _shortTime(String iso) {
+  if (iso.length < 16) {
+    return iso;
+  }
+  final day = iso.substring(8, 10);
+  final month = iso.substring(5, 7);
+  final hour = iso.substring(11, 13);
+  final minute = iso.substring(14, 16);
+  return '$day/$month $hour:$minute';
+}
+
+/// Dialog "Gabungkan ke barang resmi" dengan peta satuan per satuan usulan.
+class _MergeDialog extends StatefulWidget {
+  const _MergeDialog({required this.proposal, required this.products});
+
+  final AuditProductProposalRow proposal;
+  final List<ProductCatalogRow> products;
+
+  @override
+  State<_MergeDialog> createState() => _MergeDialogState();
+}
+
+class _MergeDialogState extends State<_MergeDialog> {
+  ProductCatalogRow? _selected;
+  final Map<String, String> _unitChoices = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _select(widget.products.first);
+  }
+
+  void _select(ProductCatalogRow product) {
+    _selected = product;
+    for (final unit in widget.proposal.units) {
+      _unitChoices[unit.id] = _defaultOfficialUnit(product, unit);
+    }
+  }
+
+  String _defaultOfficialUnit(
+    ProductCatalogRow product,
+    AuditProductUnitRow staged,
+  ) {
+    for (final unit in product.units) {
+      if (unit.conversionFactor == staged.conversionFactor) {
+        return unit.id;
+      }
+    }
+    for (final unit in product.units) {
+      if (unit.isBaseUnit) {
+        return unit.id;
+      }
+    }
+    return product.units.first.id;
+  }
+
+  bool get _complete =>
+      _selected != null &&
+      widget.proposal.units.every(
+        (unit) => _unitChoices[unit.id] != null,
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final selected = _selected;
+    return AlertDialog(
+      title: const Text('Gabungkan ke barang resmi'),
+      content: SizedBox(
+        width: 480,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Usulan: ${widget.proposal.name}',
+              style: theme.textTheme.titleSmall,
+            ),
+            const SizedBox(height: 8),
+            DropdownButton<String>(
+              isExpanded: true,
+              value: selected?.id,
+              items: [
+                for (final product in widget.products)
+                  DropdownMenuItem<String>(
+                    value: product.id,
+                    child: Text(product.name),
+                  ),
+              ],
+              onChanged: (value) {
+                if (value == null) return;
+                setState(() {
+                  _select(
+                    widget.products.firstWhere(
+                      (product) => product.id == value,
+                    ),
+                  );
+                });
+              },
+            ),
+            const SizedBox(height: 12),
+            for (final staged in widget.proposal.units)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '${staged.name} ×${staged.conversionFactor}',
+                      ),
+                    ),
+                    Expanded(
+                      child: selected == null
+                          ? const SizedBox.shrink()
+                          : DropdownButton<String>(
+                              isExpanded: true,
+                              value: _unitChoices[staged.id],
+                              items: [
+                                for (final unit in selected.units)
+                                  DropdownMenuItem<String>(
+                                    value: unit.id,
+                                    child: Text(
+                                      '${unit.name} ×${unit.conversionFactor}',
+                                    ),
+                                  ),
+                              ],
+                              onChanged: (value) {
+                                if (value == null) return;
+                                setState(() => _unitChoices[staged.id] = value);
+                              },
+                            ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Batal'),
+        ),
+        FilledButton(
+          onPressed: _complete
+              ? () => Navigator.of(context).pop((
+                  officialProductId: _selected!.id,
+                  unitAliases: Map<String, String>.from(_unitChoices),
+                ))
+              : null,
+          child: const Text('Gabungkan'),
+        ),
+      ],
+    );
+  }
+}

@@ -33,6 +33,9 @@ enum HomeMenuKind {
 
   /// Riwayat transaksi dengan panduan mengajukan void.
   voidHistory,
+
+  /// Menu Audit: impor paket perangkat dan Tutup Buku.
+  audit,
 }
 
 /// Kapabilitas yang menjaga tiap menu beranda.
@@ -46,6 +49,7 @@ extension HomeMenuKindCapability on HomeMenuKind {
     HomeMenuKind.settings => Capability.manageStoreProfile,
     HomeMenuKind.history => Capability.sell,
     HomeMenuKind.voidHistory => Capability.requestVoid,
+    HomeMenuKind.audit => Capability.auditBatchClosing,
   };
 }
 
@@ -100,6 +104,7 @@ final class RoleHomeConfig {
       HomeMenuKind.products,
       HomeMenuKind.stock,
       HomeMenuKind.reports,
+      HomeMenuKind.audit,
       HomeMenuKind.backup,
       HomeMenuKind.settings,
     ],
@@ -120,6 +125,7 @@ final class RoleHomeConfig {
       HomeMenuKind.products,
       HomeMenuKind.stock,
       HomeMenuKind.reports,
+      HomeMenuKind.audit,
       HomeMenuKind.backup,
       HomeMenuKind.settings,
     ],

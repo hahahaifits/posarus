@@ -1,0 +1,260 @@
+/// Pengendali Menu Audit `O&A`: impor paket perangkat, keputusan admin, dan
+/// Tutup Buku (ADR `0006` §3-§6).
+///
+/// Keputusan hanya disimpan di memori sampai admin menekan Tutup Buku; satu
+/// kegagalan audit ulang membuat seluruh batch rollback di lapisan domain.
+library;
+
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../../domain/queries/audit_queries.dart';
+import '../../domain/queries/product_queries.dart';
+import '../../domain/services/audit_service.dart';
+import '../../domain/services/domain_errors.dart';
+
+/// Satu hari kerja + keputusan admin yang sedang disusun.
+class AuditController extends ChangeNotifier {
+  AuditController({required this.service}) {
+    load();
+  }
+
+  final AuditService service;
+
+  List<AuditDayRow> _days = const [];
+  List<AuditEventRow> _events = const [];
+  List<AuditProductProposalRow> _proposals = const [];
+  List<AuditDeviceRow> _devices = const [];
+  String? _selectedDay;
+  String? _error;
+  bool _busy = false;
+  SyncImportSummary? _lastImport;
+  AuditClosingSummary? _lastClosing;
+
+  final Map<String, AuditProductDecision> _decisions = {};
+  final Map<String, String> _rejectedEvents = {};
+  final Set<String> _releasedQuarantines = {};
+
+  List<AuditDayRow> get days => _days;
+  List<AuditEventRow> get events => _events;
+  List<AuditProductProposalRow> get proposals => _proposals;
+  List<AuditDeviceRow> get devices => _devices;
+  String? get selectedDay => _selectedDay;
+  String? get error => _error;
+  bool get busy => _busy;
+  SyncImportSummary? get lastImport => _lastImport;
+  AuditClosingSummary? get lastClosing => _lastClosing;
+
+  AuditDayRow? get selectedDayRow {
+    for (final day in _days) {
+      if (day.businessDate == _selectedDay) {
+        return day;
+      }
+    }
+    return null;
+  }
+
+  AuditProductDecision? decisionFor(String proposalId) =>
+      _decisions[proposalId];
+
+  String? rejectionReasonFor(String eventId) => _rejectedEvents[eventId];
+
+  bool isQuarantineReleased(String eventId) =>
+      _releasedQuarantines.contains(eventId);
+
+  /// True bila seluruh usulan barang sudah punya keputusan.
+  bool get allProposalsDecided =>
+      _proposals.every((proposal) => _decisions.containsKey(proposal.id));
+
+  /// True bila hari kerja ini masih boleh diproses.
+  bool get canClose {
+    final day = selectedDayRow;
+    if (day == null || _busy) {
+      return false;
+    }
+    if (day.closingStatus == 'applied') {
+      return false;
+    }
+    return allProposalsDecided &&
+        (day.staged > 0 || day.quarantined > 0 || day.productProposals > 0);
+  }
+
+  /// Memuat ulang hari kerja; hari terbaru dipilih bila belum ada pilihan.
+  void load({String? keepDay}) {
+    try {
+      _days = service.days();
+      final wanted = keepDay ?? _selectedDay;
+      _selectedDay = _days.isEmpty
+          ? null
+          : _days.any((day) => day.businessDate == wanted)
+                ? wanted
+                : _days.first.businessDate;
+      _error = null;
+      _loadDay();
+    } on DomainException catch (error) {
+      _error = error.message;
+    } catch (_) {
+      _error = 'Menu Audit tidak dapat dibaca. Coba lagi.';
+    }
+    notifyListeners();
+  }
+
+  /// Memilih satu hari kerja lalu memuat peristiwa + usulannya.
+  void selectDay(String businessDate) {
+    _selectedDay = businessDate;
+    _rejectedEvents.clear();
+    _releasedQuarantines.clear();
+    _lastClosing = null;
+    load(keepDay: businessDate);
+  }
+
+  void _loadDay() {
+    final day = _selectedDay;
+    if (day == null) {
+      _events = const [];
+      _proposals = const [];
+      _devices = const [];
+      return;
+    }
+    _events = service.events(day);
+    _proposals = service.productProposals(day);
+    _devices = service.devices();
+    for (final proposal in _proposals) {
+      _decisions.putIfAbsent(
+        proposal.id,
+        () => AuditProductDecision.confirm(
+          name: proposal.name,
+          category: proposal.category,
+        ),
+      );
+    }
+  }
+
+  /// Produk resmi aktif untuk dialog "Gabungkan".
+  List<ProductCatalogRow> officialProducts() => service.officialProducts();
+
+  /// Konfirmasi usulan (nama/kategori boleh dikoreksi admin).
+  void confirmProposal(
+    String proposalId, {
+    required String name,
+    String? category,
+  }) {
+    _decisions[proposalId] = AuditProductDecision.confirm(
+      name: name,
+      category: category,
+    );
+    notifyListeners();
+  }
+
+  /// Gabungkan usulan ke produk resmi; semua satuan wajib dipetakan.
+  void mergeProposal(
+    String proposalId, {
+    required String officialProductId,
+    required Map<String, String> unitAliases,
+  }) {
+    _decisions[proposalId] = AuditProductDecision.merge(
+      officialProductId: officialProductId,
+      unitAliases: unitAliases,
+    );
+    notifyListeners();
+  }
+
+  /// Tolak usulan; alasan wajib dan tidak pernah dihapus.
+  void rejectProposal(String proposalId, {required String reason}) {
+    _decisions[proposalId] = AuditProductDecision.reject(rejectReason: reason);
+    notifyListeners();
+  }
+
+  /// Tolak satu peristiwa dari batch (baris tetap ada + alasan).
+  void rejectEvent(String eventId, {required String reason}) {
+    _rejectedEvents[eventId] = reason;
+    notifyListeners();
+  }
+
+  /// Batalkan penolakan peristiwa sehingga ikut batch lagi.
+  void clearEventRejection(String eventId) {
+    _rejectedEvents.remove(eventId);
+    notifyListeners();
+  }
+
+  /// Setujui peristiwa karantina untuk ikut batch.
+  void releaseQuarantine(String eventId) {
+    _releasedQuarantines.add(eventId);
+    notifyListeners();
+  }
+
+  /// Kembalikan peristiwa karantina ke luar batch.
+  void unreleaseQuarantine(String eventId) {
+    _releasedQuarantines.remove(eventId);
+    notifyListeners();
+  }
+
+  /// Membaca berkas paket dari [path] lalu mengimpornya.
+  Future<void> importPacketFile(String path) async {
+    if (_busy) {
+      return;
+    }
+    _busy = true;
+    _error = null;
+    notifyListeners();
+    try {
+      final bytes = await File(path).readAsBytes();
+      _lastImport = await service.importPacket(Uint8List.fromList(bytes));
+      _days = service.days();
+      _selectedDay = _dayWithEvents();
+      _loadDay();
+    } on AuditServiceException catch (error) {
+      _error = error.message;
+    } on FileSystemException {
+      _error = 'Berkas paket tidak dapat dibaca.';
+    } catch (_) {
+      _error = 'Paket perangkat tidak dapat diimpor.';
+    } finally {
+      _busy = false;
+      notifyListeners();
+    }
+  }
+
+  /// Hari kerja yang memuat peristiwa baru impor (atau tetap hari terpilih).
+  String? _dayWithEvents() {
+    for (final day in _days) {
+      if (day.hasPendingWork) {
+        return day.businessDate;
+      }
+    }
+    return _selectedDay;
+  }
+
+  /// Menjalankan Tutup Buku untuk hari kerja terpilih.
+  Future<void> closeBatch() async {
+    final day = _selectedDay;
+    if (day == null || _busy) {
+      return;
+    }
+    _busy = true;
+    _error = null;
+    _lastClosing = null;
+    notifyListeners();
+    try {
+      _lastClosing = service.closeBatch(
+        businessDate: day,
+        productDecisions: Map<String, AuditProductDecision>.from(_decisions),
+        rejectedEvents: Map<String, String>.from(_rejectedEvents),
+        releasedQuarantines: _releasedQuarantines.toList(),
+      );
+      _rejectedEvents.clear();
+      _releasedQuarantines.clear();
+      _days = service.days();
+      _loadDay();
+    } on DomainException catch (error) {
+      _error = error.message;
+    } catch (_) {
+      _error = 'Tutup Buku gagal dan seluruh batch dibatalkan. Coba lagi.';
+    } finally {
+      _busy = false;
+      notifyListeners();
+    }
+  }
+}

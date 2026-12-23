@@ -1015,12 +1015,13 @@ Versi rilis ini `0.12.0-alpha+11` (`versionName='0.12.0-alpha'`,
   perangkat (belum diuji fisik). Build rilis `0.12.0-alpha+11` (APK
   `--split-per-abi` + Windows) sudah dibuat di repo.
 
-## ⬜ Track Pemisahan 2 Aplikasi (`feat/q-Version`) — O&A + C&W (Fase A–D selesai di repo, Fase E–F belum) (23 Des 2026)
+## ⬜ Track Pemisahan 2 Aplikasi (`feat/q-Version`) — O&A + C&W (Fase A–E selesai di repo, Fase F belum) (23 Des 2026)
 
 Status: **⬜ Fase A (dokumen) + Fase B (skema v005 + lapisan kripto + tes) +
 Fase C (mesin replay + audit ulang + rollback) + Fase D (berkas temp `C&W` +
-POS offline + staf lokal) selesai di `feat/q-Version`;
-belum ada entry point/UI `O&A`/`C&W`.** Track ini
+POS offline + staf lokal) + Fase E (Menu Audit `O&A` + impor amplop + Batch
+Closing + sinkron balik katalog) selesai di `feat/q-Version`;
+belum ada entry point/pairing perangkat (Fase F).** Track ini
 **terpisah dari Bagian 0–10** dan **tidak memakai nomor Bagian**: Bagian 9 tetap
 dipesan `Pasca-v1.0` untuk Sistem hutang/kasbon. `0.12.0-alpha+11` tetap **▶**
 sampai uji fisik Infinix Hot 40i + merge selesai; track ini tidak membuka atau
@@ -1176,6 +1177,87 @@ admin saat closing.
 - Suite penuh **663 tes**: 662 lolos + 1 timeout `auth_meta_test` (tes KDF
   600.000 yang sama seperti Fase C; lolos sendiri 90 dtk, beban suite paralel,
   bukan regresi Fase D).
+
+#### Fase E — hasil yang sudah ditulis (23 Des 2026, Menu Audit `O&A` + sinkron balik)
+
+- `lib/core/crypto/sync_envelope.dart` — `readSyncEnvelopeHeader`: membaca
+  magic/versi/panjang header + JSON header **tanpa** verifikasi tanda tangan,
+  hanya untuk menemukan perangkat pemilik paket; `null` bila berkas bukan
+  amplop `PSREV01`. Verifikasi Ed25519 + GCM tetap wajib di langkah berikut.
+- `lib/domain/sync/sync_import.dart` — `openDeviceSyncEnvelope` mencari
+  `paired_devices` lewat header, membuka `pairing_secret`, lalu memverifikasi
+  tanda tangan + GCM; `importSyncEnvelope` (transaksi sendiri) dan
+  `importSyncInTransaction` menulis **hanya** `staging_*` + `audit_log` lewat
+  `stageEventInTransaction` (tidak menyentuh buku besar). Paket rusak/tanda
+  tangan salah/`device_code` asing/`pairing_secret` salah/`event_count`
+  tidak cocok ditolak **sebelum** satu baris staging ditulis.
+  `encodeSyncPayload`/`decodeSyncPayload` memakai JSON kanonik yang sama dengan
+  `payload_sha256`.
+- `lib/domain/sync/sync_export.dart` — `sealPendingDevicePacket` menyegel
+  `pending_events` + lines satu perangkat menjadi amplop `PSREV01` (sign
+  Ed25519 perangkat, GCM `pairing_secret`, `payload_sha256` kanonik), termasuk
+  usulan barang baru (`local_temp`) sebagai `product_ref` temp. Menolak berkas
+  tanpa `device_code`/`allowed_role` dan antrean kosong.
+- `lib/domain/sync/catalog_sync.dart` — `buildCatalogSnapshot` (katalog resmi +
+  `sent_events` batch + `catalog_version`, **tanpa** `stock_value`/`last_cost`/
+  `cost_known`/transaksi), `sealCatalogSnapshot` + `applyCatalogPayload`:
+  mengganti `catalog_products`/`catalog_items` temp, **tidak** menimpa usulan
+  `local_temp`, memangkas `pending_events` hanya untuk `event_id` yang tercatat
+  di `sent_events` batch itu (trigger append-only tetap dihormati), lalu
+  `catalog_version` temp = versi snapshot. Batch asing/di luar urutan ditolak.
+- `lib/domain/queries/audit_queries.dart` — query baca Menu Audit:
+  `listAuditDays`, `listAuditEvents` (+ lines), `listAuditProductProposals`
+  (+ satuan usulan), `listAuditDevices`. Read-only; keputusan tetap ditulis
+  `batch_closing.dart`; tidak membaca modal/nilai persediaan.
+- `lib/domain/services/audit_service.dart` — facade UI: `importPacket`
+  (`SyncImportSummary`), `days`/`events`/`proposals`/`devices`, keputusan
+  `AuditProductDecision` (`confirm`/`merge`/`reject`) dipetakan ke
+  `StagingProductDecision`, penolakan/rilis karantina per event, dan
+  `closeBatch` (`AuditClosingSummary`). Semua lewat `requireCapability(...,
+  Capability.auditBatchClosing)`; `AuditServiceException` menerjemahkan
+  `Sync*Exception` + `CoreException` amplop rusak jadi pesan Indonesia.
+- `lib/domain/services/staff_roles.dart` — kapabilitas baru
+  `auditBatchClosing` (Pemilik + Admin; Gudang/Kasir ditolak), dipakai guard
+  `AuditService`.
+- `lib/features/audit/audit_controller.dart` + `audit_screen.dart` — layar
+  "Audit & Tutup Buku": pemilih hari kerja, impor berkas `.enc` lewat
+  `PlatformBackupFilePicker(maxBytes: kSyncMaxEnvelopeBytes)` (pesan khusus
+  berkas > 64 MiB), kartu hasil impor, ringkasan hari, 3 keputusan usulan
+  barang (dialog nama/kategori, dialog gabung + peta satuan, dialog alasan
+  tolak), daftar peristiwa karantina (tolak/batalkan tolak/setujui
+  karantina), dan Tutup Buku dengan dialog konfirmasi. `lib/features/` tetap
+  tidak menyentuh `lib/core/db/` maupun `lib/domain/sync/`.
+- `lib/features/backup/backup_file_picker.dart` — `maxBytes` +
+  `tooLargeMessage` dipakai ulang untuk paket sync; berkas sementara selalu
+  dihapus walau impor gagal.
+- `lib/features/dashboard/role_home_config.dart` + `home_shell.dart` —
+  `HomeMenuKind.audit` (label "Audit & Tutup Buku", ikon `fact_check`) untuk
+  beranda Pemilik/Admin dan rute `_openMenu`/`_menuPresentation`.
+- Tes baru 22: `test/domain/sync/sync_import_test.dart` (9 — staging tanpa
+  buku besar, impor ganda, tanda tangan/`device_code` asing, `pairing_secret`
+  lain gagal di tag GCM, `role_violation`, `revoked` setelah/`created_at`,
+  `clock_skew`, payload cacat, `event_count` beda),
+  `test/domain/sync/catalog_sync_test.dart` (6 — tanpa nilai persediaan,
+  terapkan + versi naik, purge `sent_events`, `local_temp` tidak ditimpa,
+  batch asing ditolak, payload rusak), `test/domain/sync/sync_cycle_test.dart`
+  (2 — AT-07 siklus penuh: beli Gudang 1 dus + jual Kasir 25 pcs → 2 amplop →
+  impor → Tutup Buku → 35 pcs / nilai 107.333 / laba kotor 10.833 / katalog
+  temp v2 + antrean terpangkas; pembuat paket menolak berkas tanpa identitas
+  dan antrean kosong), `test/domain/audit_service_test.dart` (3) dan
+  `test/features/audit_screen_test.dart` (2 — layar menampilkan karantina lalu
+  menjalankan Tutup Buku; paket rusak mengisi galat tanpa menutup batch).
+- `flutter analyze` bersih. Matriks kapabilitas di `staff_roles_test.dart`
+  diperbarui untuk `auditBatchClosing` (Admin boleh, Gudang/Kasir ditolak).
+- **Celah dokumen terkunci (belum diubah, menunggu izin pemilik):** daftar
+  kapabilitas Admin di `docs/rules.md` §9.1, ADR `0005` §2 (matriks) dan §3
+  (daftar service yang memanggil guard), serta `docs/architecture.md` §5.1
+  belum menyebut `auditBatchClosing`/`AuditService`. Sumber kebenaran tetap
+  `lib/domain/services/staff_roles.dart`; usulan teks disiapkan di laporan
+  Fase E untuk disetujui pemilik sebelum diedit.
+- Suite penuh **686 tes**: 683 lolos + 3 timeout `auth_meta_test` (`slot
+  recovery`, `password lama gagal`, `rotasi DEK` — tes KDF 600.000 yang sama
+  seperti Fase C/D; lolos sendiri 94 dtk, beban suite paralel, bukan regresi
+  Fase E). `flutter analyze` bersih.
 
 ### Backlog khusus Track Pemisahan 2 Aplikasi (koreksi audit pemilik, 23 Des 2026)
 

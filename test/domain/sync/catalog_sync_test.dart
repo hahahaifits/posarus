@@ -1,0 +1,226 @@
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kasir_app/core/db/temp/temp_database.dart';
+import 'package:kasir_app/domain/sync/catalog_sync.dart';
+import 'package:kasir_app/domain/sync/sync_errors.dart';
+
+import '../_support.dart';
+import '../cw_support.dart';
+import 'sync_support.dart';
+
+void main() {
+  late Directory dir;
+
+  setUp(() {
+    dir = Directory.systemTemp.createTempSync('posarus_catalog_sync_test_');
+  });
+
+  tearDown(() {
+    if (dir.existsSync()) {
+      dir.deleteSync(recursive: true);
+    }
+  });
+
+  test('snapshot katalog tidak memuat nilai persediaan/modal', () {
+    final db = openDomainDb();
+    addTearDown(db.close);
+    seedSyncVector(db);
+
+    final snapshot = buildCatalogSnapshot(db);
+    expect(snapshot.products, hasLength(1));
+    expect(snapshot.products.first.id, 'p-indomie');
+    expect(snapshot.products.first.units, hasLength(2));
+    expect(
+      snapshot.products.first.units
+          .firstWhere((unit) => unit.id == 'u-indomie-pcs')
+          .sellPrice,
+      3500,
+    );
+    expect(snapshot.customers, isEmpty);
+
+    final payload = snapshot.toPayload();
+    final text = String.fromCharCodes(payload);
+    expect(text.contains('stock_value'), isFalse);
+    expect(text.contains('last_cost'), isFalse);
+    expect(text.contains('cost_known'), isFalse);
+    expect(text.contains('qty_snapshot'), isTrue);
+  });
+
+  test('terapkan snapshot ke berkas temp + versi katalog naik', () {
+    final main = openDomainDb();
+    addTearDown(main.close);
+    seedSyncVector(main);
+    final snapshot = buildCatalogSnapshot(main);
+
+    final temp = openCwDb('${dir.path}/cashier.db');
+    addTearDown(temp.close);
+    seedCwSettings(temp, role: 'cashier');
+
+    final result = applyCatalogPayload(temp, snapshot.toPayload());
+    expect(result.catalogVersion, 0);
+    expect(result.productCount, 1);
+    expect(result.purgedEvents, 0);
+    expect(
+      temp.select('SELECT name, qty_snapshot FROM catalog_products').first,
+      containsPair('name', 'Indomie Goreng'),
+    );
+    expect(
+      temp
+          .select(
+            'SELECT sell_price FROM catalog_items WHERE id = ?',
+            ['u-indomie-pcs'],
+          )
+          .first['sell_price'],
+      3500,
+    );
+    expect(
+      readTemporarySetting(temp, 'catalog_version'),
+      '0',
+    );
+
+    main.execute(
+      'INSERT INTO settings (id, "key", value, updated_at) '
+      "VALUES ('set-catalog', 'catalog_version', '11', ?)",
+      ['2026-12-22T00:00:00.000Z'],
+    );
+    final next = buildCatalogSnapshot(main);
+    applyCatalogPayload(temp, next.toPayload());
+    expect(readTemporarySetting(temp, 'catalog_version'), '11');
+  });
+
+  test('sent_events memangkas antrean hanya setelah tercatat', () {
+    final main = openDomainDb();
+    addTearDown(main.close);
+    seedSyncVector(main);
+    const closingId = '00000000-0000-7000-8000-0000000000c1';
+    const eventId = '00000000-0000-7000-8000-0000000000c2';
+    const t = '2026-12-23T05:00:00.000Z';
+    main.execute(
+      'INSERT INTO batch_closings (id, business_date, status, opened_by, '
+      'approved_by, applied_at, event_count, device_count, created_at, '
+      'updated_at) VALUES (?, ?, ?, ?, ?, ?, 1, 1, ?, ?)',
+      [closingId, syncBusinessDate, 'applied', 'adm', 'adm', t, t, t],
+    );
+    main.execute(
+      'INSERT INTO applied_events (event_id, device_id, event_type, '
+      'closing_id, replay_seq, applied_at) VALUES (?, ?, ?, ?, 1, ?)',
+      [eventId, 'dev-ksr', 'sale', closingId, t],
+    );
+
+    final temp = openCwDb('${dir.path}/warehouse.db');
+    addTearDown(temp.close);
+    seedCwSettings(temp, role: 'cashier');
+    temp.execute(
+      'INSERT INTO pending_events (event_id, device_id, event_type, '
+      'business_date, created_at, recorded_at, warehouse_id, staff_id, '
+      'invoice_number, payment_method, total_amount, paid_amount, '
+      'change_amount, payload_sha256) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '
+      '?, ?, ?, ?)',
+      [
+        eventId,
+        'dev-ksr',
+        'sale',
+        syncBusinessDate,
+        t,
+        t,
+        'wh-01',
+        'siti',
+        'KSR1-261223-0009',
+        'cash',
+        3500,
+        3500,
+        0,
+        syncPayloadHash(eventId),
+      ],
+    );
+    temp.execute(
+      'INSERT INTO pending_event_lines (event_id, line_no, product_id, '
+      'unit_id, conversion_factor, qty, unit_price, line_total) '
+      'VALUES (?, 1, ?, ?, 1, 1, 3500, 3500)',
+      [eventId, 'p-indomie', 'u-indomie-pcs'],
+    );
+
+    final snapshot = buildCatalogSnapshot(
+      main,
+      sentEventIds: const [eventId],
+      closingId: closingId,
+      sentAt: t,
+    );
+    final result = applyCatalogPayload(temp, snapshot.toPayload());
+    expect(result.purgedEvents, 1);
+    expect(
+      temp.select('SELECT COUNT(*) AS c FROM pending_events').first['c'],
+      0,
+    );
+    expect(
+      temp.select('SELECT COUNT(*) AS c FROM pending_event_lines').first['c'],
+      0,
+    );
+    expect(
+      temp.select('SELECT closing_id FROM sent_events').first['closing_id'],
+      closingId,
+    );
+  });
+
+  test('usulan local_temp tidak ditimpa katalog resmi', () {
+    final main = openDomainDb();
+    addTearDown(main.close);
+    seedSyncVector(main);
+
+    final temp = openCwDb('${dir.path}/warehouse.db');
+    addTearDown(temp.close);
+    seedCwSettings(temp, role: 'warehouse');
+    seedCwCatalog(
+      temp,
+      productId: 'p-temp',
+      unitId: 'u-local',
+      name: 'Usulan lokal',
+      status: 'local_temp',
+    );
+
+    final snapshot = buildCatalogSnapshot(main);
+    final result = applyCatalogPayload(temp, snapshot.toPayload());
+    expect(result.productCount, 1, reason: 'Produk resmi tetap masuk.');
+    final row = temp
+        .select('SELECT status, name FROM catalog_products WHERE id = ?', [
+          'p-temp',
+        ])
+        .first;
+    expect(row['status'], 'local_temp');
+    expect(row['name'], 'Usulan lokal');
+    expect(
+      temp.select('SELECT COUNT(*) AS c FROM catalog_products').first['c'],
+      2,
+    );
+  });
+
+  test('sent_events wajib berasal dari batch yang sama', () {
+    final db = openDomainDb();
+    addTearDown(db.close);
+    seedSyncVector(db);
+    expect(
+      () => buildCatalogSnapshot(
+        db,
+        sentEventIds: const ['00000000-0000-7000-8000-0000000000ff'],
+        closingId: '00000000-0000-7000-8000-0000000000c1',
+      ),
+      throwsA(isA<SyncValidationException>()),
+    );
+  });
+
+  test('payload rusak ditolak sebelum menulis apa pun', () {
+    final temp = openCwDb('${dir.path}/cashier.db');
+    addTearDown(temp.close);
+    seedCwSettings(temp, role: 'cashier');
+    expect(
+      () => applyCatalogPayload(temp, Uint8List.fromList([1, 2, 3])),
+      throwsA(isA<SyncValidationException>()),
+    );
+    expect(
+      temp.select('SELECT COUNT(*) AS c FROM catalog_products').first['c'],
+      0,
+    );
+  });
+}
