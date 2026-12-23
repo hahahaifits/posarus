@@ -47,7 +47,7 @@ void main() {
       invitation: invitation,
       signPublicKeyHex: _publicKey,
       respondedAt: '2026-12-23T05:10:00.000Z',
-      appVersion: '0.13.0-alpha',
+      appVersion: '0.14.0-alpha',
     );
     expect(String.fromCharCodes(bytes.sublist(0, 8)), 'PSRPAIR2');
 
@@ -64,7 +64,7 @@ void main() {
     expect(confirmed.allowedRole, 'warehouse');
     expect(confirmed.signPublicKeyHex, _publicKey);
     expect(confirmed.respondedAt, '2026-12-23T05:10:00.000Z');
-    expect(confirmed.appVersion, '0.13.0-alpha');
+    expect(confirmed.appVersion, '0.14.0-alpha');
   });
 
   test('pairing_secret lain gagal pada HMAC', () async {
@@ -73,7 +73,7 @@ void main() {
       invitation: invitation,
       signPublicKeyHex: _publicKey,
       respondedAt: '2026-12-23T05:10:00.000Z',
-      appVersion: '0.13.0-alpha',
+      appVersion: '0.14.0-alpha',
     );
     await expectLater(
       decodePairingResponse(
@@ -90,10 +90,10 @@ void main() {
       invitation: invitation,
       signPublicKeyHex: _publicKey,
       respondedAt: '2026-12-23T05:10:00.000Z',
-      appVersion: '0.13.0-alpha',
+      appVersion: '0.14.0-alpha',
     );
     final tampered = Uint8List.fromList(bytes);
-    final needle = utf8.encode('0.13.0-alpha');
+    final needle = utf8.encode('0.14.0-alpha');
     final at = _indexOf(tampered, needle);
     expect(at, greaterThan(0));
     tampered[at] = 0x39; // '9' menggantikan '0' pada app_version.
@@ -190,7 +190,7 @@ void main() {
         invitation: _invitation(),
         signPublicKeyHex: 'x' * 64,
         respondedAt: _createdAt,
-        appVersion: '0.13.0-alpha',
+        appVersion: '0.14.0-alpha',
       ),
       throwsA(isA<PairingFormatException>()),
     );
@@ -202,7 +202,7 @@ void main() {
         invitation: _invitation(),
         signPublicKeyHex: 'A' * 64,
         respondedAt: _createdAt,
-        appVersion: '0.13.0-alpha',
+        appVersion: '0.14.0-alpha',
       ),
       throwsA(isA<PairingFormatException>()),
     );

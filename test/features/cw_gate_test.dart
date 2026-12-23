@@ -104,7 +104,7 @@ void main() {
       dataDirectory: directory,
       keyStore: _FakeKeyStore(),
       signingStore: _MemorySigningStore(),
-      appVersion: '0.13.0-alpha',
+      appVersion: '0.14.0-alpha',
     );
     await tester.pumpWidget(
       CwApp(

@@ -543,7 +543,7 @@ void main() {
     expect(clipboardCalls.single.arguments['text'], files.last.path);
   });
 
-  testWidgets('info sistem menampilkan versi aplikasi 0.13.0-alpha', (
+  testWidgets('info sistem menampilkan versi aplikasi 0.14.0-alpha', (
     WidgetTester tester,
   ) async {
     useTallViewport(tester);
@@ -559,7 +559,7 @@ void main() {
         matching: find.text(kAppVersion),
       ),
     );
-    expect(version.data, '0.13.0-alpha');
+    expect(version.data, '0.14.0-alpha');
   });
 
   testWidgets('ganti kata sandi salah tampil ramah, yang benar berhasil', (

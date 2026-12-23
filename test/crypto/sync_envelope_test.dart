@@ -28,7 +28,7 @@ void main() {
       'business_date': '2026-12-23',
       'event_count': 2,
       'schema_version': 1,
-      'app_version': '0.13.0-alpha+12',
+      'app_version': '0.14.0-alpha+13',
       'cipher_version': '4.5.6 community',
       'created_at': '2026-12-23T12:00:00.000Z',
       'payload_sha256': await syncPayloadSha256(secretPayload),
@@ -74,10 +74,10 @@ void main() {
     final headerLength =
         (envelope[8] << 24) | (envelope[9] << 16) | (envelope[10] << 8) | envelope[11];
     final headerText = ascii.decode(envelope.sublist(12, 12 + headerLength));
-    final versionOffset = 12 + headerText.indexOf('0.13.0-alpha+12');
+    final versionOffset = 12 + headerText.indexOf('0.14.0-alpha+13');
     expect(versionOffset, greaterThan(12));
     final tamperedHeader = Uint8List.fromList(envelope);
-    tamperedHeader[versionOffset + '0.13.0-alpha+12'.length - 1] = '3'.codeUnitAt(0);
+    tamperedHeader[versionOffset + '0.14.0-alpha+13'.length - 1] = '4'.codeUnitAt(0);
     await expectLater(
       codec.open(
         envelopeBytes: tamperedHeader,

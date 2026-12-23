@@ -129,7 +129,7 @@ void main() {
       temp,
       deviceKey: deviceKey,
       pairingSecret: hexToBytes('a' * 64),
-      appVersion: '0.13.0-alpha',
+      appVersion: '0.14.0-alpha',
       businessDate: '2026-12-23',
       clock: clock,
     );

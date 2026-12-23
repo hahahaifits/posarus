@@ -136,7 +136,7 @@ void main() {
       db: temp,
       invitationBytes: invitationBytes,
       store: _MemorySigningStore(),
-      appVersion: '0.13.0-alpha',
+      appVersion: '0.14.0-alpha',
       clock: clock,
     );
     io.response = paired.responseBytes;
