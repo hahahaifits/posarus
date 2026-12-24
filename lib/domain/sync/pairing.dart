@@ -56,6 +56,24 @@ final class PairingConfirmationResult {
   final bool alreadyPaired;
 }
 
+/// Hasil pencabutan perangkat (`revoked_at`).
+///
+/// Baris `paired_devices` **tidak** dihapus: riwayat `staging_*`/`applied_*`
+/// merujuknya dengan `ON DELETE RESTRICT`. Paket dengan
+/// `created_at <= revokedAt` tetap diterima; paket setelahnya dikarantina
+/// `device_revoked` (ADR `0006` §2).
+final class PairingRevocation {
+  const PairingRevocation({
+    required this.deviceId,
+    required this.deviceCode,
+    required this.revokedAt,
+  });
+
+  final String deviceId;
+  final String deviceCode;
+  final String revokedAt;
+}
+
 final RegExp _deviceCodePattern = RegExp(r'^[0-9A-Za-z]{4}$');
 
 /// Membuat undangan `PSRPAIR1` + baris `paired_devices` yang belum punya kunci.
@@ -430,6 +448,59 @@ Future<PairingConfirmationResult> importPairingConfirmation(
     signPublicKeyHex: confirmed.signPublicKeyHex,
     pairedAt: pairedAt,
     alreadyPaired: false,
+  );
+}
+
+/// Mencabut perangkat: `revoked_at` diisi sekali dan tidak bisa diubah lagi.
+///
+/// Berlaku untuk undangan yang belum dijawab (membatalkan undangan) maupun
+/// perangkat terpasang. Baris tetap ada sebagai riwayat; paket berikutnya
+/// dikarantina dengan alasan `device_revoked`.
+PairingRevocation revokePairingDevice(
+  Database db, {
+  required String deviceId,
+  Clock? clock,
+  UuidV7Generator? ids,
+}) {
+  final effectiveClock = clock ?? Clock();
+  final revokedAt = formatUtcIso8601(effectiveClock.nowUtc());
+  final idGen = ids ?? UuidV7Generator(clock: effectiveClock);
+  final rows = db.select(
+    'SELECT device_code, revoked_at FROM paired_devices WHERE id = ?',
+    [deviceId],
+  );
+  if (rows.isEmpty) {
+    throw const SyncValidationException(
+      'Perangkat tidak ditemukan. Muat ulang Menu Audit.',
+    );
+  }
+  final code = rows.first['device_code'] as String;
+  if (rows.first['revoked_at'] != null) {
+    throw const SyncValidationException(
+      'Perangkat sudah dicabut. Buat undangan baru dengan kode lain.',
+    );
+  }
+  db.inTransaction(() {
+    db.execute(
+      'UPDATE paired_devices SET revoked_at = ?, updated_at = ? WHERE id = ?',
+      [revokedAt, revokedAt, deviceId],
+    );
+    insertAuditLog(
+      db,
+      ids: idGen,
+      eventType: 'device_revoked',
+      entityType: 'paired_device',
+      entityId: deviceId,
+      actorId: null,
+      approvedBy: null,
+      details: 'device_code=$code',
+      createdAt: revokedAt,
+    );
+  });
+  return PairingRevocation(
+    deviceId: deviceId,
+    deviceCode: code,
+    revokedAt: revokedAt,
   );
 }
 

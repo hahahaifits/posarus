@@ -224,6 +224,35 @@ class CwLocalStaffService {
     ];
   }
 
+  /// Menghapus satu staf lokal dari berkas temp ini.
+  ///
+  /// Hanya menyentuh `local_staff` perangkat: staf resmi di Kelola Staf `O&A`
+  /// tidak berubah dan bisa muncul lagi lewat undangan berikutnya. Minimal satu
+  /// staf harus tetap ada agar perangkat masih bisa dipakai masuk.
+  String deleteStaff({required Database db, required String staffId}) {
+    final rows = db.select(
+      'SELECT name FROM local_staff WHERE id = ?',
+      [staffId],
+    );
+    if (rows.isEmpty) {
+      throw const CwLocalStaffException(
+        'Petugas tidak ada di daftar staf perangkat.',
+      );
+    }
+    final total =
+        db.select('SELECT COUNT(*) AS jumlah FROM local_staff').first['jumlah']
+            as int;
+    if (total <= 1) {
+      throw const CwLocalStaffException(
+        'Minimal satu petugas harus tetap ada di perangkat ini. Pakai '
+        '"Putuskan pairing" bila perangkat ingin dikeluarkan.',
+      );
+    }
+    final name = rows.first['name'] as String;
+    db.execute('DELETE FROM local_staff WHERE id = ?', [staffId]);
+    return name;
+  }
+
   /// Memverifikasi PIN [staffId] untuk berkas temp aktif.
   Future<CwPinCheck> verifyPin({
     required Database db,

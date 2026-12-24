@@ -16,12 +16,14 @@ import '../../core/crypto/sync_envelope.dart';
 import '../../domain/queries/audit_queries.dart';
 import '../../domain/services/app_bootstrap.dart';
 import '../../domain/services/audit_service.dart';
+import '../../domain/services/device_credential_guard.dart';
 import '../../domain/services/domain_errors.dart';
 import '../../domain/services/store_settings_service.dart';
 import '../audit/audit_screen.dart';
 import '../backup/backup_file_picker.dart';
 import '../pairing/device_invitation_dialog.dart';
 import '../pairing/pairing_file_io.dart';
+import '../pairing/revoke_device_dialog.dart';
 
 /// Pesan penolakan ukuran paket sync (ADR `0006` §3: maksimum 64 MiB).
 const String kSyncScreenPacketTooLargeMessage =
@@ -35,6 +37,7 @@ class SyncScreen extends StatefulWidget {
     this.service,
     this.packetPicker,
     this.pairingIo,
+    this.credentialGuard,
     this.settingsService = const StoreSettingsService(),
   });
 
@@ -43,6 +46,9 @@ class SyncScreen extends StatefulWidget {
   final AuditService? service;
   final BackupFilePicker? packetPicker;
   final PairingFileIo? pairingIo;
+
+  /// Konfirmasi kunci layar/biometrik Android; tes boleh memakai tiruan.
+  final DeviceCredentialGuard? credentialGuard;
   final StoreSettingsService settingsService;
 
   @override
@@ -51,6 +57,7 @@ class SyncScreen extends StatefulWidget {
 
 class _SyncScreenState extends State<SyncScreen> {
   late final AuditService _service;
+  late final DeviceCredentialGuard _guard;
   List<AuditDeviceRow> _devices = const [];
   int _sessionMinutes = 15;
   bool _busy = false;
@@ -62,6 +69,7 @@ class _SyncScreenState extends State<SyncScreen> {
   void initState() {
     super.initState();
     _service = widget.service ?? AuditService(session: widget.session);
+    _guard = widget.credentialGuard ?? SecureStorageDeviceCredentialGuard();
     _load();
   }
 
@@ -236,6 +244,55 @@ class _SyncScreenState extends State<SyncScreen> {
     }
   }
 
+  /// Memutuskan perangkat setelah kredensial perangkat terverifikasi.
+  Future<void> _revokeDevice(AuditDeviceRow device) async {
+    final useCredential = await _guard.isSupported();
+    if (!mounted) {
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => RevokeDeviceDialog(
+        deviceCode: device.deviceCode,
+        roleLabel: device.allowedRole == 'warehouse' ? 'Gudang' : 'Kasir',
+        paired: device.paired,
+        useDeviceCredential: useCredential,
+        credentialGuard: _guard,
+        verifyPassword: (password) => AppBootstrap().verifyAdminPassword(
+          paths: widget.paths,
+          password: password,
+        ),
+      ),
+    );
+    if (confirmed != true || !mounted) {
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final revoked = _service.revokeDevice(device.id);
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _busy = false;
+        _notice =
+            'Perangkat ${revoked.deviceCode} diputuskan. Paket berikutnya masuk '
+            'karantina "device_revoked"; riwayat tetap disimpan.';
+      });
+      _reload();
+    } on DomainException catch (error) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = error.message;
+        });
+      }
+    }
+  }
+
   Future<void> _editSessionLimit() async {
     final controller = TextEditingController(text: '$_sessionMinutes');
     final value = await showDialog<int>(
@@ -299,7 +356,7 @@ class _SyncScreenState extends State<SyncScreen> {
   Future<void> _openAudit() async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => AuditScreen(session: widget.session),
+        builder: (_) => AuditScreen(session: widget.session, paths: widget.paths),
       ),
     );
     if (mounted) {
@@ -495,14 +552,51 @@ class _SyncScreenState extends State<SyncScreen> {
                                       ? 'Sudah pairing'
                                       : 'Menunggu balasan perangkat',
                                 ),
-                                trailing: TextButton(
-                                  key: Key(
-                                    'sync-device-update-${device.deviceCode}',
+                                trailing: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    TextButton(
+                                      key: Key(
+                                        'sync-device-update-${device.deviceCode}',
+                                      ),
+                                      onPressed: _busy
+                                          ? null
+                                          : () => _updateInvitation(device),
+                                      child: const Text('Perbarui'),
+                                    ),
+                                    TextButton(
+                                      key: Key(
+                                        'sync-device-revoke-${device.deviceCode}',
+                                      ),
+                                      onPressed: _busy
+                                          ? null
+                                          : () => _revokeDevice(device),
+                                      child: Text(
+                                        device.paired ? 'Putuskan' : 'Batalkan',
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              )
+                            else
+                              ListTile(
+                                key: Key(
+                                  'sync-device-revoked-${device.deviceCode}',
+                                ),
+                                contentPadding: EdgeInsets.zero,
+                                leading: Icon(
+                                  Icons.link_off,
+                                  color: theme.colorScheme.outline,
+                                ),
+                                title: Text(
+                                  _deviceTitle(device),
+                                  style: TextStyle(
+                                    color: theme.colorScheme.outline,
                                   ),
-                                  onPressed: _busy
-                                      ? null
-                                      : () => _updateInvitation(device),
-                                  child: const Text('Perbarui undangan'),
+                                ),
+                                subtitle: Text(
+                                  'Dicabut sejak ${device.revokedAt ?? '-'}. '
+                                  'Riwayat tetap disimpan.',
                                 ),
                               ),
                       ],

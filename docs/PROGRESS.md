@@ -1436,6 +1436,97 @@ admin saat closing.
   menyesuaikan teks, tanpa perubahan perilaku. Tidak ada item lain di dokumen
   terkunci yang tersisa untuk `auditBatchClosing`.
 
+#### Ikon aplikasi + uji fisik pairing `TEST` (23 Des 2026)
+
+- **Ikon baru** (permintaan pemilik): `O&A` memakai logo "P" teal bergaris
+  ungu tipis, `C&W` memakai logo "P" teal polos. Sumber
+  `posarus_icon_1024.png` dan `posarus_cw_icon_1024.png` di
+  `C:\posarus-keys\`. Ditulis ke
+  `android/app/src/owner/res/mipmap-*/ic_launcher.png` dan
+  `android/app/src/cw/res/mipmap-*/ic_launcher.png` (dua flavor baru),
+  `android/app/src/main/res/mipmap-*/ic_launcher.png` (fallback), dan
+  `windows/runner/resources/app_icon.ico` (16–256 px). Windows tetap **satu**
+  aplikasi, jadi exe `O&A` dan `C&W` memakai ICO yang sama.
+- **Tanpa kenaikan versi** (keputusan pemilik 23 Des 2026): build tetap
+  `0.14.1-alpha+14`. Ini penyimpangan sadar dari aturan versi karena hanya
+  aset gambar yang berubah; nomor versi wajib naik pada perubahan berikutnya.
+- **Temuan `versionCode 2011` bukan salah ketik:** `flutter build apk
+  --split-per-abi` menambah `1000 × ABI` (arm64 = 2000) pada build number,
+  jadi `0.12.0-alpha+11` arm64 = **2011**. Memasang APK debug `+14` di atasnya
+  gagal `INSTALL_FAILED_VERSION_DOWNGRADE` (dan beda tanda tangan). Solusi
+  tanpa menghapus data: build **release arm64 `0.14.1-alpha+14`**
+  (`app-arm64-v8a-owner-release.apk`, versionCode **2014**) lalu
+  `adb install -r` → sukses, data lama tetap.
+- **Bug diperbaiki — simpan berkas pairing di Android:** `getSaveLocation`
+  dari `file_selector` mengembalikan URI `content://`/`/document/...` yang
+  tidak bisa ditulis `dart:io`, sehingga "Simpan berkas balasan" gagal di HP.
+  `PlatformPairingFileIo.savePairingFile` kini memakai `flutter_file_dialog`
+  (`SaveFileDialogParams(data:, fileName:)`) di Android; Windows tetap
+  `getSaveLocation`. Helper `pairingSavedLocation()` merapikan URI menjadi
+  `Download/nama.pair` untuk ditampilkan. Tes baru
+  `test/features/pairing_file_io_test.dart` (4 kasus).
+- **Uji fisik pairing berhasil (Infinix Hot 40i, `C&W` `0.14.1-alpha+14`):**
+  undangan `TEST` (staf Asep, PIN pairing 6 angka) diimpor di HP → PIN pribadi
+  Asep dibuat (wajib berbeda dari PIN pairing, sesuai guard) → login kasir
+  menampilkan kode `TEST`, peran Kasir, batas sesi 15 menit → balasan
+  `PSRPAIR2` (425 byte) diekspor dan diimpor di `O&A` → "Perangkat TEST
+  berhasil dipasangkan" (`paired_devices` 5 terdaftar / 3 punya kunci publik).
+- **Verifikasi 23 Des 2026:** `flutter analyze` bersih, 4 tes baru lolos,
+  build `app-cw-debug.apk` sukses.
+
+#### Putuskan pairing + hapus petugas lokal `C&W` (Opsi 3 pemilik, 24 Des 2026)
+
+- **Keputusan pemilik:** kerjakan sekarang "Putuskan perangkat" (`O&A`) dan
+  "hapus user `C&W`"; hapus permanen staf/perangkat dari DB Utama ditunda ke
+  backlog butir 6 di bawah (ingatkan saat rilis v1.0 atau saat skema berubah).
+- **`O&A` - putuskan perangkat:** `revokePairingDevice()` di
+  `lib/domain/sync/pairing.dart` mengisi `revoked_at` sekali + audit
+  `device_revoked`; baris **tidak** dihapus karena dirujuk
+  `staging_*`/`applied_*` (`ON DELETE RESTRICT`). Paket setelah pencabutan
+  dikarantina `device_revoked`; paket lama tetap diterima. Tombol
+  `Putuskan`/`Batalkan` ada di Menu Audit dan Sinkronisasi Data; perangkat
+  dicabut tampil sebagai riwayat tanpa aksi.
+- **`C&W` - hapus petugas lokal:** `CwLocalStaffService.deleteStaff()`
+  menghapus baris `local_staff` + PIN perangkat saja; Kelola Staf `O&A` tidak
+  berubah dan undangan berikutnya bisa membawa petugas itu kembali. Minimal
+  satu petugas harus tersisa dan petugas yang sedang login tidak bisa dihapus.
+- **`C&W` - putuskan pairing:** `forgetCwPairing()` menghapus seed tanda
+  tangan, DEK Keystore, `cashier|warehouse.db`, `-wal`/`-shm`, dan `*.salt`,
+  lalu kembali ke layar pasang. Wajib mengetik `PUTUSKAN` karena transaksi
+  yang belum terkirim ikut hilang.
+- **Guard aksi destruktif (pilihan pemilik):** Android meminta kunci
+  layar/biometrik lewat `flutter_secure_storage` namespace
+  `posarus.sensitive.v1` (`SecureStorageDeviceCredentialGuard`, channel resmi
+  plugin, tanpa MethodChannel proyek); Windows memakai kata sandi admin
+  (`verifyAdminPassword`) untuk `O&A` dan kata sandi perangkat `C&W`
+  (`verifyCwDevicePassword`) untuk `C&W`.
+- **Verifikasi 24 Des 2026:** `flutter analyze` bersih; tes baru mencakup
+  pencabutan (idempotensi + audit), hapus petugas (aturan minimal 1 +
+  konfirmasi), pemutusan pairing (berkas/seed/DEK terhapus, frasa wajib), dan
+  guard pada Menu Audit/Sinkronisasi Data/`C&W`.
+- **Uji fisik 24 Des 2026 (Windows, build rilis):** kata sandi admin
+  `1234rewq` diterima dan salah ditolak pada dialog "Putuskan perangkat";
+  `K001` (undangan lama) benar-benar dicabut dan tampil "Dicabut sejak ..."
+  tanpa aksi di Menu Audit maupun Sinkronisasi Data. Pemutusan pairing `C&W`
+  berhasil menghapus `cw/cashier.db` + salt + DEK setelah frasa `PUTUSKAN`.
+- **Temuan uji fisik (sudah diperbaiki):** seed tanda tangan **satu per
+  perangkat** sedangkan berkas data terpisah per peran. Versi pertama
+  `forgetCwPairing()` menghapus seed walau `warehouse.db` masih terpasang,
+  sehingga peran Gudang akan menandatangani amplop dengan kunci baru dan
+  ditolak `O&A`. Perbaikan: `forgetCwPairing()` kini mengembalikan
+  `CwForgetSummary` dan hanya menghapus seed bila tidak ada peran lain yang
+  berkasnya tersisa; dialog menjelaskan bahwa kunci perangkat tetap disimpan
+  saat peran lain masih terpasang. Ditambah `CwDeviceService.dropStalePairing()`
+  agar berkas yang mengaku terpasang tanpa seed kembali ke layar pasang
+  (staf + data lokal tidak dihapus). Catatan: perbaikan ini menyentuh
+  `lib/core/db/temp/temp_database.dart` (`deleteTemporarySetting`) dan
+  `lib/domain/sync/cw_pairing.dart` (`clearCwPairingIdentity`).
+- **Belum di-commit:** pekerjaan ini menunggu persetujuan pemilik.
+- **Versi (keputusan pemilik 24 Des 2026):** `0.14.1-alpha+14` ->
+  **`0.15.0-alpha+15`** karena alur pengguna bertambah (fitur baru), sekaligus
+  memuat perbaikan simpan berkas pairing Android yang belum dirilis.
+  `pubspec.yaml`, `kAppVersion`, README, dan tes info sistem disinkronkan.
+
 ### Backlog khusus Track Pemisahan 2 Aplikasi (koreksi audit pemilik, 23 Des 2026)
 
 #### 1. Enkripsi `total_bayar` dengan HKDF(device_key, "purchase-cost") — DITOLAK
@@ -1526,6 +1617,20 @@ admin saat closing.
   pribadi per staf), jadi tidak perlu input ID/nama manual di perangkat.
 - Sisa yang perlu keputusan pemilik: layar katalog + kasir + Gudang `C&W` dan
   alur antar amplop `PSREV01` dari beranda `C&W`.
+
+#### 6. Hapus permanen staf/perangkat DB Utama - DITUNDA (keputusan pemilik 24 Des 2026)
+- Aksi yang tersedia sekarang hanya mencabut (`revoked_at`) dan menghapus
+  petugas lokal `C&W`; baris `staff_users`/`paired_devices` di DB Utama tidak
+  pernah dihapus.
+- Hard delete tidak mungkin tanpa perubahan skema: `staging_events`,
+  `batch_closings`, `applied_events`, `sales`, dsb. merujuk kedua tabel dengan
+  `ON DELETE RESTRICT`.
+- Rencana bila disetujui: skema v006 menambah `deleted_at` (soft delete) pada
+  `staff_users` dan `paired_devices`, indeks unik parsial `device_code` yang
+  hanya berlaku untuk baris hidup, dan aturan UUID tidak boleh dipakai ulang
+  (staf keluar tetap tampil di riwayat).
+- **Pengingat wajib:** buka lagi butir ini saat rilis v1.0 atau saat ada
+  perubahan skema lain, sebelum UI staf/perangkat dianggap final.
 
 ### Keputusan terkunci Q1–Q8 (ADR `0006` diterima sebagian, 23 Des 2026)
 

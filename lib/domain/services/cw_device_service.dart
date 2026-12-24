@@ -110,6 +110,25 @@ class CwDeviceService {
     );
   }
 
+  /// Membuang identitas pairing yang kunci tanda tangannya sudah hilang.
+  ///
+  /// Seed tanda tangan tersimpan sekali per perangkat. Bila seed dihapus (mis.
+  /// pemutusan pairing peran lain pada versi lama) berkas temp yang masih
+  /// mengaku terpasang akan menandatangani amplop dengan kunci baru dan
+  /// ditolak `O&A`. Kembali ke layar pasang lebih jujur; staf dan data lokal
+  /// tidak dihapus.
+  Future<bool> dropStalePairing() async {
+    if (readCwDeviceIdentity(temp.database) == null) {
+      return false;
+    }
+    final seed = await signingStore.readSeedHex();
+    if (seed != null) {
+      return false;
+    }
+    clearCwPairingIdentity(temp.database);
+    return true;
+  }
+
   /// Nama berkas undangan yang disarankan saat disimpan pengguna.
   static String invitationFileName(String deviceCode) =>
       'posarus-undangan-$deviceCode.pair';
@@ -190,6 +209,19 @@ class CwDeviceService {
         pin: pin,
         nowUtc: clock?.nowUtc(),
       );
+    } on CwLocalStaffException catch (error) {
+      throw CwDeviceServiceException(error.message);
+    }
+  }
+
+  /// Menghapus satu staf lokal beserta PIN-nya dari berkas temp ini.
+  ///
+  /// Tidak menyentuh Kelola Staf `O&A`; staf resmi bisa kembali lewat undangan
+  /// berikutnya. Dipakai layar "Sinkronisasi Perangkat" setelah konfirmasi
+  /// kredensial perangkat.
+  Future<String> deleteStaff({required String staffId}) async {
+    try {
+      return staffService.deleteStaff(db: temp.database, staffId: staffId);
     } on CwLocalStaffException catch (error) {
       throw CwDeviceServiceException(error.message);
     }

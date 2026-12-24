@@ -187,6 +187,19 @@ final class DeviceConfirmationSummary {
   final bool alreadyPaired;
 }
 
+/// Hasil pencabutan perangkat (versi UI).
+final class DeviceRevocationSummary {
+  const DeviceRevocationSummary({
+    required this.deviceId,
+    required this.deviceCode,
+    required this.revokedAt,
+  });
+
+  final String deviceId;
+  final String deviceCode;
+  final String revokedAt;
+}
+
 /// Facade Menu Audit dan Batch Closing.
 class AuditService {
   AuditService({
@@ -312,6 +325,30 @@ class AuditService {
         pinService: pinService,
       );
       return _summaryFrom(file);
+    } on SyncException catch (error) {
+      throw AuditServiceException(error.message);
+    } on CoreException catch (error) {
+      throw AuditServiceException(error.message);
+    }
+  }
+
+  /// Mencabut perangkat/undangan dari DB Utama (`revoked_at`).
+  ///
+  /// Baris tetap disimpan sebagai riwayat dan tidak bisa dihidupkan lagi;
+  /// pasang ulang memakai kode perangkat baru.
+  DeviceRevocationSummary revokeDevice(String deviceId) {
+    requireCapability(session, Capability.auditBatchClosing);
+    try {
+      final result = revokePairingDevice(
+        _db,
+        deviceId: deviceId,
+        clock: clock,
+      );
+      return DeviceRevocationSummary(
+        deviceId: result.deviceId,
+        deviceCode: result.deviceCode,
+        revokedAt: result.revokedAt,
+      );
     } on SyncException catch (error) {
       throw AuditServiceException(error.message);
     } on CoreException catch (error) {

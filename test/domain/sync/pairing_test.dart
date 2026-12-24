@@ -625,6 +625,154 @@ void main() {
     );
   });
 
+  test('pencabutan undangan mengisi revoked_at dan menulis audit', () async {
+    final db = openDomainDb();
+    addTearDown(db.close);
+    seedSyncVector(db);
+    final file = await createPairingInvitation(
+      db,
+      deviceCode: 'GDG8',
+      allowedRole: 'warehouse',
+      warehouseId: 'wh-01',
+      pairingPin: '1357',
+      pinService: const TestPinService(),
+      clock: clock,
+      ids: syncIds(430),
+      random: _fixedRandom(),
+    );
+
+    final revoked = revokePairingDevice(
+      db,
+      deviceId: file.invitation.deviceId,
+      clock: clock,
+      ids: syncIds(431),
+    );
+
+    expect(revoked.deviceCode, 'GDG8');
+    expect(revoked.revokedAt, '2026-12-23T05:00:00.000Z');
+    final row = db
+        .select(
+          'SELECT revoked_at, updated_at FROM paired_devices WHERE id = ?',
+          [file.invitation.deviceId],
+        )
+        .single;
+    expect(row['revoked_at'], revoked.revokedAt);
+    expect(row['updated_at'], revoked.revokedAt);
+    final audit = db
+        .select(
+          'SELECT entity_type, entity_id, details FROM audit_log '
+          'WHERE event_type = ?',
+          ['device_revoked'],
+        )
+        .single;
+    expect(audit['entity_type'], 'paired_device');
+    expect(audit['entity_id'], file.invitation.deviceId);
+    expect(audit['details'], 'device_code=GDG8');
+  });
+
+  test('pencabutan perangkat terpasang menyimpan kunci sebagai riwayat', () async {
+    final db = openDomainDb();
+    addTearDown(db.close);
+    seedSyncVector(db);
+    final invitation = await createPairingInvitation(
+      db,
+      deviceCode: 'GDG9',
+      allowedRole: 'warehouse',
+      warehouseId: 'wh-01',
+      pairingPin: '1357',
+      pinService: const TestPinService(),
+      clock: clock,
+      ids: syncIds(432),
+      random: _fixedRandom(),
+    );
+    final temp = openCwDb(
+      '${dir.path}${Platform.pathSeparator}warehouse_revoke.db',
+    );
+    addTearDown(temp.close);
+    seedCwSettings(temp, role: 'warehouse');
+    final paired = await pairCwDevice(
+      db: temp,
+      pairingPin: '1357',
+      pinService: const TestPinService(),
+      invitationBytes: invitation.fileBytes,
+      store: _MemorySigningStore(),
+      appVersion: '0.14.2-alpha',
+      clock: clock,
+      ids: syncIds(433),
+    );
+    await importPairingConfirmation(
+      db,
+      paired.responseBytes,
+      clock: clock,
+      ids: syncIds(434),
+    );
+
+    final revoked = revokePairingDevice(
+      db,
+      deviceId: invitation.invitation.deviceId,
+      clock: clock,
+      ids: syncIds(435),
+    );
+
+    final row = db
+        .select(
+          'SELECT sign_public_key, revoked_at FROM paired_devices WHERE id = ?',
+          [invitation.invitation.deviceId],
+        )
+        .single;
+    expect(row['sign_public_key'], paired.identity.signPublicKeyHex);
+    expect(row['revoked_at'], revoked.revokedAt);
+  });
+
+  test('pencabutan ganda dan perangkat asing ditolak', () async {
+    final db = openDomainDb();
+    addTearDown(db.close);
+    seedSyncVector(db);
+    final file = await createPairingInvitation(
+      db,
+      deviceCode: 'GDG5',
+      allowedRole: 'warehouse',
+      warehouseId: 'wh-01',
+      pairingPin: '1357',
+      pinService: const TestPinService(),
+      clock: clock,
+      ids: syncIds(436),
+      random: _fixedRandom(),
+    );
+    revokePairingDevice(
+      db,
+      deviceId: file.invitation.deviceId,
+      clock: clock,
+      ids: syncIds(437),
+    );
+
+    expect(
+      () => revokePairingDevice(
+        db,
+        deviceId: file.invitation.deviceId,
+        clock: clock,
+        ids: syncIds(438),
+      ),
+      throwsA(isA<SyncValidationException>()),
+    );
+    expect(
+      () => revokePairingDevice(
+        db,
+        deviceId: 'tidak-ada',
+        clock: clock,
+        ids: syncIds(439),
+      ),
+      throwsA(isA<SyncValidationException>()),
+    );
+    expect(
+      db.select(
+        'SELECT COUNT(*) AS c FROM audit_log WHERE event_type = ?',
+        ['device_revoked'],
+      ).first['c'],
+      1,
+    );
+  });
+
   test('store kosong menghasilkan kunci baru saat dipasangkan', () async {
     final store = _MemorySigningStore();
     expect(await readDeviceSigningKey(store), isNull);

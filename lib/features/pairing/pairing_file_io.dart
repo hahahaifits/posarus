@@ -9,6 +9,7 @@ import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_file_dialog/flutter_file_dialog.dart';
 
 import '../../core/crypto/pairing_envelope.dart';
 
@@ -76,8 +77,10 @@ class PlatformPairingFileIo implements PairingFileIo {
       String? initialDirectory,
     })?
     saveLocation,
+    Future<String?> Function(SaveFileDialogParams params)? androidSaveFile,
   }) : _openFile = openFile ?? _openWithPlugin,
-       _saveLocation = saveLocation ?? _saveWithPlugin;
+       _saveLocation = saveLocation ?? _saveWithPlugin,
+       _androidSaveFile = androidSaveFile ?? _saveWithAndroidDialog;
 
   final TargetPlatform? platform;
 
@@ -90,6 +93,10 @@ class PlatformPairingFileIo implements PairingFileIo {
     String? initialDirectory,
   })
   _saveLocation;
+
+  /// Android memakai `flutter_file_dialog` karena `getSaveLocation`
+  /// mengembalikan URI `content://` yang tidak bisa ditulis `dart:io`.
+  final Future<String?> Function(SaveFileDialogParams params) _androidSaveFile;
 
   static Future<XFile?> _openWithPlugin(List<XTypeGroup> groups) =>
       openFile(acceptedTypeGroups: groups);
@@ -105,6 +112,10 @@ class PlatformPairingFileIo implements PairingFileIo {
     acceptedTypeGroups: acceptedTypeGroups ?? const <XTypeGroup>[],
     initialDirectory: initialDirectory,
   );
+
+  static Future<String?> _saveWithAndroidDialog(
+    SaveFileDialogParams params,
+  ) => FlutterFileDialog.saveFile(params: params);
 
   @override
   Future<PickedPairingFile?> pickPairingFile() async {
@@ -142,6 +153,24 @@ class PlatformPairingFileIo implements PairingFileIo {
     required String suggestedName,
     required Uint8List bytes,
   }) async {
+    if ((platform ?? defaultTargetPlatform) == TargetPlatform.android) {
+      final String? saved;
+      try {
+        saved = await _androidSaveFile(
+          SaveFileDialogParams(
+            data: bytes,
+            fileName: suggestedName,
+            mimeTypesFilter: const <String>['application/octet-stream'],
+          ),
+        );
+      } on Object {
+        throw const PairingFileIoException(kPairingFileWriteFailedMessage);
+      }
+      if (saved == null) {
+        return null;
+      }
+      return pairingSavedLocation(saved, fallback: suggestedName);
+    }
     final FileSaveLocation? location;
     try {
       location = await _saveLocation(
@@ -192,4 +221,43 @@ String pairingPickedDisplayName(String name, {String fallback = ''}) {
     return fallback;
   }
   return trimmed.split(RegExp(r'[\\/]')).last;
+}
+
+/// Lokasi ramah dari hasil dialog simpan Android.
+///
+/// `flutter_file_dialog` mengembalikan URI seperti
+/// `/document/primary:Download/posarus-balasan-TEST.pair`; yang ditampilkan
+/// cukup bagian setelah `primary:`. Bila bentuknya tidak dikenal, nama berkas
+/// saran dipakai supaya UI tidak menampilkan URI mentah.
+@visibleForTesting
+String pairingSavedLocation(String returned, {required String fallback}) {
+  final trimmed = returned.trim();
+  if (trimmed.isEmpty) {
+    return fallback;
+  }
+  var value = trimmed;
+  final cut = value.indexOf(RegExp(r'[?#]'));
+  if (cut >= 0) {
+    value = value.substring(0, cut);
+  }
+  final primary = value.indexOf('primary:');
+  if (primary >= 0) {
+    value = value.substring(primary + 'primary:'.length);
+  } else if (value.contains('://')) {
+    return fallback;
+  }
+  if (value.contains('%')) {
+    try {
+      value = Uri.decodeComponent(value);
+    } on Object {
+      // Biarkan teks apa adanya bila bukan percent-encoding yang sah.
+    }
+  }
+  final segments = value.split(RegExp(r'[\\/]'));
+  final name = segments.isEmpty ? '' : segments.last.trim();
+  if (name.isEmpty || name.contains(':')) {
+    return fallback;
+  }
+  final folder = segments.length > 1 ? segments[segments.length - 2].trim() : '';
+  return folder.isEmpty || folder.contains(':') ? name : '$folder/$name';
 }

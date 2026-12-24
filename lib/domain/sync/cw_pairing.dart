@@ -233,6 +233,25 @@ CwDeviceIdentity? readCwDeviceIdentity(Database db) {
 String? readCwPairingSecretHex(Database db) =>
     readTemporarySetting(db, kCwPairingSecretSetting);
 
+/// Menghapus identitas pairing dari berkas temp tanpa menyentuh staf lokal.
+///
+/// Dipakai saat kunci tanda tangan perangkat sudah tidak ada: berkas yang
+/// mengaku terpasang tanpa seed akan menandatangani amplop dengan kunci baru
+/// dan ditolak `O&A`, jadi lebih jujur kembali ke layar pasang. `allowed_role`
+/// dan `local_staff` tetap disimpan.
+void clearCwPairingIdentity(Database db) {
+  for (final key in <String>[
+    kCwDeviceIdSetting,
+    kCwPairingSecretSetting,
+    kCwSignPublicKeySetting,
+    kCwPairedAtSetting,
+    'device_code',
+    'warehouse_id',
+  ]) {
+    deleteTemporarySetting(db, key: key);
+  }
+}
+
 /// Mengekspor ulang berkas balasan `PSRPAIR2` dari identitas tersimpan.
 ///
 /// Dijaga PIN pairing (verifier `local_settings`) supaya berkas balasan tidak

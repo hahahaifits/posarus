@@ -15,10 +15,12 @@ import '../../domain/queries/audit_queries.dart';
 import '../../domain/queries/product_queries.dart';
 import '../../domain/services/app_bootstrap.dart';
 import '../../domain/services/audit_service.dart';
+import '../../domain/services/device_credential_guard.dart';
 import '../../domain/services/domain_errors.dart';
 import '../backup/backup_file_picker.dart';
 import '../pairing/device_invitation_dialog.dart';
 import '../pairing/pairing_file_io.dart';
+import '../pairing/revoke_device_dialog.dart';
 import '../products/money_format.dart';
 import 'audit_controller.dart';
 
@@ -30,17 +32,26 @@ class AuditScreen extends StatefulWidget {
   const AuditScreen({
     super.key,
     required this.session,
+    this.paths,
     this.service,
     this.controller,
     this.packetPicker,
     this.pairingIo,
+    this.credentialGuard,
   });
 
   final AppSession session;
+
+  /// Lokasi berkas kunci untuk verifikasi kata sandi admin (Windows).
+  final AppDataPaths? paths;
+
   final AuditService? service;
   final AuditController? controller;
   final BackupFilePicker? packetPicker;
   final PairingFileIo? pairingIo;
+
+  /// Konfirmasi kunci layar/biometrik Android; tes boleh memakai tiruan.
+  final DeviceCredentialGuard? credentialGuard;
 
   @override
   State<AuditScreen> createState() => _AuditScreenState();
@@ -49,12 +60,14 @@ class AuditScreen extends StatefulWidget {
 class _AuditScreenState extends State<AuditScreen> {
   late final AuditService _service;
   late final AuditController _controller;
+  late final DeviceCredentialGuard _guard;
   bool _ownsController = false;
 
   @override
   void initState() {
     super.initState();
     _service = widget.service ?? AuditService(session: widget.session);
+    _guard = widget.credentialGuard ?? SecureStorageDeviceCredentialGuard();
     if (widget.controller != null) {
       _controller = widget.controller!;
     } else {
@@ -211,6 +224,51 @@ class _AuditScreenState extends State<AuditScreen> {
           ? 'Perangkat ${confirmation.deviceCode} sudah punya kunci ini.'
           : 'Perangkat ${confirmation.deviceCode} berhasil dipasangkan.',
     );
+  }
+
+  /// Memutuskan perangkat/undangan setelah bukti kredensial perangkat.
+  Future<void> _revokeDevice(AuditDeviceRow device) async {
+    final paths = widget.paths;
+    final useCredential = await _guard.isSupported();
+    if (!useCredential && paths == null) {
+      _showMessage(
+        'Kata sandi admin tidak tersedia di layar ini. Buka Menu Audit dari '
+        'beranda utama untuk memutuskan perangkat.',
+      );
+      return;
+    }
+    if (!mounted) {
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => RevokeDeviceDialog(
+        deviceCode: device.deviceCode,
+        roleLabel: _deviceRoleLabel(device.allowedRole),
+        paired: device.paired,
+        useDeviceCredential: useCredential,
+        credentialGuard: _guard,
+        verifyPassword: (password) => AppBootstrap().verifyAdminPassword(
+          paths: paths!,
+          password: password,
+        ),
+      ),
+    );
+    if (confirmed != true || !mounted) {
+      return;
+    }
+    final revoked = await _controller.revokeDevice(device.id);
+    if (!mounted) {
+      return;
+    }
+    if (revoked != null) {
+      _showMessage(
+        'Perangkat ${revoked.deviceCode} diputuskan. Paket berikutnya masuk '
+        'karantina "device_revoked"; riwayat tetap disimpan.',
+      );
+    } else if (_controller.error != null) {
+      _showMessage(_controller.error!);
+    }
   }
 
   Future<void> _savePairingBytes(
@@ -676,7 +734,8 @@ class _AuditScreenState extends State<AuditScreen> {
     );
   }
 
-  /// Semua perangkat aktif: undangan boleh diekspor ulang dengan PIN baru.
+  /// Perangkat aktif bisa diekspor ulang/diputuskan; yang dicabut hanya
+  /// ditampilkan sebagai riwayat.
   ///
   /// Perangkat yang sudah memasang kunci publik memakai ekspor ulang untuk
   /// memperbarui roster/batas sesi tanpa mengganti identitas perangkat.
@@ -685,7 +744,11 @@ class _AuditScreenState extends State<AuditScreen> {
       for (final device in _controller.devices)
         if (device.revokedAt == null) device,
     ];
-    if (active.isEmpty) {
+    final revoked = [
+      for (final device in _controller.devices)
+        if (device.revokedAt != null) device,
+    ];
+    if (active.isEmpty && revoked.isEmpty) {
       return const [];
     }
     return [
@@ -707,6 +770,28 @@ class _AuditScreenState extends State<AuditScreen> {
                   ? null
                   : () => _exportInvitation(device),
               child: Text(device.paired ? 'Perbarui' : 'Ekspor ulang'),
+            ),
+            TextButton(
+              key: Key('audit-pair-revoke-${device.deviceCode}'),
+              onPressed: _controller.busy
+                  ? null
+                  : () => _revokeDevice(device),
+              child: Text(device.paired ? 'Putuskan' : 'Batalkan'),
+            ),
+          ],
+        ),
+      for (final device in revoked)
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Dicabut: ${device.deviceCode} (${device.allowedRole})'
+                '${device.revokedAt == null ? '' : ' sejak ${device.revokedAt}'}',
+                key: Key('audit-pair-revoked-${device.deviceCode}'),
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: Theme.of(context).colorScheme.outline,
+                ),
+              ),
             ),
           ],
         ),
@@ -921,6 +1006,9 @@ String _dayLabel(String isoDay) {
   if (parts.length != 3) return isoDay;
   return '${parts[2]}/${parts[1]}/${parts[0]}';
 }
+
+String _deviceRoleLabel(String role) =>
+    role == 'warehouse' ? 'Gudang' : 'Kasir';
 
 String _eventTitle(AuditEventRow event) {
   if (event.invoiceNumber != null) {

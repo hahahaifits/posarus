@@ -93,6 +93,11 @@ void writeTemporarySetting(
   );
 }
 
+/// Menghapus satu nilai `local_settings` bila ada.
+void deleteTemporarySetting(Database db, {required String key}) {
+  db.execute('DELETE FROM local_settings WHERE "key" = ?', [key]);
+}
+
 /// Satu staf resmi dari undangan pairing untuk disemai ke `local_staff`.
 final class TemporaryStaffSeed {
   const TemporaryStaffSeed({

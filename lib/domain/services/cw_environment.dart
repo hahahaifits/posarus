@@ -10,6 +10,7 @@ import 'dart:io';
 import 'package:path_provider/path_provider.dart';
 
 import '../../core/crypto/signing_key_store.dart';
+import '../../core/db/temp/temp_schema.dart';
 import 'app_bootstrap.dart';
 import 'cw_temp_db_service.dart';
 import 'flutter_secure_storage_device_signing_store.dart';
@@ -92,3 +93,106 @@ Future<CwTempDb> openCwTemp(
     'Perangkat ini memakai kata sandi. Masukkan kata sandi perangkat.',
   );
 }
+
+/// Memverifikasi kata sandi perangkat untuk aksi sensitif di Windows.
+///
+/// Koneksi kedua dibuka lalu langsung ditutup; SQLCipher menolak DEK dari kata
+/// sandi yang salah pada pembacaan pertama. Kata sandi tidak disimpan.
+Future<void> verifyCwDevicePassword({
+  required Directory dataDirectory,
+  required String role,
+  required String password,
+}) async {
+  requireTemporaryRole(role);
+  if (password.isEmpty) {
+    throw const CwTempDbException('Isi kata sandi perangkat dulu.');
+  }
+  final CwTempDb temp;
+  try {
+    temp = await openCwTempWithPassword(
+      dataDirectory: dataDirectory,
+      role: role,
+      password: password,
+    );
+  } on CwTempDbException {
+    rethrow;
+  } on Object {
+    throw const CwTempDbException(
+      'Kata sandi perangkat salah. Aksi tidak dijalankan.',
+    );
+  }
+  temp.close();
+}
+
+/// Ringkasan pemutusan pairing satu peran.
+final class CwForgetSummary {
+  const CwForgetSummary({
+    required this.role,
+    required this.seedCleared,
+    required this.remainingRoles,
+  });
+
+  /// Peran yang berkasnya baru dihapus.
+  final String role;
+
+  /// `true` bila seed tanda tangan perangkat ikut dihapus.
+  final bool seedCleared;
+
+  /// Peran lain di perangkat ini yang berkasnya masih ada.
+  final List<String> remainingRoles;
+}
+
+/// Menghapus identitas pairing perangkat + berkas temp [role].
+///
+/// Pemanggil wajib menutup [CwTempDb] lebih dulu (Windows menolak hapus berkas
+/// yang masih terbuka). Seed tanda tangan bersifat **satu per perangkat**,
+/// sedangkan berkas data terpisah per peran; karena itu seed hanya dihapus bila
+/// tidak ada peran lain yang berkasnya masih terpasang. Menghapus seed saat
+/// peran lain masih ada membuat peran itu menandatangani dengan kunci baru dan
+/// ditolak `O&A`.
+Future<CwForgetSummary> forgetCwPairing(
+  CwEnvironment environment, {
+  required String role,
+}) async {
+  requireTemporaryRole(role);
+  final dbPath = cwTempDbPath(environment.dataDirectory, role);
+  final paths = <String>[
+    dbPath,
+    '$dbPath-wal',
+    '$dbPath-shm',
+    cwTempSaltPath(environment.dataDirectory, role),
+  ];
+  for (final path in paths) {
+    final file = File(path);
+    if (await file.exists()) {
+      await file.delete();
+    }
+  }
+  try {
+    await environment.keyStore.clearDek(role);
+  } on Object {
+    // Best effort: DEK tanpa berkas tidak bisa membuka apa pun.
+  }
+  final remainingRoles = otherRolesWithTempFiles(environment, role);
+  final seedCleared = remainingRoles.isEmpty;
+  if (seedCleared) {
+    await environment.signingStore.clear();
+  }
+  return CwForgetSummary(
+    role: role,
+    seedCleared: seedCleared,
+    remainingRoles: List<String>.unmodifiable(remainingRoles),
+  );
+}
+
+/// Peran lain di perangkat ini yang berkas temp-nya masih ada.
+///
+/// Dipakai untuk menentukan apakah seed tanda tangan perangkat boleh dihapus
+/// saat satu peran diputuskan pairing-nya.
+List<String> otherRolesWithTempFiles(
+  CwEnvironment environment,
+  String role,
+) => <String>[
+  for (final other in kTemporaryRoles)
+    if (other != role && cwTempExists(environment, other)) other,
+];

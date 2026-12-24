@@ -5,10 +5,12 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kasir_app/core/crypto/hex_codec.dart';
 import 'package:kasir_app/core/crypto/signing_key_store.dart';
+import 'package:kasir_app/core/db/temp/temp_database.dart';
 import 'package:kasir_app/domain/services/cw_device_service.dart';
 import 'package:kasir_app/domain/services/cw_environment.dart';
 import 'package:kasir_app/domain/services/cw_local_staff_service.dart';
 import 'package:kasir_app/domain/services/cw_temp_db_service.dart';
+import 'package:kasir_app/domain/services/device_credential_guard.dart';
 import 'package:kasir_app/domain/sync/cw_pairing.dart';
 import 'package:kasir_app/domain/sync/pairing.dart';
 import 'package:kasir_app/features/cw/cw_gate.dart';
@@ -103,13 +105,15 @@ void main() {
     CwLocalStaffService staffService = const CwLocalStaffService(),
     bool keystoreSupported = true,
     bool Function(CwEnvironment, String)? tempExists,
+    DeviceCredentialGuard? credentialGuard,
+    DeviceSigningKeyStore? signingStore,
   }) async {
     useTallViewport(tester);
     final sep = Platform.pathSeparator;
     final environment = CwEnvironment(
       dataDirectory: directory,
       keyStore: _FakeKeyStore(supported: keystoreSupported),
-      signingStore: _MemorySigningStore(),
+      signingStore: signingStore ?? _MemorySigningStore(),
       appVersion: '0.14.1-alpha',
     );
     await tester.pumpWidget(
@@ -128,6 +132,7 @@ void main() {
           staffService: staffService,
         ),
         tempExists: tempExists,
+        credentialGuard: credentialGuard,
       ),
     );
     await pumpUntil(
@@ -326,4 +331,209 @@ void main() {
     expect(find.byKey(const Key('cw-password-confirm')), findsNothing);
     expect(find.text('Kata sandi perangkat C&W'), findsOneWidget);
   });
+
+  testWidgets('hapus petugas lokal butuh konfirmasi kredensial perangkat', (
+    WidgetTester tester,
+  ) async {
+    seedPairedDevice(tempDb);
+    addLocalStaff(tempDb, id: 'st-1', name: 'Budi');
+    addLocalStaff(tempDb, id: 'st-2', name: 'Siti');
+    final guard = _FakeCredentialGuard();
+    final store = _MemorySigningStore()..seedHex = 'ab' * 32;
+
+    await pumpGate(
+      tester,
+      credentialGuard: guard,
+      signingStore: store,
+    );
+    await tester.tap(find.byKey(const Key('cw-role-cashier')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('cw-unlock-keystore')));
+    await pumpUntil(
+      tester,
+      () => find.byKey(const Key('cw-login')).evaluate().isNotEmpty,
+    );
+    await tester.tap(find.byKey(const Key('cw-login-sync')));
+    await pumpUntil(
+      tester,
+      () => find
+          .byKey(const Key('cw-pair-staff-delete-st-1'))
+          .evaluate()
+          .isNotEmpty,
+    );
+
+    await tester.tap(find.byKey(const Key('cw-pair-staff-delete-st-1')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('cw-delete-staff-dialog')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('cw-delete-staff-confirm')));
+    await tester.pumpAndSettle();
+
+    expect(guard.calls, 1);
+    expect(find.byKey(const Key('cw-pair-staff-delete-st-1')), findsNothing);
+    expect(find.textContaining('Petugas Budi dihapus'), findsOneWidget);
+    expect(
+      tempDb
+          .select('SELECT id FROM local_staff ORDER BY id')
+          .map((row) => row['id']),
+      ['st-2'],
+    );
+  });
+
+  testWidgets('putuskan pairing wajib frasa lalu menghapus berkas temp', (
+    WidgetTester tester,
+  ) async {
+    seedPairedDevice(tempDb);
+    addLocalStaff(tempDb, id: 'st-1', name: 'Budi');
+    final store = _MemorySigningStore()..seedHex = 'ab' * 32;
+    final guard = _FakeCredentialGuard();
+    final dbPath = cwTempDbPath(directory, 'cashier');
+    File(dbPath).parent.createSync(recursive: true);
+    File(dbPath).writeAsStringSync('berkas-temp-lama');
+
+    await pumpGate(tester, credentialGuard: guard, signingStore: store);
+    await tester.tap(find.byKey(const Key('cw-role-cashier')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('cw-unlock-keystore')));
+    await pumpUntil(
+      tester,
+      () => find.byKey(const Key('cw-login')).evaluate().isNotEmpty,
+    );
+    await tester.tap(find.byKey(const Key('cw-login-sync')));
+    await pumpUntil(
+      tester,
+      () => find.byKey(const Key('cw-unpair')).evaluate().isNotEmpty,
+    );
+    expect(File(dbPath).existsSync(), isTrue);
+
+    await tester.tap(find.byKey(const Key('cw-unpair')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('cw-unpair-dialog')), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(find.byKey(const Key('cw-unpair-confirm')))
+          .onPressed,
+      isNull,
+    );
+
+    await tester.enterText(find.byKey(const Key('cw-unpair-phrase')), 'PUTUSKAN');
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('cw-unpair-confirm')));
+    // Hapus berkas memakai IO nyata: selang-seling zona async asli + pump
+    // sampai notice sukses muncul.
+    for (var attempt = 0; attempt < 40; attempt++) {
+      if (find.byKey(const Key('cw-pair-notice')).evaluate().isNotEmpty) {
+        break;
+      }
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 25)),
+      );
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+
+    expect(guard.calls, 1);
+    expect(store.seedHex, isNull);
+    expect(find.textContaining('Perangkat diputuskan'), findsOneWidget);
+    expect(File(dbPath).existsSync(), isFalse);
+  });
+
+  testWidgets('putuskan pairing kasir menyisakan kunci peran gudang', (
+    WidgetTester tester,
+  ) async {
+    seedPairedDevice(tempDb);
+    addLocalStaff(tempDb, id: 'st-1', name: 'Budi');
+    final store = _MemorySigningStore()..seedHex = 'ab' * 32;
+    final guard = _FakeCredentialGuard();
+    final warehousePath = cwTempDbPath(directory, 'warehouse');
+    File(warehousePath).parent.createSync(recursive: true);
+    File(warehousePath).writeAsStringSync('berkas-gudang');
+
+    await pumpGate(tester, credentialGuard: guard, signingStore: store);
+    await tester.tap(find.byKey(const Key('cw-role-cashier')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('cw-unlock-keystore')));
+    await pumpUntil(
+      tester,
+      () => find.byKey(const Key('cw-login')).evaluate().isNotEmpty,
+    );
+    await tester.tap(find.byKey(const Key('cw-login-sync')));
+    await pumpUntil(
+      tester,
+      () => find.byKey(const Key('cw-unpair')).evaluate().isNotEmpty,
+    );
+
+    await tester.tap(find.byKey(const Key('cw-unpair')));
+    await tester.pumpAndSettle();
+    // Seed tanda tangan dipakai bersama: peran Gudang masih terpasang, jadi
+    // dialog harus jujur bahwa kunci perangkat tetap disimpan.
+    expect(find.textContaining('tetap disimpan'), findsOneWidget);
+
+    await tester.enterText(find.byKey(const Key('cw-unpair-phrase')), 'PUTUSKAN');
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('cw-unpair-confirm')));
+    for (var attempt = 0; attempt < 40; attempt++) {
+      if (find.byKey(const Key('cw-pair-notice')).evaluate().isNotEmpty) {
+        break;
+      }
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 25)),
+      );
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+
+    expect(guard.calls, 1);
+    expect(store.seedHex, isNotNull);
+    expect(File(warehousePath).existsSync(), isTrue);
+    expect(find.textContaining('masih terpasang'), findsOneWidget);
+  });
+}
+
+class _FakeCredentialGuard implements DeviceCredentialGuard {
+  int calls = 0;
+
+  @override
+  Future<bool> isSupported() async => true;
+
+  @override
+  Future<void> confirm() async {
+    calls += 1;
+  }
+}
+
+/// Mengisi identitas perangkat terpasang tanpa alur undangan.
+void seedPairedDevice(Database db) {
+  writeTemporarySetting(
+    db,
+    key: kCwDeviceIdSetting,
+    value: 'dev-cw-1',
+    updatedAt: cwFixtureTime,
+  );
+  writeTemporarySetting(
+    db,
+    key: 'warehouse_id',
+    value: 'wh-01',
+    updatedAt: cwFixtureTime,
+  );
+  writeTemporarySetting(
+    db,
+    key: kCwSignPublicKeySetting,
+    value: 'a' * 64,
+    updatedAt: cwFixtureTime,
+  );
+  writeTemporarySetting(
+    db,
+    key: kCwPairedAtSetting,
+    value: cwFixtureTime,
+    updatedAt: cwFixtureTime,
+  );
+}
+
+/// Menambah satu petugas lokal tanpa PIN (roster undangan).
+void addLocalStaff(Database db, {required String id, required String name}) {
+  db.execute(
+    'INSERT INTO local_staff (id, name, role, pin_hash, pin_salt, '
+    'created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    [id, name, 'cashier', '', '', cwFixtureTime, cwFixtureTime],
+  );
 }

@@ -13,7 +13,9 @@ import '../../domain/services/cw_device_service.dart';
 import '../../domain/services/cw_environment.dart';
 import '../../domain/services/cw_local_staff_service.dart';
 import '../../domain/services/cw_temp_db_service.dart';
+import '../../domain/services/device_credential_guard.dart';
 import '../pairing/pairing_file_io.dart';
+import 'cw_sensitive_dialogs.dart';
 
 /// Aplikasi `C&W`.
 class CwApp extends StatelessWidget {
@@ -24,6 +26,7 @@ class CwApp extends StatelessWidget {
     this.pairingIo,
     this.deviceServiceFactory,
     this.tempExists,
+    this.credentialGuard,
   });
 
   final Future<CwEnvironment> Function()? environmentLoader;
@@ -34,6 +37,9 @@ class CwApp extends StatelessWidget {
 
   /// Pemeriksa berkas temp untuk membedakan buka vs buat kata sandi baru.
   final bool Function(CwEnvironment environment, String role)? tempExists;
+
+  /// Konfirmasi kunci layar/biometrik Android; tes boleh memakai tiruan.
+  final DeviceCredentialGuard? credentialGuard;
 
   @override
   Widget build(BuildContext context) {
@@ -50,6 +56,7 @@ class CwApp extends StatelessWidget {
         pairingIo: pairingIo,
         deviceServiceFactory: deviceServiceFactory,
         tempExists: tempExists,
+        credentialGuard: credentialGuard,
       ),
     );
   }
@@ -66,6 +73,7 @@ class CwGate extends StatefulWidget {
     this.pairingIo,
     this.deviceServiceFactory,
     this.tempExists,
+    this.credentialGuard,
   });
 
   final Future<CwEnvironment> Function() environmentLoader;
@@ -77,6 +85,9 @@ class CwGate extends StatefulWidget {
   /// Pemeriksa berkas temp; baku membaca berkas di folder data.
   final bool Function(CwEnvironment environment, String role)? tempExists;
 
+  /// Konfirmasi kunci layar/biometrik Android; tes boleh memakai tiruan.
+  final DeviceCredentialGuard? credentialGuard;
+
   @override
   State<CwGate> createState() => _CwGateState();
 }
@@ -86,6 +97,7 @@ class _CwGateState extends State<CwGate> {
   CwEnvironment? _environment;
   CwTempDb? _temp;
   CwDeviceService? _service;
+  late final DeviceCredentialGuard _guard;
   String? _role;
   String? _error;
   String? _notice;
@@ -99,6 +111,7 @@ class _CwGateState extends State<CwGate> {
   @override
   void initState() {
     super.initState();
+    _guard = widget.credentialGuard ?? SecureStorageDeviceCredentialGuard();
     _loadEnvironment();
   }
 
@@ -179,6 +192,7 @@ class _CwGateState extends State<CwGate> {
             signingStore: environment.signingStore,
             appVersion: environment.appVersion,
           );
+      final pairingLost = await service.dropStalePairing();
       final device = service.device();
       setState(() {
         _temp = temp;
@@ -187,6 +201,12 @@ class _CwGateState extends State<CwGate> {
         _paired = null;
         _busy = false;
         _stage = device == null ? _CwStage.pairing : _CwStage.login;
+        if (pairingLost) {
+          _error =
+              'Kunci tanda tangan perangkat tidak ditemukan. Impor undangan '
+              'baru dari O&A untuk memasangkan ulang; staf dan data lokal '
+              'tidak dihapus.';
+        }
       });
     } on CwTempDbException catch (error) {
       if (!mounted) {
@@ -466,6 +486,145 @@ class _CwGateState extends State<CwGate> {
     }
   }
 
+  /// Menghapus satu petugas lokal setelah konfirmasi kredensial perangkat.
+  ///
+  /// Kelola Staf `O&A` tidak berubah; undangan berikutnya bisa membawa petugas
+  /// itu kembali dengan PIN baru.
+  Future<void> _deleteLocalStaff(CwLocalStaff staff) async {
+    final service = _service;
+    final environment = _environment;
+    final role = _role;
+    if (service == null || environment == null || role == null || _busy) {
+      return;
+    }
+    if (_staff?.id == staff.id) {
+      setState(
+        () => _error = 'Keluar dari sesi ${staff.name} dulu sebelum dihapus.',
+      );
+      return;
+    }
+    final useCredential = await _guard.isSupported();
+    if (!mounted) {
+      return;
+    }
+    final confirmed = await showCwDeleteStaffDialog(
+      context,
+      staffName: staff.name,
+      useDeviceCredential: useCredential,
+      guard: _guard,
+      verifyPassword: (password) => verifyCwDevicePassword(
+        dataDirectory: environment.dataDirectory,
+        role: role,
+        password: password,
+      ),
+    );
+    if (confirmed != true || !mounted) {
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+      _notice = null;
+    });
+    try {
+      final name = await service.deleteStaff(staffId: staff.id);
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _busy = false;
+        _notice = 'Petugas $name dihapus dari perangkat ini.';
+      });
+    } on CwDeviceServiceException catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _busy = false;
+        _error = error.message;
+      });
+    }
+  }
+
+  /// Memutuskan pairing: hapus identitas perangkat + berkas temp `C&W`.
+  ///
+  /// Wajib konfirmasi kredensial perangkat; transaksi yang belum dikirim ikut
+  /// hilang (sesuai peringatan di dialog).
+  Future<void> _forgetPairing() async {
+    final service = _service;
+    final environment = _environment;
+    final role = _role;
+    if (service == null || environment == null || role == null || _busy) {
+      return;
+    }
+    final device = service.device();
+    final useCredential = await _guard.isSupported();
+    if (!mounted) {
+      return;
+    }
+    final confirmed = await showCwForgetPairingDialog(
+      context,
+      deviceCode: device?.deviceCode ?? '-',
+      roleLabel: _roleLabel(role),
+      remainingRoleLabels: _otherPairedRoleLabels(environment, role),
+      useDeviceCredential: useCredential,
+      guard: _guard,
+      verifyPassword: (password) => verifyCwDevicePassword(
+        dataDirectory: environment.dataDirectory,
+        role: role,
+        password: password,
+      ),
+    );
+    if (confirmed != true || !mounted) {
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+      _notice = null;
+    });
+    try {
+      service.temp.close();
+      _temp = null;
+      _service = null;
+      final summary = await forgetCwPairing(environment, role: role);
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _busy = false;
+        _staff = null;
+        _paired = null;
+        _pairingReturnStage = null;
+        _isNewFile = false;
+        _stage = _CwStage.pairing;
+        _notice = summary.seedCleared
+            ? 'Perangkat diputuskan. Berkas data C&W di perangkat ini dihapus; '
+                  'impor undangan baru dari O&A untuk memasangkan lagi.'
+            : 'Peran ${_roleLabel(summary.role)} diputuskan dan berkasnya '
+                  'dihapus. Kunci perangkat tetap disimpan karena peran '
+                  '${summary.remainingRoles.map(_roleLabel).join(' dan ')} '
+                  'masih terpasang di sini.';
+      });
+    } on CwTempDbException catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _busy = false;
+        _error = error.message;
+      });
+    } on Object {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _busy = false;
+        _error = 'Perangkat tidak dapat diputuskan. Coba lagi.';
+      });
+    }
+  }
+
   void _switchStaff() {
     setState(() {
       _staff = null;
@@ -519,9 +678,12 @@ class _CwGateState extends State<CwGate> {
           notice: _notice,
           existing: _service?.device(),
           paired: _paired,
+          staff: _service?.staff() ?? const [],
           onPair: _pairDevice,
           onSave: _savePairingResponse,
           onExportResponse: _exportExistingResponse,
+          onDeleteStaff: _deleteLocalStaff,
+          onForgetPairing: _forgetPairing,
           onBack: _closePairing,
         );
       case _CwStage.login:
@@ -558,6 +720,15 @@ class _CwGateState extends State<CwGate> {
 }
 
 String _roleLabel(String role) => role == 'warehouse' ? 'Gudang' : 'Kasir';
+
+/// Label peran lain yang berkas temp-nya masih ada di perangkat ini.
+///
+/// Seed tanda tangan bersifat satu per perangkat, jadi peran lain yang masih
+/// punya berkas harus ikut diperhitungkan sebelum dialog pemutusan pairing.
+List<String> _otherPairedRoleLabels(CwEnvironment environment, String role) => [
+  for (final other in otherRolesWithTempFiles(environment, role))
+    _roleLabel(other),
+];
 
 class _RoleScreen extends StatelessWidget {
   const _RoleScreen({required this.needsPassword, required this.onChoose});
@@ -791,9 +962,12 @@ class _PairingScreen extends StatefulWidget {
     required this.notice,
     required this.existing,
     required this.paired,
+    required this.staff,
     required this.onPair,
     required this.onSave,
     required this.onExportResponse,
+    required this.onDeleteStaff,
+    required this.onForgetPairing,
     required this.onBack,
   });
 
@@ -803,9 +977,14 @@ class _PairingScreen extends StatefulWidget {
   final String? notice;
   final CwDeviceSummary? existing;
   final CwPairingSummary? paired;
+
+  /// Staf lokal berkas ini (bisa dihapus per perangkat setelah konfirmasi).
+  final List<CwLocalStaff> staff;
   final Future<void> Function(String pairingPin) onPair;
   final Future<void> Function() onSave;
   final Future<void> Function(String pairingPin) onExportResponse;
+  final Future<void> Function(CwLocalStaff staff) onDeleteStaff;
+  final Future<void> Function() onForgetPairing;
   final VoidCallback onBack;
 
   @override
@@ -977,6 +1156,90 @@ class _PairingScreenState extends State<_PairingScreen> {
                       ),
                     ),
                   ),
+                  if (alreadyPaired) ...[
+                    const SizedBox(height: 12),
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                              'Petugas di perangkat ini',
+                              style: theme.textTheme.titleMedium,
+                            ),
+                            const SizedBox(height: 4),
+                            const Text(
+                              'Menghapus petugas di sini hanya berlaku untuk '
+                              'perangkat ini. Kelola Staf di O&A tidak '
+                              'berubah; undangan berikutnya bisa membawa '
+                              'petugas itu kembali dengan PIN baru.',
+                            ),
+                            if (widget.staff.isEmpty)
+                              const Padding(
+                                padding: EdgeInsets.only(top: 8),
+                                child: Text('Belum ada petugas lokal.'),
+                              )
+                            else
+                              for (final row in widget.staff)
+                                ListTile(
+                                  key: Key('cw-pair-staff-${row.id}'),
+                                  contentPadding: EdgeInsets.zero,
+                                  leading: const Icon(Icons.person_outline),
+                                  title: Text(row.name),
+                                  subtitle: Text(
+                                    row.needsPin
+                                        ? '${_roleLabel(row.role)} • PIN belum '
+                                              'dibuat'
+                                        : '${_roleLabel(row.role)} • PIN siap',
+                                  ),
+                                  trailing: TextButton(
+                                    key: Key(
+                                      'cw-pair-staff-delete-${row.id}',
+                                    ),
+                                    onPressed: widget.busy
+                                        ? null
+                                        : () => widget.onDeleteStaff(row),
+                                    child: const Text('Hapus'),
+                                  ),
+                                ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                              'Putuskan pairing',
+                              style: theme.textTheme.titleMedium,
+                            ),
+                            const SizedBox(height: 4),
+                            const Text(
+                              'Identitas perangkat, kunci tanda tangan, dan '
+                              'berkas data C&W di perangkat ini dihapus. '
+                              'Transaksi yang belum dikirim ke O&A ikut '
+                              'hilang. Perangkat harus dipasangkan ulang '
+                              'dengan undangan baru.',
+                            ),
+                            const SizedBox(height: 8),
+                            OutlinedButton.icon(
+                              key: const Key('cw-unpair'),
+                              onPressed: widget.busy
+                                  ? null
+                                  : widget.onForgetPairing,
+                              icon: const Icon(Icons.link_off),
+                              label: const Text('Putuskan pairing'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
                 if (widget.notice != null) ...[
                   const SizedBox(height: 12),

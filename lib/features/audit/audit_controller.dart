@@ -35,6 +35,7 @@ class AuditController extends ChangeNotifier {
   AuditClosingSummary? _lastClosing;
   DeviceInvitationSummary? _lastInvitation;
   DeviceConfirmationSummary? _lastConfirmation;
+  DeviceRevocationSummary? _lastRevocation;
   bool _pairingFileImportBlocked = false;
 
   final Map<String, AuditProductDecision> _decisions = {};
@@ -52,6 +53,7 @@ class AuditController extends ChangeNotifier {
   AuditClosingSummary? get lastClosing => _lastClosing;
   DeviceInvitationSummary? get lastInvitation => _lastInvitation;
   DeviceConfirmationSummary? get lastConfirmation => _lastConfirmation;
+  DeviceRevocationSummary? get lastRevocation => _lastRevocation;
 
   /// True bila impor paket terakhir ditolak karena berkas pairing
   /// (`PSRPAIR1`/`PSRPAIR2`), bukan paket transaksi `PSREV01`.
@@ -125,16 +127,15 @@ class AuditController extends ChangeNotifier {
   }
 
   void _loadDay() {
+    _devices = service.devices();
     final day = _selectedDay;
     if (day == null) {
       _events = const [];
       _proposals = const [];
-      _devices = const [];
       return;
     }
     _events = service.events(day);
     _proposals = service.productProposals(day);
-    _devices = service.devices();
     for (final proposal in _proposals) {
       _decisions.putIfAbsent(
         proposal.id,
@@ -342,6 +343,35 @@ class AuditController extends ChangeNotifier {
       _error = error.message;
     } catch (_) {
       _error = 'Balasan perangkat tidak dapat diimpor. Coba lagi.';
+    } finally {
+      _busy = false;
+      notifyListeners();
+    }
+    return null;
+  }
+
+  /// Mencabut perangkat/undangan (`revoked_at`) lalu memuat ulang daftar.
+  ///
+  /// Berkas pairing tidak disentuh: pencabutan hanya menolak paket berikutnya.
+  Future<DeviceRevocationSummary?> revokeDevice(String deviceId) async {
+    if (_busy) {
+      return null;
+    }
+    _busy = true;
+    _error = null;
+    _lastInvitation = null;
+    _lastConfirmation = null;
+    _lastRevocation = null;
+    notifyListeners();
+    try {
+      final revoked = service.revokeDevice(deviceId);
+      _lastRevocation = revoked;
+      _devices = service.devices();
+      return revoked;
+    } on DomainException catch (error) {
+      _error = error.message;
+    } catch (_) {
+      _error = 'Perangkat tidak dapat diputuskan. Coba lagi.';
     } finally {
       _busy = false;
       notifyListeners();

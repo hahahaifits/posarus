@@ -5,6 +5,7 @@ import 'package:kasir_app/core/utils/clock.dart';
 import 'package:kasir_app/core/utils/id_gen.dart';
 import 'package:kasir_app/domain/services/app_bootstrap.dart';
 import 'package:kasir_app/domain/services/audit_service.dart';
+import 'package:kasir_app/domain/services/device_credential_guard.dart';
 import 'package:kasir_app/domain/services/product_service.dart';
 import 'package:kasir_app/domain/sync/staging_store.dart';
 import 'package:kasir_app/features/audit/audit_controller.dart';
@@ -147,6 +148,145 @@ void main() {
     );
   });
 
+  testWidgets('perangkat dicabut setelah kredensial perangkat terverifikasi', (
+    WidgetTester tester,
+  ) async {
+    useTallViewport(tester);
+    session.database.execute(
+      'INSERT INTO paired_devices (id, device_code, label, allowed_role, '
+      'warehouse_id, sign_algo, sign_public_key, pairing_secret, paired_at, '
+      'revoked_at, last_event_at, created_at, updated_at) '
+      "VALUES ('dev-ksr', 'KSR1', 'Kasir', 'cashier', ?, 'ed25519', ?, ?, ?, "
+      'NULL, NULL, ?, ?)',
+      [warehouseId, 'a' * 64, 'a' * 64, _t, _t, _t],
+    );
+    final guard = _FakeCredentialGuard(supported: true);
+    final controller = AuditController(
+      service: AuditService(session: session, clock: clock),
+    );
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AuditScreen(
+          session: session,
+          controller: controller,
+          credentialGuard: guard,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('audit-pair-revoke-KSR1')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('pair-revoke-dialog')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('pair-revoke-confirm')));
+    await tester.pumpAndSettle();
+
+    expect(guard.calls, 1);
+    expect(find.byKey(const Key('audit-pair-revoked-KSR1')), findsOneWidget);
+    expect(find.byKey(const Key('audit-pair-revoke-KSR1')), findsNothing);
+    expect(
+      session.database
+          .select('SELECT revoked_at FROM paired_devices WHERE id = ?', [
+            'dev-ksr',
+          ])
+          .single['revoked_at'],
+      isNotNull,
+    );
+    expect(find.textContaining('diputuskan'), findsOneWidget);
+  });
+
+  testWidgets('konfirmasi kredensial gagal tidak mencabut perangkat', (
+    WidgetTester tester,
+  ) async {
+    useTallViewport(tester);
+    session.database.execute(
+      'INSERT INTO paired_devices (id, device_code, label, allowed_role, '
+      'warehouse_id, sign_algo, sign_public_key, pairing_secret, paired_at, '
+      'revoked_at, last_event_at, created_at, updated_at) '
+      "VALUES ('dev-ksr', 'KSR1', 'Kasir', 'cashier', ?, 'ed25519', ?, ?, ?, "
+      'NULL, NULL, ?, ?)',
+      [warehouseId, 'a' * 64, 'a' * 64, _t, _t, _t],
+    );
+    final guard = _FakeCredentialGuard(
+      supported: true,
+      failure: const DeviceCredentialException(
+        'Konfirmasi dibatalkan. Aksi tidak dijalankan.',
+      ),
+    );
+    final controller = AuditController(
+      service: AuditService(session: session, clock: clock),
+    );
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AuditScreen(
+          session: session,
+          controller: controller,
+          credentialGuard: guard,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('audit-pair-revoke-KSR1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('pair-revoke-confirm')));
+    await tester.pumpAndSettle();
+
+    expect(guard.calls, 1);
+    expect(find.byKey(const Key('pair-revoke-error')), findsOneWidget);
+    expect(
+      session.database
+          .select('SELECT revoked_at FROM paired_devices WHERE id = ?', [
+            'dev-ksr',
+          ])
+          .single['revoked_at'],
+      isNull,
+    );
+  });
+
+  testWidgets('tanpa kredensial perangkat dan tanpa kata sandi admin ditolak', (
+    WidgetTester tester,
+  ) async {
+    useTallViewport(tester);
+    session.database.execute(
+      'INSERT INTO paired_devices (id, device_code, label, allowed_role, '
+      'warehouse_id, sign_algo, sign_public_key, pairing_secret, paired_at, '
+      'revoked_at, last_event_at, created_at, updated_at) '
+      "VALUES ('dev-ksr', 'KSR1', 'Kasir', 'cashier', ?, 'ed25519', ?, ?, ?, "
+      'NULL, NULL, ?, ?)',
+      [warehouseId, 'a' * 64, 'a' * 64, _t, _t, _t],
+    );
+    final controller = AuditController(
+      service: AuditService(session: session, clock: clock),
+    );
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AuditScreen(
+          session: session,
+          controller: controller,
+          credentialGuard: _FakeCredentialGuard(supported: false),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('audit-pair-revoke-KSR1')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('pair-revoke-dialog')), findsNothing);
+    expect(
+      find.textContaining('Buka Menu Audit dari beranda utama'),
+      findsOneWidget,
+    );
+  });
+
   test('paket rusak mengisi galat tanpa menutup batch', () async {
     final brokenPath = '${directory.path}${Platform.pathSeparator}rusak.enc';
     File(brokenPath).writeAsBytesSync([1, 2, 3]);
@@ -161,4 +301,24 @@ void main() {
     expect(controller.lastClosing, isNull);
     expect(controller.events, isEmpty);
   });
+}
+
+class _FakeCredentialGuard implements DeviceCredentialGuard {
+  _FakeCredentialGuard({required this.supported, this.failure});
+
+  final bool supported;
+  final DeviceCredentialException? failure;
+  int calls = 0;
+
+  @override
+  Future<bool> isSupported() async => supported;
+
+  @override
+  Future<void> confirm() async {
+    calls += 1;
+    final error = failure;
+    if (error != null) {
+      throw error;
+    }
+  }
 }

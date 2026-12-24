@@ -229,6 +229,65 @@ void main() {
     expect(personal.listStaff(db).single.hasPin, isFalse);
   });
 
+  test('deleteStaff menghapus satu petugas lokal dan PIN-nya', () {
+    final db = openCwDb(dbPath);
+    addTearDown(db.close);
+    seedCwSettings(db, role: 'cashier');
+    db.execute(
+      'INSERT INTO local_staff (id, name, role, pin_hash, pin_salt, '
+      'created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      ['st-4', 'Budi', 'cashier', '', '', cwFixtureTime, cwFixtureTime],
+    );
+    db.execute(
+      'INSERT INTO local_staff (id, name, role, pin_hash, pin_salt, '
+      'created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      ['st-5', 'Siti', 'cashier', '', '', cwFixtureTime, cwFixtureTime],
+    );
+
+    final name = service.deleteStaff(db: db, staffId: 'st-4');
+
+    expect(name, 'Budi');
+    final ids = service
+        .listStaff(db)
+        .map((row) => row.id)
+        .toList();
+    expect(ids, ['st-5']);
+  });
+
+  test('deleteStaff menolak menghapus petugas lokal terakhir', () {
+    final db = openCwDb(dbPath);
+    addTearDown(db.close);
+    seedCwSettings(db, role: 'cashier');
+    db.execute(
+      'INSERT INTO local_staff (id, name, role, pin_hash, pin_salt, '
+      'created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      ['st-6', 'Budi', 'cashier', '', '', cwFixtureTime, cwFixtureTime],
+    );
+
+    expect(
+      () => service.deleteStaff(db: db, staffId: 'st-6'),
+      throwsA(
+        isA<CwLocalStaffException>().having(
+          (error) => error.message,
+          'message',
+          contains('Minimal satu petugas'),
+        ),
+      ),
+    );
+    expect(service.listStaff(db), hasLength(1));
+  });
+
+  test('deleteStaff menolak id yang tidak ada di perangkat', () {
+    final db = openCwDb(dbPath);
+    addTearDown(db.close);
+    seedCwSettings(db, role: 'cashier');
+
+    expect(
+      () => service.deleteStaff(db: db, staffId: 'st-asing'),
+      throwsA(isA<CwLocalStaffException>()),
+    );
+  });
+
   test('kebijakan sesi baku 15 menit dan bisa diatur', () {
     final db = openCwDb(dbPath);
     addTearDown(db.close);

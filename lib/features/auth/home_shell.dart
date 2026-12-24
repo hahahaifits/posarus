@@ -289,7 +289,7 @@ class _RoleHomeShellState extends State<RoleHomeShell> {
       case HomeMenuKind.audit:
         await Navigator.of(context).push(
           MaterialPageRoute<void>(
-            builder: (_) => AuditScreen(session: session),
+            builder: (_) => AuditScreen(session: session, paths: widget.paths),
           ),
         );
       case HomeMenuKind.sync:
