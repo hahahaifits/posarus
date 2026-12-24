@@ -1785,8 +1785,8 @@ Status: **selesai di branch `feat/finishing-pre-v1.0` pada versi
 
 ## ✅ Bagian 8.7 - Polish Beranda, Laci Navigasi & Pemisahan Halaman (24 Des 2026)
 
-Status: **selesai di branch `feat/finishing-pre-v1.0`; uji fisik pemilik
-menunggu. Belum digabung ke `main`, belum diberi tag, belum dirilis.**
+Status: **selesai, diuji fisik tanpa masalah, digabung ke `main`, dan
+dirilis sebagai tag `v1.1.0` (25 Des 2026).**
 
 - **Butir 1 - beranda langsung admin:** `AppSession.landingStaffId` baru di
   `lib/domain/services/app_bootstrap.dart` membaca staf aktif berperan `admin`
@@ -1852,6 +1852,17 @@ menunggu. Belum digabung ke `main`, belum diberi tag, belum dirilis.**
   `iterations: 1000` khusus tes perilaku pembungkusan kunci; kontrak produksi
   600.000 iterasi tetap diuji di `kdf_test.dart`. Sebelumnya tes melewati batas
   30 detik saat suite paralel di CPU sibuk.
+- **Rilis (keputusan pemilik 25 Des 2026):** merge `--no-ff` ke `main`
+  (`d0bf6b3`), tag `v1.1.0`, dan GitHub Release
+  `https://github.com/hahahaifits/posarus/releases/tag/v1.1.0` dengan 3 aset:
+  APK owner arm64, APK C&W arm64, dan installer Windows.
+- **Installer Windows:** Inno Setup 7 (dipasang per pengguna lewat winget),
+  skrip `posarus.iss` + terjemahan Indonesia + ikon disimpan di
+  `D:\Posarus-dist\1.1.0+18\installer-src\` (di luar repo app). Satu installer
+  dengan pilihan komponen O&A/C&W, pasang per pengguna tanpa admin, shortcut
+  Start Menu per aplikasi, uninstaller, UI Bahasa Indonesia. Sudah diuji
+  silent install, kelengkapan berkas, dan uninstall bersih. Installer belum
+  ditandatangani (SmartScreen: More info -> Run anyway).
 - **Versi (keputusan pemilik 24 Des 2026):** `1.0.0+17` -> **`1.1.0+18`**
   karena alur login/beranda berubah. `pubspec.yaml`, `kAppVersion`, README,
   dan tes info sistem disinkronkan.
