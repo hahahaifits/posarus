@@ -1,7 +1,7 @@
 # Posarus
 
-![Version](https://img.shields.io/badge/version-1.0.0%2B17-darkgreen)
-![Stage](https://img.shields.io/badge/stage-1.0.0-brightgreen)
+![Version](https://img.shields.io/badge/version-1.1.0%2B18-darkgreen)
+![Stage](https://img.shields.io/badge/stage-1.1.0-brightgreen)
 ![Platform](https://img.shields.io/badge/platform-Android%20%7C%20Windows-lightgrey)
 ![Framework](https://img.shields.io/badge/built%20with-Flutter-02569B)
 
@@ -9,9 +9,10 @@
 
 Built with Flutter for **Android and Windows**, Posarus keeps shop data on the device in an encrypted database. Core point-of-sale features do not require an account, server, or internet connection.
 
-> **Current version:** `1.0.0+17`
+> **Current version:** `1.1.0+18`
 >
-> Posarus 1.0.0 is the first stable release for Android and Windows.
+> Posarus 1.1.0 is the first stable release line for Android and Windows, now
+> with a dashboard home, drawer navigation, and split settings pages.
 
 ---
 
