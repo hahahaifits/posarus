@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/utils/clock.dart';
 import '../../domain/services/app_bootstrap.dart';
 import '../../domain/services/diagnostic_log_service.dart';
+import '../../domain/services/receipt_template.dart';
 import '../../domain/services/store_settings_service.dart';
 import '../../domain/services/staff_pin_service.dart';
 
@@ -99,6 +100,9 @@ class SettingsController extends ChangeNotifier {
   Future<bool> saveReceiptProfile({
     required String storePhone,
     required String receiptFooter,
+    String? storeAddress,
+    String? storeEmail,
+    String? storeLink,
   }) async {
     return _run(() async {
       _profile = await service.updateReceiptProfile(
@@ -106,8 +110,22 @@ class SettingsController extends ChangeNotifier {
         paths: paths,
         storePhone: storePhone,
         receiptFooter: receiptFooter,
+        storeAddress: storeAddress,
+        storeEmail: storeEmail,
+        storeLink: storeLink,
       );
       _notice = 'Identitas struk sudah disimpan.';
+    });
+  }
+
+  Future<bool> saveReceiptStyle(ReceiptTemplate template) async {
+    return _run(() async {
+      _profile = await service.updateReceiptTemplate(
+        session: session,
+        paths: paths,
+        template: template,
+      );
+      _notice = 'Kustomisasi struk sudah disimpan.';
     });
   }
 

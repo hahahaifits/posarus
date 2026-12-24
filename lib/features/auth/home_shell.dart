@@ -2,13 +2,13 @@
 ///
 /// Pemilik, Admin, Gudang, dan Kasir memakai shell yang sama; konfigurasi di
 /// `dashboard/role_home_config.dart` menentukan kartu ringkasan dan menu.
-/// Menu tetap dijaga kapabilitas di lapisan domain; shell juga menolak
-/// pembukaan rute tanpa kapabilitas dengan pesan ramah agar UI tidak menjadi
-/// satu-satunya pagar.
-///
-/// Layar lebar (desktop/tablet) membatasi konten 980 px dan menyusun kartu dua
-/// atau tiga kolom; layar sempit tetap satu kolom.
+/// Menu utama ada di **side menu** (drawer) supaya badan beranda langsung
+/// menampilkan ringkasan; kartu identitas staf tampil sebentar lalu naik dan
+/// hilang agar tidak memakan ruang. Menu tetap dijaga kapabilitas di lapisan
+/// domain; shell juga menolak pembukaan rute tanpa kapabilitas.
 library;
+
+import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -18,6 +18,7 @@ import '../../domain/services/staff_roles.dart';
 import '../../domain/services/store_backup_service.dart';
 import '../audit/audit_screen.dart';
 import '../backup/backup_screen.dart';
+import '../common/help_screen.dart';
 import '../dashboard/role_home_config.dart';
 import '../dashboard/role_home_data.dart';
 import '../pos/pos_history_screen.dart';
@@ -82,9 +83,19 @@ class RoleHomeShell extends StatefulWidget {
   State<RoleHomeShell> createState() => _RoleHomeShellState();
 }
 
-class _RoleHomeShellState extends State<RoleHomeShell> {
+class _RoleHomeShellState extends State<RoleHomeShell>
+    with SingleTickerProviderStateMixin {
+  /// Lama kartu identitas staf tampil sebelum naik dan hilang.
+  static const Duration _headerVisibleFor = Duration(seconds: 5);
+
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+  late final AnimationController _headerReveal;
+
   RoleHomeData _data = const RoleHomeData.empty();
   bool _loadingMetrics = false;
+  HomeMenuKind? _activeMenu;
+  Timer? _headerHideTimer;
+  bool _headerHideScheduled = false;
 
   AppSession get session => widget.session;
 
@@ -94,6 +105,11 @@ class _RoleHomeShellState extends State<RoleHomeShell> {
   @override
   void initState() {
     super.initState();
+    _headerReveal = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 320),
+      value: 1,
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) {
         return;
@@ -111,6 +127,27 @@ class _RoleHomeShellState extends State<RoleHomeShell> {
       _loadDashboard();
       _runAutoBackupCheck();
       _maybeOfferFastUnlock();
+    });
+  }
+
+  @override
+  void dispose() {
+    _headerHideTimer?.cancel();
+    _headerReveal.dispose();
+    super.dispose();
+  }
+
+  /// Menjalankan animasi kartu identitas: tampil 5 detik, lalu naik dan hilang.
+  void _scheduleHeaderHide() {
+    if (_headerHideScheduled) {
+      return;
+    }
+    _headerHideScheduled = true;
+    _headerHideTimer = Timer(_headerVisibleFor, () {
+      if (!mounted) {
+        return;
+      }
+      _headerReveal.reverse();
     });
   }
 
@@ -256,6 +293,19 @@ class _RoleHomeShellState extends State<RoleHomeShell> {
     );
   }
 
+  void _closeDrawer() {
+    _scaffoldKey.currentState?.closeDrawer();
+  }
+
+  /// Membuka panduan penuh; isinya mengikuti menu beranda per peran.
+  void _openHelp() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => HelpScreen(role: session.activeStaffRole),
+      ),
+    );
+  }
+
   /// Membuka menu setelah memeriksa kapabilitas peran aktif.
   Future<void> _openMenu(HomeMenuKind menu) async {
     final role = session.activeStaffRole;
@@ -263,6 +313,7 @@ class _RoleHomeShellState extends State<RoleHomeShell> {
       _showDenied(role);
       return;
     }
+    setState(() => _activeMenu = menu);
     switch (menu) {
       case HomeMenuKind.pos:
         await Navigator.of(context).push(
@@ -330,63 +381,29 @@ class _RoleHomeShellState extends State<RoleHomeShell> {
     if (!mounted) {
       return;
     }
+    setState(() => _activeMenu = null);
     await _loadDashboard();
   }
 
-  ({String label, String subtitle, IconData icon}) _menuPresentation(
-    HomeMenuKind menu,
-  ) => switch (menu) {
-    HomeMenuKind.pos => (
-      label: 'Kasir / POS',
-      subtitle: 'Scan barcode, bayar, dan cetak struk',
-      icon: Icons.point_of_sale,
-    ),
-    HomeMenuKind.products => (
-      label: 'Produk',
-      subtitle: 'Tambah produk, satuan, barcode, dan harga jual',
-      icon: Icons.inventory_2,
-    ),
-    HomeMenuKind.stock => (
-      label: 'Stok & Gudang',
-      subtitle: 'Cek stok, riwayat, restok, koreksi, dan transfer',
-      icon: Icons.warehouse,
-    ),
-    HomeMenuKind.reports => (
-      label: 'Laporan',
-      subtitle: 'Omzet, laba, terlaris, dan void',
-      icon: Icons.bar_chart,
-    ),
-    HomeMenuKind.audit => (
-      label: 'Audit & Tutup Buku',
-      subtitle: 'Impor paket perangkat, putuskan usulan, tutup batch',
-      icon: Icons.fact_check,
-    ),
-    HomeMenuKind.sync => (
-      label: 'Sinkronisasi Data',
-      subtitle: 'Impor paket, perbarui undangan, dan batas sesi perangkat',
-      icon: Icons.sync,
-    ),
-    HomeMenuKind.backup => (
-      label: 'Cadangan / Backup',
-      subtitle: 'Buat berkas cadangan dan pulihkan',
-      icon: Icons.backup,
-    ),
-    HomeMenuKind.settings => (
-      label: 'Pengaturan',
-      subtitle: 'Profil toko, PIN, dan diagnostik',
-      icon: Icons.settings,
-    ),
-    HomeMenuKind.history => (
-      label: 'Riwayat Transaksi',
-      subtitle: 'Lihat struk dan rincian transaksi',
-      icon: Icons.receipt_long,
-    ),
-    HomeMenuKind.voidHistory => (
-      label: 'Ajukan Void',
-      subtitle: 'Pilih transaksi lalu minta void dengan PIN Pemilik/Admin',
-      icon: Icons.undo,
-    ),
-  };
+  ({String label, IconData icon}) _menuPresentation(HomeMenuKind menu) =>
+      switch (menu) {
+        HomeMenuKind.pos => (label: 'Kasir / POS', icon: Icons.point_of_sale),
+        HomeMenuKind.products => (label: 'Produk', icon: Icons.inventory_2),
+        HomeMenuKind.stock => (label: 'Stok & Gudang', icon: Icons.warehouse),
+        HomeMenuKind.reports => (label: 'Laporan', icon: Icons.bar_chart),
+        HomeMenuKind.audit => (
+          label: 'Audit & Tutup Buku',
+          icon: Icons.fact_check,
+        ),
+        HomeMenuKind.sync => (label: 'Sinkronisasi Data', icon: Icons.sync),
+        HomeMenuKind.backup => (label: 'Cadangan / Backup', icon: Icons.backup),
+        HomeMenuKind.settings => (label: 'Pengaturan', icon: Icons.settings),
+        HomeMenuKind.history => (
+          label: 'Riwayat Transaksi',
+          icon: Icons.receipt_long,
+        ),
+        HomeMenuKind.voidHistory => (label: 'Ajukan Void', icon: Icons.undo),
+      };
 
   Widget _buildHeader(BuildContext context, StaffRole? role) {
     final theme = Theme.of(context);
@@ -440,6 +457,26 @@ class _RoleHomeShellState extends State<RoleHomeShell> {
     );
   }
 
+  /// Kartu identitas yang tampil 5 detik lalu naik dan hilang.
+  Widget _buildRevealingHeader(BuildContext context, StaffRole? role) {
+    final curved = CurvedAnimation(
+      parent: _headerReveal,
+      curve: Curves.easeInOut,
+    );
+    return SizeTransition(
+      key: const Key('home-role-header-reveal'),
+      sizeFactor: curved,
+      alignment: Alignment.topCenter,
+      child: FadeTransition(
+        opacity: curved,
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: _buildHeader(context, role),
+        ),
+      ),
+    );
+  }
+
   Widget _buildNoRole(BuildContext context) {
     final theme = Theme.of(context);
     return Card(
@@ -462,8 +499,7 @@ class _RoleHomeShellState extends State<RoleHomeShell> {
             ),
             const SizedBox(height: 8),
             Text(
-              'Menu beranda hanya muncul setelah staf yang bertugas dipilih. '
-              'Ini menjaga agar transaksi tercatat atas nama orang yang benar.',
+              'Pilih staf yang bertugas untuk membuka menu.',
               style: theme.textTheme.bodyMedium,
               textAlign: TextAlign.center,
             ),
@@ -511,56 +547,112 @@ class _RoleHomeShellState extends State<RoleHomeShell> {
     );
   }
 
-  Widget _buildMenuCard(BuildContext context, HomeMenuKind menu, double width) {
-    final presentation = _menuPresentation(menu);
-    return SizedBox(
-      width: width,
-      child: Card(
-        child: ListTile(
-          key: Key('home-menu-${menu.name}'),
-          leading: Icon(presentation.icon),
-          title: Text(presentation.label),
-          subtitle: Text(presentation.subtitle),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => _openMenu(menu),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildBottomActions(bool wide) {
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: SizedBox(
-        width: wide ? 460 : double.infinity,
-        child: widget.onChangeStaff == null
-            ? FilledButton.icon(
-                key: const Key('home-lock-button'),
-                onPressed: widget.onLock,
-                icon: const Icon(Icons.lock_outline),
-                label: const Text('Kunci Toko'),
-              )
-            : Row(
+  /// Side menu: ringkasan di beranda, semua menu utama, aksi cepat di bawah.
+  Widget _buildDrawer(BuildContext context, StaffRole? role) {
+    final theme = Theme.of(context);
+    final config = RoleHomeConfig.forRole(role);
+    final menus = <HomeMenuKind>[
+      for (final menu in config.menus)
+        if (role != null && role.can(menu.capability)) menu,
+    ];
+    final name = session.activeStaffName;
+    return Drawer(
+      key: const Key('home-drawer'),
+      child: SafeArea(
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+              child: Row(
                 children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      key: const Key('home-change-staff-button'),
-                      onPressed: widget.onChangeStaff,
-                      icon: const Icon(Icons.switch_account),
-                      label: const Text('Ganti Staf'),
+                  CircleAvatar(
+                    child: Text(
+                      (name == null || name.isEmpty)
+                          ? '?'
+                          : name.substring(0, 1).toUpperCase(),
                     ),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
-                    child: FilledButton.icon(
-                      key: const Key('home-lock-button'),
-                      onPressed: widget.onLock,
-                      icon: const Icon(Icons.lock_outline),
-                      label: const Text('Kunci Toko'),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          session.storeName,
+                          style: theme.textTheme.titleSmall,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        Text(
+                          role == null
+                              ? 'Staf belum dipilih'
+                              : (name ?? 'Staf'),
+                          style: theme.textTheme.bodySmall,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
                     ),
                   ),
                 ],
               ),
+            ),
+            const Divider(height: 1),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                children: [
+                  ListTile(
+                    key: const Key('drawer-home'),
+                    selected: _activeMenu == null,
+                    leading: const Icon(Icons.dashboard_outlined),
+                    title: const Text('Beranda'),
+                    onTap: _closeDrawer,
+                  ),
+                  for (final menu in menus)
+                    ListTile(
+                      key: Key('home-menu-${menu.name}'),
+                      selected: _activeMenu == menu,
+                      leading: Icon(_menuPresentation(menu).icon),
+                      title: Text(_menuPresentation(menu).label),
+                      onTap: () {
+                        _closeDrawer();
+                        _openMenu(menu);
+                      },
+                    ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (widget.onChangeStaff != null) ...[
+                    OutlinedButton.icon(
+                      key: const Key('home-change-staff-button'),
+                      onPressed: () {
+                        _closeDrawer();
+                        widget.onChangeStaff!();
+                      },
+                      icon: const Icon(Icons.switch_account),
+                      label: const Text('Ganti Staf'),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                  FilledButton.icon(
+                    key: const Key('home-lock-button'),
+                    onPressed: () {
+                      _closeDrawer();
+                      widget.onLock();
+                    },
+                    icon: const Icon(Icons.lock_outline),
+                    label: const Text('Kunci Toko'),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -570,18 +662,27 @@ class _RoleHomeShellState extends State<RoleHomeShell> {
     final theme = Theme.of(context);
     final role = session.activeStaffRole;
     final config = RoleHomeConfig.forRole(role);
-    final menus = <HomeMenuKind>[
-      for (final menu in config.menus)
-        if (role != null && role.can(menu.capability)) menu,
-    ];
     final primaryMenu = config.primaryMenu;
     final canUsePrimary =
         primaryMenu != null && (role?.can(primaryMenu.capability) ?? false);
     final hasPasswordAccess =
         role?.can(Capability.changeStorePassword) ?? false;
 
+    if (role != null && !_headerReveal.isDismissed) {
+      _scheduleHeaderHide();
+    }
+
     return Scaffold(
+      key: _scaffoldKey,
+      drawer: _buildDrawer(context, role),
       appBar: AppBar(
+        automaticallyImplyLeading: false,
+        leading: IconButton(
+          key: const Key('home-menu-button'),
+          tooltip: 'Menu',
+          onPressed: () => _scaffoldKey.currentState?.openDrawer(),
+          icon: const Icon(Icons.menu),
+        ),
         title: Text(session.storeName),
         actions: [
           if (hasPasswordAccess)
@@ -591,18 +692,11 @@ class _RoleHomeShellState extends State<RoleHomeShell> {
               onPressed: _changePassword,
               icon: const Icon(Icons.password),
             ),
-          if (widget.onChangeStaff != null)
-            IconButton(
-              key: const Key('home-change-staff'),
-              tooltip: 'Ganti staf',
-              onPressed: widget.onChangeStaff,
-              icon: const Icon(Icons.switch_account),
-            ),
           IconButton(
-            key: const Key('home-lock'),
-            tooltip: 'Kunci toko',
-            onPressed: widget.onLock,
-            icon: const Icon(Icons.lock),
+            key: const Key('home-help'),
+            tooltip: 'Bantuan',
+            onPressed: _openHelp,
+            icon: const Icon(Icons.help_outline),
           ),
         ],
       ),
@@ -615,18 +709,14 @@ class _RoleHomeShellState extends State<RoleHomeShell> {
                 final available = constraints.maxWidth - 32;
                 final wide = available >= 700;
                 final metricWidth = wide ? (available - 24) / 3 : available;
-                final menuWidth = wide ? (available - 12) / 2 : available;
                 return SingleChildScrollView(
                   padding: const EdgeInsets.all(16),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      _buildHeader(context, role),
-                      const SizedBox(height: 12),
+                      _buildRevealingHeader(context, role),
                       if (role == null) ...[
                         _buildNoRole(context),
-                        const SizedBox(height: 20),
-                        _buildBottomActions(wide),
                       ] else ...[
                         if (config.metrics.isNotEmpty) ...[
                           Text(
@@ -673,25 +763,6 @@ class _RoleHomeShellState extends State<RoleHomeShell> {
                           ),
                           const SizedBox(height: 20),
                         ],
-                        if (menus.isNotEmpty) ...[
-                          Text(
-                            role == StaffRole.cashier
-                                ? 'Pintasan'
-                                : 'Menu Utama',
-                            style: theme.textTheme.titleMedium,
-                          ),
-                          const SizedBox(height: 8),
-                          Wrap(
-                            spacing: 12,
-                            runSpacing: 12,
-                            children: [
-                              for (final menu in menus)
-                                _buildMenuCard(context, menu, menuWidth),
-                            ],
-                          ),
-                          const SizedBox(height: 20),
-                        ],
-                        _buildBottomActions(wide),
                       ],
                     ],
                   ),

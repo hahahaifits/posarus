@@ -212,7 +212,8 @@ StageEventResult stageEventInTransaction(
   }
 
   final deviceRows = db.select(
-    'SELECT allowed_role, revoked_at FROM paired_devices WHERE id = ?',
+    'SELECT allowed_role, revoked_at FROM paired_devices '
+    'WHERE id = ? AND deleted_at IS NULL',
     [request.deviceId],
   );
   if (deviceRows.isEmpty) {

@@ -7,6 +7,7 @@ import 'package:kasir_app/core/db/migrations/v002_product_price.dart';
 import 'package:kasir_app/core/db/migrations/v003_customer_phone.dart';
 import 'package:kasir_app/core/db/migrations/v004_staff_roles.dart';
 import 'package:kasir_app/core/db/migrations/v005_sync_staging.dart';
+import 'package:kasir_app/core/db/migrations/v006_soft_delete.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 import '_support.dart';
@@ -63,7 +64,7 @@ void main() {
       }
     });
 
-    test('2. 17 indeks wajib ada', () {
+    test('2. 18 indeks wajib ada', () {
       const expected = {
         'idx_product_units_one_base_per_product',
         'idx_product_units_product_id',
@@ -82,6 +83,7 @@ void main() {
         'idx_batch_closings_business_date',
         'idx_staging_events_status_business_date',
         'idx_applied_events_device',
+        'idx_staff_users_live_name',
       };
       final rows = db.select(
         "SELECT name FROM sqlite_master "
@@ -91,7 +93,7 @@ void main() {
       expect(names, expected);
     });
 
-    test('3. 19 trigger imutabilitas ada', () {
+    test('3. 22 trigger imutabilitas ada', () {
       const expected = {
         'trg_stock_movements_reject_update',
         'trg_stock_movements_reject_delete',
@@ -112,17 +114,20 @@ void main() {
         'trg_temp_entity_aliases_reject_delete',
         'trg_applied_events_reject_update',
         'trg_applied_events_reject_delete',
+        'trg_staff_users_reject_delete',
+        'trg_staff_users_deleted_at_once',
+        'trg_paired_devices_reject_delete',
       };
       final rows = db.select(
         "SELECT name FROM sqlite_master WHERE type = 'trigger'",
       );
       final names = {for (final row in rows) row['name'] as String};
       expect(names, expected);
-      expect(names, hasLength(19));
+      expect(names, hasLength(22));
     });
 
     test(
-      '4. DDL v001 + v002 + v003 + v004 + v005 identik dengan docs/schema_v2.sql',
+      '4. DDL v001 + v002 + v003 + v004 + v005 + v006 identik dengan docs/schema_v2.sql',
       () {
         final file = File('docs/schema_v2.sql');
         expect(file.existsSync(), isTrue);
@@ -135,6 +140,7 @@ void main() {
           ...v003Statements,
           ...v004Statements,
           ...v005Statements,
+          ...v006Statements,
         ].map(normalizeSql).toList();
 
         expect(actual, hasLength(expected.length));
@@ -481,7 +487,7 @@ void main() {
       );
       expectSqliteFailure(
         () => db.execute("DELETE FROM staff_users WHERE id = 'smv'"),
-        messageContains: 'FOREIGN KEY constraint failed',
+        messageContains: 'hapus fisik ditolak',
       );
     });
 
@@ -649,7 +655,7 @@ void main() {
       );
       expectSqliteFailure(
         () => db.execute("DELETE FROM staff_users WHERE id = 's2'"),
-        messageContains: 'FOREIGN KEY constraint failed',
+        messageContains: 'hapus fisik ditolak',
       );
     });
 
@@ -878,7 +884,7 @@ void main() {
       );
       expectSqliteFailure(
         () => db.execute("DELETE FROM staff_users WHERE id = 'saud'"),
-        messageContains: 'FOREIGN KEY constraint failed',
+        messageContains: 'hapus fisik ditolak',
       );
       expectSqliteFailure(
         () => db.execute(
@@ -1237,6 +1243,135 @@ void main() {
           "DELETE FROM staging_events WHERE event_id = 'ev-stage'",
         ),
         messageContains: 'karantina',
+      );
+    });
+  });
+
+  group('hapus permanen v006', () {
+    void insertStaff(String id, String name) {
+      db.execute(
+        'INSERT INTO staff_users (id, name, role, pin_hash, pin_salt, '
+        'failed_attempts, locked_until, is_active, created_at, updated_at) '
+        "VALUES (?, ?, 'cashier', 'hash', 'salt', 0, NULL, 1, ?, ?)",
+        [id, name, _t, _t],
+      );
+    }
+
+    void insertDevice(String id, String code) {
+      db.execute(
+        'INSERT INTO paired_devices (id, device_code, label, allowed_role, '
+        'warehouse_id, pairing_secret, created_at, updated_at) '
+        "VALUES (?, ?, ?, 'cashier', 'w1', ?, ?, ?)",
+        [id, code, 'Perangkat $id', 'a' * 64, _t, _t],
+      );
+    }
+
+    test('48. staff_users: nama unik hanya untuk baris hidup', () {
+      insertStaff('s3', 'Kasir 2');
+
+      expectSqliteFailure(
+        () => insertStaff('s4', 'Kasir 2'),
+        messageContains: 'UNIQUE constraint failed',
+      );
+
+      // Hapus = is_active 0 + deleted_at sekali isi.
+      db.execute(
+        "UPDATE staff_users SET is_active = 0, deleted_at = ? WHERE id = 's3'",
+        [_t],
+      );
+      insertStaff('s4', 'Kasir 2');
+      expect(
+        db
+            .select("SELECT id FROM staff_users WHERE name = 'Kasir 2'")
+            .map((row) => row['id'])
+            .toSet(),
+        {'s3', 's4'},
+      );
+
+      // `deleted_at` tidak bisa diubah lagi (satu arah).
+      expectSqliteFailure(
+        () => db.execute(
+          "UPDATE staff_users SET deleted_at = NULL WHERE id = 's3'",
+        ),
+        messageContains: 'dikunci',
+      );
+      // Staf tidak boleh dibuang fisik; riwayat tetap menunjuk UUID-nya.
+      expectSqliteFailure(
+        () => db.execute("DELETE FROM staff_users WHERE id = 's4'"),
+        messageContains: 'hapus fisik ditolak',
+      );
+      // Staf terhapus wajib nonaktif.
+      expectSqliteFailure(
+        () => db.execute(
+          "UPDATE staff_users SET is_active = 1 WHERE id = 's3'",
+        ),
+        messageContains: 'CHECK constraint failed',
+      );
+      expectSqliteFailure(
+        () => db.execute(
+          "UPDATE staff_users SET deleted_at = ? WHERE id = 's1'",
+          [_t],
+        ),
+        messageContains: 'CHECK constraint failed',
+      );
+    });
+
+    test('49. paired_devices: hapus hanya setelah dicabut, kode tetap unik', () {
+      insertDevice('dev8', 'KSR8');
+      // Belum pernah terpasang: boleh langsung dihapus.
+      db.execute(
+        "UPDATE paired_devices SET deleted_at = ? WHERE id = 'dev8'",
+        [_t],
+      );
+      expect(
+        db
+            .select("SELECT deleted_at FROM paired_devices WHERE id = 'dev8'")
+            .single['deleted_at'],
+        _t,
+      );
+      // Kode perangkat tetap dipesan untuk riwayat.
+      expectSqliteFailure(
+        () => insertDevice('dev9', 'KSR8'),
+        messageContains: 'UNIQUE constraint failed',
+      );
+      expectSqliteFailure(
+        () => db.execute("DELETE FROM paired_devices WHERE id = 'dev8'"),
+        messageContains: 'hapus fisik ditolak',
+      );
+      expectSqliteFailure(
+        () => db.execute(
+          "UPDATE paired_devices SET deleted_at = NULL WHERE id = 'dev8'",
+        ),
+        messageContains: 'dikunci',
+      );
+
+      // Sudah terpasang tetapi belum dicabut: hapus ditolak CHECK.
+      insertDevice('devA', 'KSRA');
+      db.execute(
+        'UPDATE paired_devices SET sign_public_key = ?, paired_at = ? '
+        "WHERE id = 'devA'",
+        ['b' * 64, _t],
+      );
+      expectSqliteFailure(
+        () => db.execute(
+          "UPDATE paired_devices SET deleted_at = ? WHERE id = 'devA'",
+          [_t],
+        ),
+        messageContains: 'CHECK constraint failed',
+      );
+      db.execute(
+        "UPDATE paired_devices SET revoked_at = ? WHERE id = 'devA'",
+        [_t],
+      );
+      db.execute(
+        "UPDATE paired_devices SET deleted_at = ? WHERE id = 'devA'",
+        [_t],
+      );
+      expect(
+        db
+            .select("SELECT deleted_at FROM paired_devices WHERE id = 'devA'")
+            .single['deleted_at'],
+        _t,
       );
     });
   });

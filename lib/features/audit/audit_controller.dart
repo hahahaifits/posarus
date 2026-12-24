@@ -36,6 +36,7 @@ class AuditController extends ChangeNotifier {
   DeviceInvitationSummary? _lastInvitation;
   DeviceConfirmationSummary? _lastConfirmation;
   DeviceRevocationSummary? _lastRevocation;
+  DeviceDeletionSummary? _lastDeletion;
   bool _pairingFileImportBlocked = false;
 
   final Map<String, AuditProductDecision> _decisions = {};
@@ -54,6 +55,7 @@ class AuditController extends ChangeNotifier {
   DeviceInvitationSummary? get lastInvitation => _lastInvitation;
   DeviceConfirmationSummary? get lastConfirmation => _lastConfirmation;
   DeviceRevocationSummary? get lastRevocation => _lastRevocation;
+  DeviceDeletionSummary? get lastDeletion => _lastDeletion;
 
   /// True bila impor paket terakhir ditolak karena berkas pairing
   /// (`PSRPAIR1`/`PSRPAIR2`), bukan paket transaksi `PSREV01`.
@@ -362,6 +364,7 @@ class AuditController extends ChangeNotifier {
     _lastInvitation = null;
     _lastConfirmation = null;
     _lastRevocation = null;
+    _lastDeletion = null;
     notifyListeners();
     try {
       final revoked = service.revokeDevice(deviceId);
@@ -372,6 +375,34 @@ class AuditController extends ChangeNotifier {
       _error = error.message;
     } catch (_) {
       _error = 'Perangkat tidak dapat diputuskan. Coba lagi.';
+    } finally {
+      _busy = false;
+      notifyListeners();
+    }
+    return null;
+  }
+
+  /// Menghapus perangkat dari daftar hidup (setelah dicabut) dan memuat ulang.
+  Future<DeviceDeletionSummary?> deleteDevice(String deviceId) async {
+    if (_busy) {
+      return null;
+    }
+    _busy = true;
+    _error = null;
+    _lastInvitation = null;
+    _lastConfirmation = null;
+    _lastRevocation = null;
+    _lastDeletion = null;
+    notifyListeners();
+    try {
+      final deleted = service.deleteDevice(deviceId);
+      _lastDeletion = deleted;
+      _devices = service.devices();
+      return deleted;
+    } on DomainException catch (error) {
+      _error = error.message;
+    } catch (_) {
+      _error = 'Perangkat tidak dapat dihapus. Coba lagi.';
     } finally {
       _busy = false;
       notifyListeners();

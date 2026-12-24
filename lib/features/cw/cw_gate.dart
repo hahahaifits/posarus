@@ -5,6 +5,7 @@
 /// perangkat tidak pernah dibuka langsung dari `lib/core/db/`.
 library;
 
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
@@ -12,10 +13,14 @@ import 'package:material_ui/material_ui.dart';
 import '../../domain/services/cw_device_service.dart';
 import '../../domain/services/cw_environment.dart';
 import '../../domain/services/cw_local_staff_service.dart';
+import '../../domain/services/cw_pos_facade.dart';
 import '../../domain/services/cw_temp_db_service.dart';
 import '../../domain/services/device_credential_guard.dart';
+import '../common/pin_dot_field.dart';
 import '../pairing/pairing_file_io.dart';
+import 'cw_pos_screen.dart';
 import 'cw_sensitive_dialogs.dart';
+import 'cw_warehouse_screen.dart';
 
 /// Aplikasi `C&W`.
 class CwApp extends StatelessWidget {
@@ -104,6 +109,7 @@ class _CwGateState extends State<CwGate> {
   bool _needsPassword = false;
   bool _isNewFile = false;
   bool _busy = false;
+  int _pinErrorTick = 0;
   CwLocalStaff? _staff;
   CwPairingSummary? _paired;
   _CwStage? _pairingReturnStage;
@@ -131,6 +137,13 @@ class _CwGateState extends State<CwGate> {
         _needsPassword = !supported;
         _stage = _CwStage.role;
       });
+      // Perangkat ini langsung membuka peran terakhir sampai layar masuk staf;
+      // tombol kembali di layar buka berkas tetap bisa memilih peran lain
+      // (mis. Kasir -> Gudang). Keystore membuka berkas tanpa diminta.
+      final lastRole = readLastCwRole(environment.dataDirectory);
+      if (lastRole != null && mounted) {
+        _chooseRole(lastRole, autoOpen: !_needsPassword);
+      }
     } catch (error) {
       if (!mounted) {
         return;
@@ -148,10 +161,11 @@ class _CwGateState extends State<CwGate> {
   ///
   /// Berkas baru meminta "buat kata sandi perangkat" (dua isian) agar kata
   /// sandi perangkat `C&W` tidak tertukar dengan kata sandi database `O&A`.
-  void _chooseRole(String role) {
+  void _chooseRole(String role, {bool autoOpen = false}) {
     final environment = _environment;
     var exists = true;
     if (environment != null) {
+      unawaited(writeLastCwRole(environment.dataDirectory, role));
       try {
         exists = (widget.tempExists ?? cwTempExists)(environment, role);
       } on Object {
@@ -167,12 +181,27 @@ class _CwGateState extends State<CwGate> {
       _isNewFile = !exists;
       _stage = _CwStage.unlock;
     });
+    if (autoOpen && exists) {
+      unawaited(_openTemp());
+    }
   }
 
-  Future<void> _openTemp({String? password}) async {
+  /// Membuka berkas temp peran terpilih.
+  ///
+  /// [verifyDevice] `true` hanya untuk penekanan tombol oleh pengguna: pindah
+  /// peran (Kasir <-> Gudang) wajib membuktikan kehadiran lewat kunci layar/
+  /// biometrik perangkat. Buka otomatis peran terakhir saat aplikasi dibuka
+  /// tidak boleh memunculkan prompt apa pun.
+  Future<void> _openTemp({String? password, bool verifyDevice = false}) async {
     final environment = _environment;
     final role = _role;
     if (environment == null || role == null || _busy) {
+      return;
+    }
+    if (verifyDevice && !await _confirmDeviceCredential()) {
+      return;
+    }
+    if (!mounted) {
       return;
     }
     setState(() {
@@ -186,7 +215,8 @@ class _CwGateState extends State<CwGate> {
         temp.close();
         return;
       }
-      final service = widget.deviceServiceFactory?.call(environment, temp) ??
+      final service =
+          widget.deviceServiceFactory?.call(environment, temp) ??
           CwDeviceService(
             temp: temp,
             signingStore: environment.signingStore,
@@ -202,7 +232,7 @@ class _CwGateState extends State<CwGate> {
         _busy = false;
         _stage = device == null ? _CwStage.pairing : _CwStage.login;
         if (pairingLost) {
-          _error =
+          _notice =
               'Kunci tanda tangan perangkat tidak ditemukan. Impor undangan '
               'baru dari O&A untuk memasangkan ulang; staf dan data lokal '
               'tidak dihapus.';
@@ -215,8 +245,12 @@ class _CwGateState extends State<CwGate> {
       setState(() {
         _busy = false;
         _needsPassword = true;
-        _error = error.message;
+        _error = null;
       });
+      await _showErrorPopup(
+        error.message,
+        messageKey: const Key('cw-unlock-error'),
+      );
     } catch (_) {
       if (!mounted) {
         return;
@@ -224,12 +258,71 @@ class _CwGateState extends State<CwGate> {
       setState(() {
         _busy = false;
         _needsPassword = true;
-        _error = 'Kata sandi perangkat salah atau berkas rusak.';
+        _error = null;
       });
+      await _showErrorPopup(
+        'Kata sandi perangkat salah atau berkas rusak.',
+        messageKey: const Key('cw-unlock-error'),
+      );
+    }
+  }
+
+  /// Konfirmasi kunci layar/biometrik sebelum membuka berkas saat pindah peran.
+  ///
+  /// Windows tidak punya Keystore: kata sandi perangkat di layar buka berkas
+  /// sudah menjadi bukti, jadi tidak ada prompt tambahan.
+  Future<bool> _confirmDeviceCredential() async {
+    try {
+      if (!await _guard.isSupported()) {
+        return true;
+      }
+      await _guard.confirm();
+      return true;
+    } on DeviceCredentialException catch (error) {
+      if (mounted) {
+        await _showErrorPopup(
+          error.message,
+          messageKey: const Key('cw-unlock-credential-error'),
+        );
+      }
+      return false;
+    } on Object {
+      if (mounted) {
+        await _showErrorPopup(
+          'Verifikasi perangkat gagal. Coba lagi.',
+          messageKey: const Key('cw-unlock-credential-error'),
+        );
+      }
+      return false;
     }
   }
 
   PairingFileIo get _pairingIo => widget.pairingIo ?? PlatformPairingFileIo();
+
+  /// Menampilkan galat sebagai popup agar tidak terlewat di dasar layar.
+  Future<void> _showErrorPopup(
+    String message, {
+    Key messageKey = const Key('cw-error-message'),
+  }) async {
+    if (!mounted) {
+      return;
+    }
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        key: const Key('cw-error-dialog'),
+        title: const Text('Belum Berhasil'),
+        content: Text(message, key: messageKey),
+        actions: [
+          FilledButton(
+            key: const Key('cw-error-dialog-close'),
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Tutup'),
+          ),
+        ],
+      ),
+    );
+  }
 
   Future<void> _pairDevice(String pairingPin) async {
     final service = _service;
@@ -237,14 +330,20 @@ class _CwGateState extends State<CwGate> {
       return;
     }
     if (pairingPin.trim().length < 4) {
-      setState(() => _error = 'Isi PIN pairing dari Admin (4-6 angka).');
+      await _showErrorPopup(
+        'Isi PIN pairing dari Admin (4-6 angka).',
+        messageKey: const Key('cw-pair-error'),
+      );
       return;
     }
     PickedPairingFile? picked;
     try {
       picked = await _pairingIo.pickPairingFile();
     } on PairingFileIoException catch (error) {
-      setState(() => _error = error.message);
+      await _showErrorPopup(
+        error.message,
+        messageKey: const Key('cw-pair-error'),
+      );
       return;
     }
     if (picked == null) {
@@ -289,8 +388,12 @@ class _CwGateState extends State<CwGate> {
       }
       setState(() {
         _busy = false;
-        _error = error.message;
+        _error = null;
       });
+      await _showErrorPopup(
+        error.message,
+        messageKey: const Key('cw-pair-error'),
+      );
     }
   }
 
@@ -329,7 +432,10 @@ class _CwGateState extends State<CwGate> {
       return;
     }
     if (pairingPin.trim().length < 4) {
-      setState(() => _error = 'Isi PIN pairing dari Admin (4-6 angka).');
+      await _showErrorPopup(
+        'Isi PIN pairing dari Admin (4-6 angka).',
+        messageKey: const Key('cw-pair-error'),
+      );
       return;
     }
     setState(() {
@@ -338,9 +444,7 @@ class _CwGateState extends State<CwGate> {
       _notice = null;
     });
     try {
-      final bytes = await service.exportResponse(
-        pairingPin: pairingPin.trim(),
-      );
+      final bytes = await service.exportResponse(pairingPin: pairingPin.trim());
       final device = service.device();
       if (!mounted || device == null) {
         return;
@@ -364,16 +468,24 @@ class _CwGateState extends State<CwGate> {
       }
       setState(() {
         _busy = false;
-        _error = error.message;
+        _error = null;
       });
+      await _showErrorPopup(
+        error.message,
+        messageKey: const Key('cw-pair-error'),
+      );
     } on PairingFileIoException catch (error) {
       if (!mounted) {
         return;
       }
       setState(() {
         _busy = false;
-        _error = error.message;
+        _error = null;
       });
+      await _showErrorPopup(
+        error.message,
+        messageKey: const Key('cw-pair-error'),
+      );
     }
   }
 
@@ -391,7 +503,10 @@ class _CwGateState extends State<CwGate> {
         bytes: Uint8List.fromList(paired.responseBytes),
       );
     } on PairingFileIoException catch (error) {
-      setState(() => _error = error.message);
+      await _showErrorPopup(
+        error.message,
+        messageKey: const Key('cw-pair-error'),
+      );
       return;
     }
     if (path == null || !mounted) {
@@ -415,38 +530,49 @@ class _CwGateState extends State<CwGate> {
       _busy = true;
       _error = null;
     });
+    String? failure;
     try {
       final check = await service.verifyPin(staffId: staffId, pin: pin);
-      final staff = service.staff().where((row) => row.id == staffId).firstOrNull;
+      final staff = service
+          .staff()
+          .where((row) => row.id == staffId)
+          .firstOrNull;
       if (!mounted) {
         return;
       }
-      setState(() {
-        _busy = false;
-        switch (check.outcome) {
-          case CwPinOutcome.verified:
-            _staff = staff;
-            _stage = _CwStage.home;
-            _error = null;
-          case CwPinOutcome.locked:
-            _error = 'PIN terkunci. Coba lagi setelah '
-                '${check.lockedUntil ?? 'beberapa menit'}.';
-          case CwPinOutcome.roleViolation:
-            _error = 'Petugas ini bukan untuk peran berkas aktif.';
-          case CwPinOutcome.notConfigured:
-            _error = 'PIN petugas belum diatur di perangkat ini.';
-          case CwPinOutcome.rejected:
-            _error = 'PIN salah. Percobaan ke-${check.failedAttempts}.';
-        }
-      });
+      if (check.outcome == CwPinOutcome.verified) {
+        setState(() {
+          _busy = false;
+          _staff = staff;
+          _stage = _CwStage.home;
+          _error = null;
+        });
+        return;
+      }
+      failure = switch (check.outcome) {
+        CwPinOutcome.verified => null,
+        CwPinOutcome.locked =>
+          'PIN terkunci. Coba lagi setelah '
+              '${check.lockedUntil ?? 'beberapa menit'}.',
+        CwPinOutcome.roleViolation =>
+          'Petugas ini bukan untuk peran berkas aktif.',
+        CwPinOutcome.notConfigured => 'PIN petugas belum diatur di sini.',
+        CwPinOutcome.rejected =>
+          'PIN salah. Percobaan ke-${check.failedAttempts}.',
+      };
     } on CwDeviceServiceException catch (error) {
-      if (!mounted) {
-        return;
-      }
-      setState(() {
-        _busy = false;
-        _error = error.message;
-      });
+      failure = error.message;
+    }
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _busy = false;
+      _error = null;
+      _pinErrorTick++;
+    });
+    if (failure != null) {
+      await _showErrorPopup(failure, messageKey: const Key('cw-login-error'));
     }
   }
 
@@ -481,8 +607,12 @@ class _CwGateState extends State<CwGate> {
       }
       setState(() {
         _busy = false;
-        _error = error.message;
+        _error = null;
       });
+      await _showErrorPopup(
+        error.message,
+        messageKey: const Key('cw-login-error'),
+      );
     }
   }
 
@@ -498,8 +628,9 @@ class _CwGateState extends State<CwGate> {
       return;
     }
     if (_staff?.id == staff.id) {
-      setState(
-        () => _error = 'Keluar dari sesi ${staff.name} dulu sebelum dihapus.',
+      await _showErrorPopup(
+        'Keluar dari sesi ${staff.name} dulu sebelum dihapus.',
+        messageKey: const Key('cw-pair-error'),
       );
       return;
     }
@@ -541,8 +672,12 @@ class _CwGateState extends State<CwGate> {
       }
       setState(() {
         _busy = false;
-        _error = error.message;
+        _error = null;
       });
+      await _showErrorPopup(
+        error.message,
+        messageKey: const Key('cw-pair-error'),
+      );
     }
   }
 
@@ -612,16 +747,24 @@ class _CwGateState extends State<CwGate> {
       }
       setState(() {
         _busy = false;
-        _error = error.message;
+        _error = null;
       });
+      await _showErrorPopup(
+        error.message,
+        messageKey: const Key('cw-pair-error'),
+      );
     } on Object {
       if (!mounted) {
         return;
       }
       setState(() {
         _busy = false;
-        _error = 'Perangkat tidak dapat diputuskan. Coba lagi.';
+        _error = null;
       });
+      await _showErrorPopup(
+        'Perangkat tidak dapat diputuskan. Coba lagi.',
+        messageKey: const Key('cw-pair-error'),
+      );
     }
   }
 
@@ -632,6 +775,36 @@ class _CwGateState extends State<CwGate> {
       _notice = null;
       _stage = _CwStage.login;
     });
+  }
+
+  /// Membuka layar POS Kasir atau Gudang di atas beranda.
+  Future<void> _openPos() async {
+    final temp = _temp;
+    final staff = _staff;
+    if (temp == null || staff == null || _busy) {
+      return;
+    }
+    final role = _role ?? 'cashier';
+    final facade = CwPosFacade(temp: temp);
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => role == 'warehouse'
+            ? CwWarehouseScreen(
+                facade: facade,
+                staffId: staff.id,
+                staffName: staff.name,
+              )
+            : CwPosScreen(
+                facade: facade,
+                staffId: staff.id,
+                staffName: staff.name,
+              ),
+      ),
+    );
+    if (!mounted) {
+      return;
+    }
+    setState(() {});
   }
 
   void _lock() {
@@ -666,15 +839,14 @@ class _CwGateState extends State<CwGate> {
           needsPassword: _needsPassword,
           isNewFile: _isNewFile,
           busy: _busy,
-          error: _error,
-          onUnlock: _openTemp,
+          onUnlock: ({String? password}) =>
+              _openTemp(password: password, verifyDevice: true),
           onBack: () => setState(() => _stage = _CwStage.role),
         );
       case _CwStage.pairing:
         return _PairingScreen(
           role: _role ?? 'cashier',
           busy: _busy,
-          error: _error,
           notice: _notice,
           existing: _service?.device(),
           paired: _paired,
@@ -691,7 +863,7 @@ class _CwGateState extends State<CwGate> {
           role: _role ?? 'cashier',
           staff: _service?.staff() ?? const [],
           busy: _busy,
-          error: _error,
+          pinErrorTick: _pinErrorTick,
           notice: _notice,
           onLogin: _login,
           onCreatePin: _createPersonalPin,
@@ -706,6 +878,7 @@ class _CwGateState extends State<CwGate> {
           deviceCode: device?.deviceCode ?? '',
           catalogVersion: _service?.catalogVersion() ?? '0',
           sessionMinutes: _service?.sessionPolicy().timeoutMinutes ?? 15,
+          onOpen: _openPos,
           onSync: () => _openPairing(returnStage: _CwStage.home),
           onSwitchStaff: _switchStaff,
           onLock: _lock,
@@ -749,8 +922,7 @@ class _RoleScreen extends StatelessWidget {
               padding: const EdgeInsets.all(16),
               children: [
                 const Text(
-                  'Pilih peran perangkat. Setiap peran punya berkas data '
-                  'terpisah; ganti peran menutup berkas yang aktif.',
+                  'Pilih peran. Tiap peran punya berkas data sendiri.',
                 ),
                 const SizedBox(height: 16),
                 FilledButton.icon(
@@ -769,10 +941,10 @@ class _RoleScreen extends StatelessWidget {
                 const SizedBox(height: 16),
                 Text(
                   needsPassword
-                      ? 'Perangkat ini membuka berkas dengan kata sandi perangkat '
-                            '(C&W), bukan kata sandi database/admin O&A.'
-                      : 'Berkas dibuka dengan Keystore perangkat; tidak ada kata '
-                            'sandi database O&A yang dipakai di sini.',
+                      ? 'Berkas dibuka dengan kata sandi perangkat C&W, bukan '
+                            'kata sandi O&A.'
+                      : 'Berkas dibuka dengan Keystore perangkat, tanpa kata '
+                            'sandi O&A.',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               ],
@@ -790,7 +962,6 @@ class _UnlockScreen extends StatefulWidget {
     required this.needsPassword,
     required this.isNewFile,
     required this.busy,
-    required this.error,
     required this.onUnlock,
     required this.onBack,
   });
@@ -799,7 +970,6 @@ class _UnlockScreen extends StatefulWidget {
   final bool needsPassword;
   final bool isNewFile;
   final bool busy;
-  final String? error;
   final Future<void> Function({String? password}) onUnlock;
   final VoidCallback onBack;
 
@@ -830,15 +1000,11 @@ class _UnlockScreenState extends State<_UnlockScreen> {
     final password = _password.text;
     if (widget.isNewFile) {
       if (password.length < 8) {
-        setState(
-          () => _formError = 'Kata sandi perangkat minimal 8 karakter.',
-        );
+        setState(() => _formError = 'Kata sandi perangkat minimal 8 karakter.');
         return;
       }
       if (password != _confirm.text) {
-        setState(
-          () => _formError = 'Ulangi kata sandi perangkat dengan sama.',
-        );
+        setState(() => _formError = 'Ulangi kata sandi perangkat dengan sama.');
         return;
       }
     } else if (password.isEmpty) {
@@ -872,19 +1038,20 @@ class _UnlockScreenState extends State<_UnlockScreen> {
               shrinkWrap: true,
               padding: const EdgeInsets.all(16),
               children: [
-                const Text(
-                  'Berkas peran ini terenkripsi SQLCipher dengan kunci perangkat '
-                  'sendiri (PBKDF2-HMAC-SHA256 600.000 iterasi + salt per berkas). '
-                  'Kata sandi perangkat C&W ini terpisah dari kata sandi '
-                  'database/admin O&A — jangan pakai kata sandi yang sama.',
+                Text(
+                  widget.needsPassword
+                      ? 'Berkas ${_roleLabel(widget.role)} dikunci kata sandi '
+                            'perangkat C&W, beda dari kata sandi O&A.'
+                      : 'Berkas ${_roleLabel(widget.role)} dibuka dengan '
+                            'Keystore perangkat ini.',
                 ),
                 const SizedBox(height: 16),
                 if (!widget.needsPassword)
                   FilledButton.icon(
                     key: const Key('cw-unlock-keystore'),
                     onPressed: widget.busy ? null : () => widget.onUnlock(),
-                    icon: const Icon(Icons.fingerprint),
-                    label: const Text('Buka dengan Keystore'),
+                    icon: const Icon(Icons.key_outlined),
+                    label: const Text('Buka Berkas'),
                   )
                 else ...[
                   if (isNew) ...[
@@ -925,16 +1092,6 @@ class _UnlockScreenState extends State<_UnlockScreen> {
                     label: Text(isNew ? 'Buat & Buka Berkas' : 'Buka berkas'),
                   ),
                 ],
-                if (widget.error != null) ...[
-                  const SizedBox(height: 12),
-                  Text(
-                    widget.error!,
-                    key: const Key('cw-unlock-error'),
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
-                    ),
-                  ),
-                ],
                 if (_formError != null) ...[
                   const SizedBox(height: 12),
                   Text(
@@ -958,7 +1115,6 @@ class _PairingScreen extends StatefulWidget {
   const _PairingScreen({
     required this.role,
     required this.busy,
-    required this.error,
     required this.notice,
     required this.existing,
     required this.paired,
@@ -973,7 +1129,6 @@ class _PairingScreen extends StatefulWidget {
 
   final String role;
   final bool busy;
-  final String? error;
   final String? notice;
   final CwDeviceSummary? existing;
   final CwPairingSummary? paired;
@@ -1009,7 +1164,9 @@ class _PairingScreenState extends State<_PairingScreen> {
     final alreadyPaired = existing != null;
     return Scaffold(
       appBar: AppBar(
-        title: Text(alreadyPaired ? 'Sinkronisasi Perangkat' : 'Pasangkan Perangkat'),
+        title: Text(
+          alreadyPaired ? 'Sinkronisasi Perangkat' : 'Pasangkan Perangkat',
+        ),
         leading: IconButton(
           key: const Key('cw-pair-back'),
           onPressed: widget.onBack,
@@ -1025,15 +1182,11 @@ class _PairingScreenState extends State<_PairingScreen> {
               children: [
                 Text(
                   alreadyPaired
-                      ? 'Perangkat ini sudah terpasang. Impor undangan terbaru '
-                            'dari aplikasi Pemilik/Admin untuk menambah staf '
-                            'resmi atau memperbarui batas sesi tanpa mengubah '
-                            'identitas perangkat.'
-                      : 'Berkas ${_roleLabel(widget.role)} ini belum '
-                            'dipasangkan ke toko. Impor berkas undangan dari '
-                            'Menu Audit/Sinkronisasi Data aplikasi '
-                            'Pemilik/Admin, lalu masukkan PIN pairing yang '
-                            'Admin buat.',
+                      ? 'Impor undangan terbaru dari Pemilik/Admin untuk '
+                            'memperbarui staf dan batas sesi.'
+                      : 'Berkas ${_roleLabel(widget.role)} belum dipasangkan. '
+                            'Impor undangan dari Pemilik/Admin, lalu isi PIN '
+                            'pairing.',
                 ),
                 const SizedBox(height: 12),
                 if (device == null) ...[
@@ -1048,8 +1201,8 @@ class _PairingScreenState extends State<_PairingScreen> {
                     ),
                   ),
                   const Text(
-                    'PIN pairing hanya untuk impor/ekspor berkas pairing. '
-                    'Nanti setiap petugas membuat PIN pribadi sendiri.',
+                    'PIN pairing hanya untuk impor/ekspor berkas. PIN pribadi '
+                    'dibuat tiap petugas.',
                   ),
                   const SizedBox(height: 8),
                   FilledButton.icon(
@@ -1114,9 +1267,8 @@ class _PairingScreenState extends State<_PairingScreen> {
                           ),
                           const SizedBox(height: 4),
                           const Text(
-                            'Pilih berkas undangan terbaru dari Admin, isi PIN '
-                            'pairing yang menyertainya, lalu impor. Staf baru '
-                            'langsung muncul di daftar login.',
+                            'Pilih berkas undangan, isi PIN pairing-nya, lalu '
+                            'impor.',
                           ),
                           const SizedBox(height: 8),
                           TextField(
@@ -1139,9 +1291,8 @@ class _PairingScreenState extends State<_PairingScreen> {
                           ),
                           const SizedBox(height: 8),
                           const Text(
-                            'Berkas balasan hanya perlu diekspor ulang bila '
-                            'Admin meminta. PIN pairing berbeda dari PIN '
-                            'pribadi staf.',
+                            'Ekspor ulang berkas balasan hanya bila Admin '
+                            'meminta.',
                           ),
                           const SizedBox(height: 4),
                           OutlinedButton.icon(
@@ -1170,10 +1321,8 @@ class _PairingScreenState extends State<_PairingScreen> {
                             ),
                             const SizedBox(height: 4),
                             const Text(
-                              'Menghapus petugas di sini hanya berlaku untuk '
-                              'perangkat ini. Kelola Staf di O&A tidak '
-                              'berubah; undangan berikutnya bisa membawa '
-                              'petugas itu kembali dengan PIN baru.',
+                              'Hanya berlaku di perangkat ini; undangan '
+                              'berikutnya bisa membawa petugas kembali.',
                             ),
                             if (widget.staff.isEmpty)
                               const Padding(
@@ -1194,9 +1343,7 @@ class _PairingScreenState extends State<_PairingScreen> {
                                         : '${_roleLabel(row.role)} • PIN siap',
                                   ),
                                   trailing: TextButton(
-                                    key: Key(
-                                      'cw-pair-staff-delete-${row.id}',
-                                    ),
+                                    key: Key('cw-pair-staff-delete-${row.id}'),
                                     onPressed: widget.busy
                                         ? null
                                         : () => widget.onDeleteStaff(row),
@@ -1220,11 +1367,9 @@ class _PairingScreenState extends State<_PairingScreen> {
                             ),
                             const SizedBox(height: 4),
                             const Text(
-                              'Identitas perangkat, kunci tanda tangan, dan '
-                              'berkas data C&W di perangkat ini dihapus. '
-                              'Transaksi yang belum dikirim ke O&A ikut '
-                              'hilang. Perangkat harus dipasangkan ulang '
-                              'dengan undangan baru.',
+                              'Identitas, kunci tanda tangan, dan berkas C&W '
+                              'di perangkat ini dihapus. Transaksi yang belum '
+                              'terkirim ikut hilang.',
                             ),
                             const SizedBox(height: 8),
                             OutlinedButton.icon(
@@ -1249,14 +1394,6 @@ class _PairingScreenState extends State<_PairingScreen> {
                     style: TextStyle(color: theme.colorScheme.primary),
                   ),
                 ],
-                if (widget.error != null) ...[
-                  const SizedBox(height: 12),
-                  Text(
-                    widget.error!,
-                    key: const Key('cw-pair-error'),
-                    style: TextStyle(color: theme.colorScheme.error),
-                  ),
-                ],
               ],
             ),
           ),
@@ -1271,7 +1408,7 @@ class _LoginScreen extends StatefulWidget {
     required this.role,
     required this.staff,
     required this.busy,
-    required this.error,
+    required this.pinErrorTick,
     required this.notice,
     required this.onLogin,
     required this.onCreatePin,
@@ -1282,13 +1419,12 @@ class _LoginScreen extends StatefulWidget {
   final String role;
   final List<CwLocalStaff> staff;
   final bool busy;
-  final String? error;
+
+  /// Naik setiap PIN ditolak, supaya titik PIN bergetar lalu kosong.
+  final int pinErrorTick;
   final String? notice;
   final Future<void> Function(String staffId, String pin) onLogin;
-  final Future<void> Function({
-    required String staffId,
-    required String pin,
-  })
+  final Future<void> Function({required String staffId, required String pin})
   onCreatePin;
   final VoidCallback onSync;
   final VoidCallback onBack;
@@ -1297,13 +1433,26 @@ class _LoginScreen extends StatefulWidget {
   State<_LoginScreen> createState() => _LoginScreenState();
 }
 
-class _LoginScreenState extends State<_LoginScreen> {
-  static final RegExp _pinPattern = RegExp(r'^[0-9]{4,6}$');
+enum _LoginStep { staff, pin, confirm }
 
+class _LoginScreenState extends State<_LoginScreen> {
   final _pin = TextEditingController();
   final _confirm = TextEditingController();
+  _LoginStep _step = _LoginStep.staff;
   String? _selectedStaffId;
   String? _formError;
+  bool _autoSubmitted = false;
+  PinDotFieldStatus _pinStatus = PinDotFieldStatus.idle;
+  PinDotFieldStatus _confirmStatus = PinDotFieldStatus.idle;
+
+  @override
+  void didUpdateWidget(covariant _LoginScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.pinErrorTick != oldWidget.pinErrorTick &&
+        _step == _LoginStep.pin) {
+      setState(() => _pinStatus = PinDotFieldStatus.error);
+    }
+  }
 
   @override
   void dispose() {
@@ -1321,46 +1470,136 @@ class _LoginScreenState extends State<_LoginScreen> {
     return null;
   }
 
+  String? get _visibleError => _formError;
+
+  void _select(CwLocalStaff staff) {
+    setState(() {
+      _selectedStaffId = staff.id;
+      _step = _LoginStep.pin;
+      _pin.clear();
+      _confirm.clear();
+      _formError = null;
+      _pinStatus = PinDotFieldStatus.idle;
+      _confirmStatus = PinDotFieldStatus.idle;
+      _autoSubmitted = false;
+    });
+  }
+
+  void _backToStaff() {
+    setState(() {
+      _step = _LoginStep.staff;
+      _selectedStaffId = null;
+      _pin.clear();
+      _confirm.clear();
+      _formError = null;
+      _pinStatus = PinDotFieldStatus.idle;
+      _confirmStatus = PinDotFieldStatus.idle;
+      _autoSubmitted = false;
+    });
+  }
+
+  /// Auto-submit hanya pada 6 digit; PIN 4-5 digit memakai tombol Masuk.
+  void _onPinChanged(String value) {
+    if (_pinStatus == PinDotFieldStatus.error) {
+      setState(() => _pinStatus = PinDotFieldStatus.idle);
+    }
+    if (value.length < 6) {
+      _autoSubmitted = false;
+      return;
+    }
+    if (_autoSubmitted || widget.busy) {
+      return;
+    }
+    _autoSubmitted = true;
+    _submit();
+  }
+
+  void _onConfirmChanged(String value) {
+    if (value.length < 6) {
+      _autoSubmitted = false;
+      return;
+    }
+    if (_autoSubmitted || widget.busy) {
+      return;
+    }
+    _autoSubmitted = true;
+    _submit();
+  }
+
   void _submit() {
     final selected = _selected;
     if (selected == null) {
-      setState(() => _formError = 'Pilih petugas shift dulu.');
+      setState(() => _step = _LoginStep.staff);
       return;
     }
     final pin = _pin.text.trim();
-    if (!_pinPattern.hasMatch(pin)) {
-      setState(() => _formError = 'PIN harus 4-6 digit angka.');
+    if (selected.needsPin) {
+      if (_step == _LoginStep.pin) {
+        if (pin.length < 6) {
+          setState(() => _formError = 'PIN pribadi baru harus 6 angka.');
+          return;
+        }
+        setState(() {
+          _formError = null;
+          _step = _LoginStep.confirm;
+          _confirm.clear();
+          _autoSubmitted = false;
+        });
+        return;
+      }
+      final confirm = _confirm.text.trim();
+      if (confirm != pin) {
+        setState(() {
+          _formError = 'Ulangi PIN pribadi dengan tepat.';
+          _step = _LoginStep.pin;
+          _pinStatus = PinDotFieldStatus.error;
+          _confirmStatus = PinDotFieldStatus.idle;
+          _confirm.clear();
+          _autoSubmitted = false;
+        });
+        return;
+      }
+      setState(() {
+        _formError = null;
+        _confirmStatus = PinDotFieldStatus.success;
+      });
+      widget.onCreatePin(staffId: selected.id, pin: pin);
       return;
     }
-    if (selected.needsPin && pin != _confirm.text.trim()) {
-      setState(() => _formError = 'Ulangi PIN pribadi dengan tepat.');
+    if (pin.length < 4) {
+      setState(() => _formError = 'PIN minimal 4 angka.');
       return;
     }
     setState(() => _formError = null);
-    if (selected.needsPin) {
-      widget.onCreatePin(staffId: selected.id, pin: pin);
-    } else {
-      widget.onLogin(selected.id, pin);
-    }
+    widget.onLogin(selected.id, pin);
   }
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final staff = widget.staff;
     final selected = _selected;
-    final needsPin = selected?.needsPin ?? false;
+    final inPinStep = selected != null && _step != _LoginStep.staff;
     return Scaffold(
       appBar: AppBar(
-        title: Text('Masuk ${_roleLabel(widget.role)}'),
+        title: Text(
+          selected == null || _step == _LoginStep.staff
+              ? 'Masuk ${_roleLabel(widget.role)}'
+              : 'PIN ${selected.name}',
+        ),
         leading: IconButton(
           key: const Key('cw-login-back'),
-          onPressed: widget.onBack,
+          onPressed: widget.busy
+              ? null
+              : inPinStep
+              ? _backToStaff
+              : widget.onBack,
           icon: const Icon(Icons.arrow_back),
         ),
         actions: [
           IconButton(
             key: const Key('cw-login-sync'),
-            tooltip: 'Sinkronisasi / undangan perangkat',
+            tooltip: 'Sinkronisasi perangkat',
             onPressed: widget.busy ? null : widget.onSync,
             icon: const Icon(Icons.sync),
           ),
@@ -1375,117 +1614,152 @@ class _LoginScreenState extends State<_LoginScreen> {
               children: [
                 if (staff.isEmpty)
                   const Text(
-                    'Roster staf belum ada di berkas ini. Pasangkan ulang '
-                    'perangkat dengan undangan baru dari Menu Audit.',
+                    'Belum ada petugas. Impor undangan dari O&A lewat '
+                    'Sinkronisasi.',
                   )
-                else ...[
-                  Text(
-                    'Pilih petugas shift (staf resmi Kelola Staf)',
-                    style: Theme.of(context).textTheme.titleMedium,
+                else if (selected == null || _step == _LoginStep.staff)
+                  _buildStaffList(context, staff)
+                else
+                  _buildPinStep(context, selected),
+                if (!inPinStep) ...[
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    key: const Key('cw-login-import-invitation'),
+                    onPressed: widget.busy ? null : widget.onSync,
+                    icon: const Icon(Icons.file_download_outlined),
+                    label: const Text('Sinkronisasi / Undangan'),
                   ),
-                  for (final row in staff)
-                    ListTile(
-                      key: Key('cw-staff-${row.id}'),
-                      selected: _selectedStaffId == row.id,
-                      leading: Icon(
-                        _selectedStaffId == row.id
-                            ? Icons.radio_button_checked
-                            : Icons.radio_button_unchecked,
-                      ),
-                      title: Text(row.name),
-                      subtitle: Text(
-                        row.needsPin
-                            ? '${_roleLabel(row.role)} • PIN belum dibuat'
-                            : '${_roleLabel(row.role)} • PIN siap',
-                      ),
-                      onTap: () => setState(() {
-                        _selectedStaffId = row.id;
-                        _pin.clear();
-                        _confirm.clear();
-                        _formError = null;
-                      }),
-                    ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    key: const Key('cw-pin'),
-                    controller: _pin,
-                    obscureText: true,
-                    keyboardType: TextInputType.number,
-                    maxLength: 6,
-                    decoration: InputDecoration(
-                      labelText: needsPin
-                          ? 'Buat PIN pribadi (4-6 angka)'
-                          : 'PIN pribadi petugas',
-                    ),
-                  ),
-                  if (needsPin) ...[
-                    TextField(
-                      key: const Key('cw-pin-confirm'),
-                      controller: _confirm,
-                      obscureText: true,
-                      keyboardType: TextInputType.number,
-                      maxLength: 6,
-                      decoration: const InputDecoration(
-                        labelText: 'Ulangi PIN pribadi',
-                      ),
-                    ),
-                    const Text(
-                      'PIN pribadi harus BERBEDA dari PIN pairing undangan. '
-                      'PIN ini dipakai petugas untuk masuk setiap shift.',
+                  if (widget.notice != null) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      widget.notice!,
+                      key: const Key('cw-login-notice'),
+                      style: TextStyle(color: theme.colorScheme.primary),
                     ),
                   ],
-                  const SizedBox(height: 12),
-                  FilledButton.icon(
-                    key: Key(needsPin ? 'cw-create-pin' : 'cw-login'),
-                    onPressed: widget.busy || selected == null ? null : _submit,
-                    icon: Icon(needsPin ? Icons.pin : Icons.login),
-                    label: Text(needsPin ? 'Buat PIN pribadi' : 'Masuk'),
-                  ),
-                ],
-                const SizedBox(height: 16),
-                const Divider(),
-                const SizedBox(height: 8),
-                OutlinedButton.icon(
-                  key: const Key('cw-login-import-invitation'),
-                  onPressed: widget.busy ? null : widget.onSync,
-                  icon: const Icon(Icons.file_download_outlined),
-                  label: const Text('Terima Paket Undangan / Sync Data'),
-                ),
-                if (widget.notice != null) ...[
-                  const SizedBox(height: 12),
-                  Text(
-                    widget.notice!,
-                    key: const Key('cw-login-notice'),
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.primary,
-                    ),
-                  ),
-                ],
-                if (widget.error != null) ...[
-                  const SizedBox(height: 12),
-                  Text(
-                    widget.error!,
-                    key: const Key('cw-login-error'),
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
-                    ),
-                  ),
-                ],
-                if (_formError != null) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    _formError!,
-                    key: const Key('cw-login-form-error'),
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
-                    ),
-                  ),
                 ],
               ],
             ),
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildStaffList(BuildContext context, List<CwLocalStaff> staff) {
+    final theme = Theme.of(context);
+    return Column(
+      key: const Key('cw-login-staff-step'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'Siapa yang bertugas?',
+          style: theme.textTheme.titleMedium,
+          textAlign: TextAlign.center,
+        ),
+        const SizedBox(height: 12),
+        for (final row in staff)
+          Card(
+            child: ListTile(
+              key: Key('cw-staff-${row.id}'),
+              leading: CircleAvatar(
+                child: Text(row.name.isEmpty ? '?' : row.name.substring(0, 1)),
+              ),
+              title: Text(row.name),
+              subtitle: Text(
+                row.needsPin
+                    ? '${_roleLabel(row.role)} • PIN belum dibuat'
+                    : _roleLabel(row.role),
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: widget.busy ? null : () => _select(row),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildPinStep(BuildContext context, CwLocalStaff staff) {
+    final theme = Theme.of(context);
+    final creating = staff.needsPin;
+    final confirming = creating && _step == _LoginStep.confirm;
+    final error = _visibleError;
+    return Column(
+      key: const Key('cw-login-pin-step'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          confirming ? 'Ulangi PIN baru' : 'Masukkan PIN',
+          style: theme.textTheme.titleMedium,
+          textAlign: TextAlign.center,
+        ),
+        const SizedBox(height: 4),
+        Text(
+          confirming
+              ? 'Ketik ulang 6 angka yang sama.'
+              : creating
+              ? 'Buat PIN pribadi 6 angka.'
+              : 'PIN 4-6 angka.',
+          style: theme.textTheme.bodySmall,
+          textAlign: TextAlign.center,
+        ),
+        const SizedBox(height: 12),
+        if (confirming)
+          PinDotField(
+            controller: _confirm,
+            fieldKey: const Key('cw-pin-confirm'),
+            status: _confirmStatus,
+            enabled: !widget.busy,
+            autofocus: true,
+            onChanged: _onConfirmChanged,
+            onSubmitted: (_) => _submit(),
+          )
+        else
+          PinDotField(
+            controller: _pin,
+            fieldKey: const Key('cw-pin'),
+            status: _pinStatus,
+            enabled: !widget.busy,
+            autofocus: true,
+            onChanged: _onPinChanged,
+            onSubmitted: (_) => _submit(),
+          ),
+        if (error != null) ...[
+          const SizedBox(height: 8),
+          Text(
+            error,
+            key: const Key('cw-login-form-error'),
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.error,
+            ),
+            textAlign: TextAlign.center,
+          ),
+        ],
+        if (widget.busy) ...[
+          const SizedBox(height: 8),
+          const LinearProgressIndicator(),
+        ],
+        const SizedBox(height: 16),
+        FilledButton.icon(
+          key: Key(confirming ? 'cw-pin-confirm-submit' : 'cw-login'),
+          onPressed: widget.busy ? null : _submit,
+          icon: Icon(confirming ? Icons.check : Icons.login),
+          label: Text(
+            confirming
+                ? 'Simpan PIN'
+                : creating
+                ? 'Lanjut'
+                : 'Masuk',
+          ),
+        ),
+        const SizedBox(height: 8),
+        TextButton.icon(
+          key: const Key('cw-pin-back'),
+          onPressed: widget.busy ? null : _backToStaff,
+          icon: const Icon(Icons.person_search),
+          label: const Text('Pilih petugas lain'),
+        ),
+      ],
     );
   }
 }
@@ -1497,6 +1771,7 @@ class _HomeScreen extends StatelessWidget {
     required this.deviceCode,
     required this.catalogVersion,
     required this.sessionMinutes,
+    required this.onOpen,
     required this.onSync,
     required this.onSwitchStaff,
     required this.onLock,
@@ -1507,6 +1782,7 @@ class _HomeScreen extends StatelessWidget {
   final String deviceCode;
   final String catalogVersion;
   final int sessionMinutes;
+  final VoidCallback onOpen;
   final VoidCallback onSync;
   final VoidCallback onSwitchStaff;
   final VoidCallback onLock;
@@ -1561,12 +1837,32 @@ class _HomeScreen extends StatelessWidget {
                 const SizedBox(height: 12),
                 Card(
                   child: ListTile(
+                    key: const Key('cw-home-open-pos'),
+                    leading: Icon(
+                      role == 'warehouse'
+                          ? Icons.inventory_2_outlined
+                          : Icons.point_of_sale,
+                    ),
+                    title: Text(
+                      role == 'warehouse' ? 'Buka Gudang' : 'Buka Kasir',
+                    ),
+                    subtitle: Text(
+                      role == 'warehouse'
+                          ? 'Katalog, stok masuk, usul barang baru.'
+                          : 'Cari barang, bayar, void hari ini.',
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: onOpen,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Card(
+                  child: ListTile(
                     key: const Key('cw-home-sync'),
                     leading: const Icon(Icons.sync),
                     title: const Text('Sinkronisasi Data'),
                     subtitle: const Text(
-                      'Terima undangan terbaru, tambah staf, atau ekspor ulang '
-                      'berkas balasan.',
+                      'Impor undangan, kelola staf, ekspor balasan.',
                     ),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: onSync,
@@ -1574,9 +1870,8 @@ class _HomeScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 12),
                 const Text(
-                  'Layar kasir/Gudang memakai katalog hasil sinkron dari O&A. '
-                  'Transaksi ditulis ke berkas temp dan diantar lewat berkas '
-                  'amplop saat Tutup Buku.',
+                  'Katalog berasal dari O&A. Transaksi tersimpan lokal sampai '
+                  'Tutup Buku.',
                 ),
               ],
             ),
@@ -1604,10 +1899,7 @@ class _ErrorScreen extends StatelessWidget {
             children: [
               Text(message, textAlign: TextAlign.center),
               const SizedBox(height: 12),
-              FilledButton(
-                onPressed: onRetry,
-                child: const Text('Coba lagi'),
-              ),
+              FilledButton(onPressed: onRetry, child: const Text('Coba lagi')),
             ],
           ),
         ),

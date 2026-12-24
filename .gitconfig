@@ -1,0 +1,13 @@
+[guitool "Rebase"]
+    cmd = git rebase $REVISION
+    revprompt = yes
+
+[guitool "Rebase interactive"]
+    cmd = git rebase -i $REVISION
+    revprompt = yes
+
+[guitool "Rebase continue"]
+    cmd = git rebase --continue
+
+[guitool "Rebase abort"]
+    cmd = git rebase --abort

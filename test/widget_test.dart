@@ -143,13 +143,13 @@ void main() {
       // Halaman penuh tawaran #1 sudah tampil; beranda belum dibuka.
       expect(find.byKey(const Key('fast-unlock-offer-page')), findsOneWidget);
       expect(find.byKey(const Key('fast-unlock-offer-dialog')), findsNothing);
-      expect(find.text('Menu Utama'), findsNothing);
+      expect(find.byKey(const Key('home-menu-button')), findsNothing);
 
       await tester.tap(find.byKey(const Key('fast-unlock-offer-skip')));
       await tester.pumpAndSettle();
 
       expect(bootstrap.recordedChoices, <bool>[false]);
-      expect(find.text('Menu Utama'), findsOneWidget);
+      expect(find.byKey(const Key('home-menu-button')), findsOneWidget);
       expect(find.byKey(const Key('fast-unlock-offer-page')), findsNothing);
       expect(find.byKey(const Key('fast-unlock-offer-dialog')), findsNothing);
     },

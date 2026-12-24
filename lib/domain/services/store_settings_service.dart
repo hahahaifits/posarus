@@ -4,14 +4,17 @@
 /// DEK, password, PIN, dan recovery key tidak pernah dikembalikan dari sini.
 library;
 
-import '../../core/db/database.dart';
+import 'package:sqlite3/sqlite3.dart';
+
 import '../../core/crypto/pin_service.dart';
+import '../../core/db/database.dart';
 import '../../core/utils/clock.dart';
 import '../../core/utils/id_gen.dart';
 import '../../core/utils/invoice_gen.dart';
 import '../queries/query_support.dart';
 import 'app_bootstrap.dart';
 import 'diagnostic_log_service.dart';
+import 'receipt_template.dart';
 import 'service_support.dart';
 import 'session_guard.dart';
 import 'staff_pin_service.dart';
@@ -28,6 +31,15 @@ const String kSettingStorePhone = 'store_phone';
 
 /// Key `settings` opsional untuk catatan kaki struk.
 const String kSettingReceiptFooter = 'receipt_footer';
+
+/// Key `settings` opsional untuk alamat toko di struk.
+const String kSettingStoreAddress = 'store_address';
+
+/// Key `settings` opsional untuk email toko di struk.
+const String kSettingStoreEmail = 'store_email';
+
+/// Key `settings` opsional untuk tautan/website toko di struk.
+const String kSettingStoreLink = 'store_link';
 
 /// Key `settings` identitas perangkat.
 const String kSettingDeviceId = 'device_id';
@@ -226,7 +238,11 @@ final class StoreProfile {
     required this.storeName,
     required this.storeTimezone,
     required this.storePhone,
+    required this.storeAddress,
+    required this.storeEmail,
+    required this.storeLink,
     required this.receiptFooter,
+    required this.receiptTemplate,
     required this.deviceId,
     required this.schemaVersion,
     this.lastBackupAt,
@@ -242,8 +258,20 @@ final class StoreProfile {
   /// Nomor HP toko ternormalisasi `628...` atau string kosong.
   final String storePhone;
 
+  /// Alamat toko atau string kosong.
+  final String storeAddress;
+
+  /// Email toko atau string kosong.
+  final String storeEmail;
+
+  /// Tautan/website toko atau string kosong.
+  final String storeLink;
+
   /// Catatan kaki struk atau string kosong.
   final String receiptFooter;
+
+  /// Template struk: warna aksen, judul, dan urutan baris.
+  final ReceiptTemplate receiptTemplate;
 
   /// UUIDv7 lokal per perangkat.
   final String deviceId;
@@ -262,6 +290,15 @@ final class StoreProfile {
 
   /// True bila catatan kaki struk diisi.
   bool get hasReceiptFooter => receiptFooter.isNotEmpty;
+
+  /// Identitas toko yang dipakai templat struk.
+  StoreReceiptIdentity get receiptIdentity => StoreReceiptIdentity(
+    address: storeAddress,
+    phone: storePhone,
+    email: storeEmail,
+    link: storeLink,
+    footer: receiptFooter,
+  );
 }
 
 /// Kesalahan pengaturan dengan pesan aman untuk UI.
@@ -333,12 +370,21 @@ class StoreSettingsService {
     final db = session.database;
     final rows = selectQuery(
       db,
-      'SELECT "key", value FROM settings WHERE "key" IN (?, ?, ?, ?, ?, ?, ?)',
+      'SELECT "key", value FROM settings WHERE "key" IN '
+      '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       const <Object?>[
         kSettingStoreName,
         kSettingStoreTimezone,
         kSettingStorePhone,
+        kSettingStoreAddress,
+        kSettingStoreEmail,
+        kSettingStoreLink,
         kSettingReceiptFooter,
+        kSettingReceiptAccent,
+        kSettingReceiptTitle,
+        kSettingReceiptHeaderFields,
+        kSettingReceiptMetaOrder,
+        kSettingReceiptFooterFields,
         kSettingDeviceId,
         kSettingLastBackupAt,
         kSettingLastBackupFile,
@@ -367,7 +413,17 @@ class StoreSettingsService {
       storeName: (values[kSettingStoreName] ?? 'Toko').trim(),
       storeTimezone: values[kSettingStoreTimezone] ?? kDefaultStoreTimezone,
       storePhone: (values[kSettingStorePhone] ?? '').trim(),
+      storeAddress: (values[kSettingStoreAddress] ?? '').trim(),
+      storeEmail: (values[kSettingStoreEmail] ?? '').trim(),
+      storeLink: (values[kSettingStoreLink] ?? '').trim(),
       receiptFooter: values[kSettingReceiptFooter] ?? '',
+      receiptTemplate: ReceiptTemplate.fromValues(
+        accentColor: values[kSettingReceiptAccent],
+        title: values[kSettingReceiptTitle],
+        headerFields: values[kSettingReceiptHeaderFields],
+        metaOrder: values[kSettingReceiptMetaOrder],
+        footerFields: values[kSettingReceiptFooterFields],
+      ),
       deviceId: deviceId,
       schemaVersion: db.userVersion,
       lastBackupAt: lastAt,
@@ -512,6 +568,10 @@ class StoreSettingsService {
     required AppDataPaths paths,
     required String storePhone,
     required String receiptFooter,
+    String? storeAddress,
+    String? storeEmail,
+    String? storeLink,
+    ReceiptTemplate? template,
   }) async {
     requireCapability(session, Capability.manageStoreProfile);
     final normalizedPhone = normalizeStorePhone(storePhone);
@@ -521,6 +581,46 @@ class StoreSettingsService {
         'Catatan kaki struk maksimal 200 karakter.',
       );
     }
+    final normalizedAddress = storeAddress?.trim();
+    final normalizedEmail = storeEmail?.trim();
+    final normalizedLink = storeLink?.trim();
+    if (normalizedAddress != null &&
+        normalizedAddress.runes.length > kReceiptStoreFieldMaxLength) {
+      throw const SettingsValidationException(
+        'Alamat toko maksimal 120 karakter.',
+      );
+    }
+    if (normalizedEmail != null) {
+      if (normalizedEmail.runes.length > kReceiptStoreFieldMaxLength) {
+        throw const SettingsValidationException(
+          'Email toko maksimal 120 karakter.',
+        );
+      }
+      if (normalizedEmail.isNotEmpty &&
+          !RegExp(
+            r'^[^@\s]+@[^@\s]+\.[^@\s]+$',
+          ).hasMatch(normalizedEmail)) {
+        throw const SettingsValidationException(
+          'Email toko belum valid. Contoh: toko@contoh.com.',
+        );
+      }
+    }
+    if (normalizedLink != null) {
+      if (normalizedLink.runes.length > kReceiptStoreFieldMaxLength) {
+        throw const SettingsValidationException(
+          'Tautan toko maksimal 120 karakter.',
+        );
+      }
+      if (normalizedLink.isNotEmpty &&
+          !RegExp(r'^https?://\S+$').hasMatch(normalizedLink)) {
+        throw const SettingsValidationException(
+          'Tautan toko harus diawali http:// atau https://.',
+        );
+      }
+    }
+    final normalizedTemplate = template == null
+        ? null
+        : _validatedReceiptTemplate(template);
     final stopwatch = Stopwatch()..start();
     final updatedAt = _nowIso();
     final ids = _ids();
@@ -540,6 +640,41 @@ class StoreSettingsService {
           value: normalizedFooter,
           updatedAt: updatedAt,
         );
+        if (normalizedAddress != null) {
+          upsertSetting(
+            session.database,
+            ids: ids,
+            key: kSettingStoreAddress,
+            value: normalizedAddress,
+            updatedAt: updatedAt,
+          );
+        }
+        if (normalizedEmail != null) {
+          upsertSetting(
+            session.database,
+            ids: ids,
+            key: kSettingStoreEmail,
+            value: normalizedEmail,
+            updatedAt: updatedAt,
+          );
+        }
+        if (normalizedLink != null) {
+          upsertSetting(
+            session.database,
+            ids: ids,
+            key: kSettingStoreLink,
+            value: normalizedLink,
+            updatedAt: updatedAt,
+          );
+        }
+        if (normalizedTemplate != null) {
+          _writeReceiptTemplate(
+            session.database,
+            ids: ids,
+            template: normalizedTemplate,
+            updatedAt: updatedAt,
+          );
+        }
       });
     } on Object {
       throw const SettingsDataException(
@@ -551,7 +686,117 @@ class StoreSettingsService {
       schemaVersion: session.database.userVersion,
       stopwatch: stopwatch,
     );
+    final currentIdentity = session.receiptIdentity;
+    session.updateReceiptSettings(
+      template: normalizedTemplate,
+      identity: StoreReceiptIdentity(
+        address: normalizedAddress ?? currentIdentity.address,
+        phone: normalizedPhone,
+        email: normalizedEmail ?? currentIdentity.email,
+        link: normalizedLink ?? currentIdentity.link,
+        footer: normalizedFooter,
+      ),
+    );
     return readProfile(session: session, paths: paths);
+  }
+
+  /// Memvalidasi judul dan merapikan urutan baris struk tanpa duplikat.
+  ReceiptTemplate _validatedReceiptTemplate(ReceiptTemplate template) {
+    final title = template.title.trim();
+    if (title.isEmpty) {
+      throw const SettingsValidationException('Judul struk tidak boleh kosong.');
+    }
+    if (title.runes.length > kReceiptTitleMaxLength) {
+      throw const SettingsValidationException(
+        'Judul struk maksimal 40 karakter.',
+      );
+    }
+    return template.copyWith(
+      title: title,
+      headerFields: List<ReceiptHeaderField>.unmodifiable(
+        template.headerFields.toSet(),
+      ),
+      footerFields: List<ReceiptFooterField>.unmodifiable(
+        template.footerFields.toSet(),
+      ),
+    );
+  }
+
+  /// Menyimpan kustomisasi tampilan struk (warna, judul, urutan baris).
+  Future<StoreProfile> updateReceiptTemplate({
+    required AppSession session,
+    required AppDataPaths paths,
+    required ReceiptTemplate template,
+  }) async {
+    requireCapability(session, Capability.manageStoreProfile);
+    final normalized = _validatedReceiptTemplate(template);
+    final stopwatch = Stopwatch()..start();
+    final updatedAt = _nowIso();
+    final ids = _ids();
+    try {
+      session.database.inTransaction(() {
+        _writeReceiptTemplate(
+          session.database,
+          ids: ids,
+          template: normalized,
+          updatedAt: updatedAt,
+        );
+      });
+    } on Object {
+      throw const SettingsDataException(
+        'Kustomisasi struk gagal disimpan. Coba lagi.',
+      );
+    }
+    await _recordSettingsUpdate(
+      paths: paths,
+      schemaVersion: session.database.userVersion,
+      stopwatch: stopwatch,
+    );
+    session.updateReceiptSettings(template: normalized);
+    return readProfile(session: session, paths: paths);
+  }
+
+  void _writeReceiptTemplate(
+    Database db, {
+    required UuidV7Generator ids,
+    required ReceiptTemplate template,
+    required String updatedAt,
+  }) {
+    upsertSetting(
+      db,
+      ids: ids,
+      key: kSettingReceiptAccent,
+      value: template.accentColorValue,
+      updatedAt: updatedAt,
+    );
+    upsertSetting(
+      db,
+      ids: ids,
+      key: kSettingReceiptTitle,
+      value: template.title,
+      updatedAt: updatedAt,
+    );
+    upsertSetting(
+      db,
+      ids: ids,
+      key: kSettingReceiptHeaderFields,
+      value: template.headerFieldsValue,
+      updatedAt: updatedAt,
+    );
+    upsertSetting(
+      db,
+      ids: ids,
+      key: kSettingReceiptMetaOrder,
+      value: template.metaOrder.value,
+      updatedAt: updatedAt,
+    );
+    upsertSetting(
+      db,
+      ids: ids,
+      key: kSettingReceiptFooterFields,
+      value: template.footerFieldsValue,
+      updatedAt: updatedAt,
+    );
   }
 
   /// Batas sesi perangkat `C&W` (menit); baku 15 bila belum diatur.

@@ -201,6 +201,19 @@ final class DeviceRevocationSummary {
 }
 
 /// Facade Menu Audit dan Batch Closing.
+/// Ringkasan hapus permanen satu perangkat dari daftar hidup.
+final class DeviceDeletionSummary {
+  const DeviceDeletionSummary({
+    required this.deviceId,
+    required this.deviceCode,
+    required this.deletedAt,
+  });
+
+  final String deviceId;
+  final String deviceCode;
+  final String deletedAt;
+}
+
 class AuditService {
   AuditService({
     required this.session,
@@ -348,6 +361,30 @@ class AuditService {
         deviceId: result.deviceId,
         deviceCode: result.deviceCode,
         revokedAt: result.revokedAt,
+      );
+    } on SyncException catch (error) {
+      throw AuditServiceException(error.message);
+    } on CoreException catch (error) {
+      throw AuditServiceException(error.message);
+    }
+  }
+
+  /// Menghapus perangkat dari daftar hidup (soft delete, satu arah).
+  ///
+  /// Hanya untuk perangkat yang sudah dicabut atau undangan yang belum pernah
+  /// dipasangkan. Baris tetap disimpan sebagai riwayat paket/audit.
+  DeviceDeletionSummary deleteDevice(String deviceId) {
+    requireCapability(session, Capability.auditBatchClosing);
+    try {
+      final result = deletePairingDevice(
+        _db,
+        deviceId: deviceId,
+        clock: clock,
+      );
+      return DeviceDeletionSummary(
+        deviceId: result.deviceId,
+        deviceCode: result.deviceCode,
+        deletedAt: result.deletedAt,
       );
     } on SyncException catch (error) {
       throw AuditServiceException(error.message);

@@ -7,6 +7,13 @@ import 'package:kasir_app/core/crypto/kdf.dart';
 
 import '_helpers.dart';
 
+/// Iterasi kecil khusus tes perilaku pembungkusan kunci.
+///
+/// Kontrak produksi 600.000 iterasi diuji terpisah di `kdf_test.dart`.
+/// Dengan nilai ini tes tidak melewati batas waktu 30 detik saat seluruh suite
+/// berjalan paralel dan CPU sedang sibuk.
+const int _testIterations = 1000;
+
 AuthMeta _sampleMeta({int saltByte = 0x11}) {
   return AuthMeta(
     kdfParams: KdfParams(
@@ -41,6 +48,7 @@ void main() {
         adminPassword: 'admin-password',
         recoveryKey: 'RECOVERY-KEY-DEMO-1234567890',
         dek: dek,
+        iterations: _testIterations,
       );
       expect(meta.hasAdmin, isTrue);
       expect(meta.hasRecovery, isTrue);
@@ -64,6 +72,7 @@ void main() {
         adminPassword: 'old-password',
         recoveryKey: 'RECOVERY-KEY-DEMO-1234567890',
         dek: dek,
+        iterations: _testIterations,
       );
       final changed = await service.changePassword(
         meta: meta,
@@ -85,6 +94,7 @@ void main() {
           adminPassword: 'old-password',
           recoveryKey: 'RECOVERY-KEY-DEMO-1234567890',
           dek: dek,
+          iterations: _testIterations,
         );
         final changed = await service.changePassword(
           meta: meta,
@@ -105,6 +115,7 @@ void main() {
         adminPassword: 'old-password',
         recoveryKey: 'RECOVERY-KEY-DEMO-1234567890',
         dek: dek,
+        iterations: _testIterations,
       );
       final changed = await service.changePassword(
         meta: meta,
@@ -126,6 +137,7 @@ void main() {
         adminPassword: 'admin-password',
         recoveryKey: 'RECOVERY-KEY-DEMO-1234567890',
         dek: dek,
+        iterations: _testIterations,
       );
       final newDek = filled(kDerivedKeyLengthBytes, 0x55);
       final rotated = await service.rotateDek(
@@ -148,6 +160,7 @@ void main() {
         adminPassword: 'admin-password',
         recoveryKey: 'RECOVERY-KEY-DEMO-1234567890',
         dek: dek,
+        iterations: _testIterations,
       );
       await expectLater(
         service.unwrapDek(

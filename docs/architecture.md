@@ -101,7 +101,10 @@ Skema lengkap ada di `docs/schema_v2.sql`; ringkasannya di
 
 1. **Master** — `products`, `product_units`, `customers`, `staff_users`,
    `warehouses`, `settings`. `customers` sudah ada di skema, tetapi UI-nya
-   ditunda.
+   ditunda. Sejak skema **v006**, `staff_users` dan `paired_devices` memakai
+   hapus permanen lunak (`deleted_at` sekali isi): baris tetap tersimpan untuk
+   riwayat transaksi/audit, tidak muncul di UI, dan UUID maupun kode perangkat
+   tidak pernah dipakai ulang. `DELETE` fisik ditolak trigger.
 2. **Buku besar (append-only)** — `stock_movements`. Trigger menolak `UPDATE`
    dan `DELETE`. `qty_delta` dan `value_delta` adalah sumber kebenaran stok dan
    nilai persediaan.
@@ -409,6 +412,9 @@ Ditunda sampai keputusan baru; jangan dikerjakan diam-diam:
   pemegang perangkat.
 - Pencabutan perangkat (`paired_devices.revoked_at`) hanya menolak impor paket
   berikutnya; tanpa jaringan ia tidak menghentikan perangkat yang sudah diputus.
+- Hapus permanen staf/perangkat (`deleted_at`, skema v006) hanya menyembunyikan
+  baris dari daftar hidup; perangkat yang masih memegang kunci lama tetap bisa
+  membuat paket, tetapi impornya ditolak sebagai "perangkat tidak dikenal".
 - Selama Admin memegang slot pembuka DEK DB Utama yang sama, pembatasan fitur
   khusus Pemilik adalah RBAC + `audit_log`, bukan batas kriptografis.
 - Kasir dapat membatalkan penjualan hari itu dengan PIN sendiri (ADR `0006`

@@ -96,7 +96,8 @@ Future<SyncEnvelopeDevice> openDeviceSyncEnvelope(
   final deviceCode = header['device_code'] as String;
   final rows = db.select(
     'SELECT id, allowed_role, warehouse_id, sign_public_key, pairing_secret, '
-    'revoked_at FROM paired_devices WHERE device_code = ?',
+    'revoked_at FROM paired_devices '
+    'WHERE device_code = ? AND deleted_at IS NULL',
     [deviceCode],
   );
   if (rows.isEmpty) {
