@@ -1848,6 +1848,10 @@ menunggu. Belum digabung ke `main`, belum diberi tag, belum dirilis.**
   dan `widget_test.dart` (tombol laci & beranda dashboard).
   `flutter analyze` bersih; seluruh suite lulus kecuali `auth_meta_test.dart`
   yang lewat saat dijalankan sendiri (flaky di bawah beban PBKDF2).
+- **Tes KDF tidak lagi flaky:** `test/crypto/auth_meta_test.dart` memakai
+  `iterations: 1000` khusus tes perilaku pembungkusan kunci; kontrak produksi
+  600.000 iterasi tetap diuji di `kdf_test.dart`. Sebelumnya tes melewati batas
+  30 detik saat suite paralel di CPU sibuk.
 - **Versi (keputusan pemilik 24 Des 2026):** `1.0.0+17` -> **`1.1.0+18`**
   karena alur login/beranda berubah. `pubspec.yaml`, `kAppVersion`, README,
   dan tes info sistem disinkronkan.
