@@ -372,21 +372,22 @@ class _AppGateState extends State<AppGate> {
     });
   }
 
-  /// Mengaktifkan operator admin/pemilik bila belum ada operator terpilih.
+  /// Mengaktifkan operator bila belum ada operator terpilih.
   ///
   /// Aplikasi `O&A` hanya bisa dibuka dengan kata sandi admin/kunci pemulihan,
-  /// jadi lapisan itu sudah menjadi pagar. PIN staf tetap diminta saat berpindah
-  /// ke peran lain lewat **Ganti Staf**.
+  /// jadi lapisan itu sudah menjadi pagar. Login mendarat di **beranda Admin**
+  /// bila toko punya staf Admin aktif; tanpa staf Admin dipakai Pemilik. PIN
+  /// staf tetap diminta saat berpindah peran lewat **Ganti Staf**.
   void _ensureAdminOperator(AppSession session) {
     if (session.activeStaffRole != null) {
       return;
     }
-    final adminStaffId = session.adminStaffId;
-    if (adminStaffId == null) {
+    final landingStaffId = session.landingStaffId ?? session.adminStaffId;
+    if (landingStaffId == null) {
       return;
     }
     try {
-      session.activateStaff(staffId: adminStaffId);
+      session.activateStaff(staffId: landingStaffId);
     } on Object {
       // Staf admin tidak terbaca: jatuh ke pemilih operator.
     }

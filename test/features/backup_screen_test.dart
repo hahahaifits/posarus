@@ -219,6 +219,12 @@ void main() {
 
   final restoreButtons = find.byKey(const Key('backup-restore-source.enc'));
 
+  /// Membuka salah satu sub-halaman Backup.
+  Future<void> openSection(WidgetTester tester, String name) async {
+    await tester.tap(find.byKey(Key('backup-section-$name')));
+    await tester.pumpAndSettle();
+  }
+
   testWidgets('layar kosong memperingatkan dan membuat cadangan pertama', (
     WidgetTester tester,
   ) async {
@@ -228,10 +234,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Belum pernah membuat cadangan.'), findsOneWidget);
-    expect(
-      find.textContaining('Buat cadangan pertama supaya data warung aman'),
-      findsOneWidget,
-    );
+    expect(find.byKey(const Key('backup-last-status')), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('backup-create')));
     await tester.pumpAndSettle();
@@ -245,41 +248,42 @@ void main() {
 
     expect(find.textContaining('Waktu:'), findsOneWidget);
     expect(find.text('Belum pernah membuat cadangan.'), findsNothing);
-    expect(find.text('posarus_20261220100000_abcd.enc'), findsOneWidget);
-  });
-
-  testWidgets('cadangan gagal tampil sebagai popup dan aplikasi tetap terbuka', (
-    WidgetTester tester,
-  ) async {
-    useTallViewport(tester);
-    service = _FakeStoreBackupService(
-      files: service.files,
-      created: service.created,
-      prepared: prepared,
-      createError: const StoreBackupException(
-        'Cadangan gagal dibuat: ruang penyimpanan penuh.',
-        DiagnosticErrorCode.ioFailed,
-      ),
-    );
-    await tester.pumpWidget(screen());
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.byKey(const Key('backup-create')));
-    await tester.pumpAndSettle();
-
-    expect(find.byKey(const Key('backup-feedback-dialog')), findsOneWidget);
-    expect(find.text('Cadangan Gagal'), findsOneWidget);
-    expect(find.byKey(const Key('backup-cloud-cross')), findsOneWidget);
     expect(
-      find.textContaining('ruang penyimpanan penuh'),
+      find.textContaining('posarus_20261220100000_abcd.enc'),
       findsOneWidget,
     );
-
-    await tester.tap(find.byKey(const Key('backup-feedback-close')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('backup-feedback-dialog')), findsNothing);
-    expect(find.byKey(const Key('backup-create')), findsOneWidget);
   });
+
+  testWidgets(
+    'cadangan gagal tampil sebagai popup dan aplikasi tetap terbuka',
+    (WidgetTester tester) async {
+      useTallViewport(tester);
+      service = _FakeStoreBackupService(
+        files: service.files,
+        created: service.created,
+        prepared: prepared,
+        createError: const StoreBackupException(
+          'Cadangan gagal dibuat: ruang penyimpanan penuh.',
+          DiagnosticErrorCode.ioFailed,
+        ),
+      );
+      await tester.pumpWidget(screen());
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('backup-create')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('backup-feedback-dialog')), findsOneWidget);
+      expect(find.text('Cadangan Gagal'), findsOneWidget);
+      expect(find.byKey(const Key('backup-cloud-cross')), findsOneWidget);
+      expect(find.textContaining('ruang penyimpanan penuh'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('backup-feedback-close')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('backup-feedback-dialog')), findsNothing);
+      expect(find.byKey(const Key('backup-create')), findsOneWidget);
+    },
+  );
 
   testWidgets('password salah ditolak tanpa membuka pratinjau data', (
     WidgetTester tester,
@@ -298,6 +302,7 @@ void main() {
     await tester.pumpWidget(screen());
     await tester.pumpAndSettle();
 
+    await openSection(tester, 'restore');
     await tester.tap(restoreButtons);
     await tester.pumpAndSettle();
     expect(find.text('Buka Kunci Cadangan'), findsOneWidget);
@@ -327,6 +332,7 @@ void main() {
     await tester.pumpWidget(screen());
     await tester.pumpAndSettle();
 
+    await openSection(tester, 'restore');
     await tester.tap(restoreButtons);
     await tester.pumpAndSettle();
     await tester.enterText(
@@ -376,6 +382,7 @@ void main() {
     await tester.pumpWidget(screen(onRestoreComplete: () => restored = true));
     await tester.pumpAndSettle();
 
+    await openSection(tester, 'restore');
     await tester.tap(restoreButtons);
     await tester.pumpAndSettle();
     await tester.enterText(
@@ -435,6 +442,7 @@ void main() {
     await tester.pumpWidget(screen(filePicker: picker));
     await tester.pumpAndSettle();
 
+    await openSection(tester, 'restore');
     await tester.tap(find.byKey(const Key('backup-pick-file')));
     await tester.pumpAndSettle();
 
@@ -485,6 +493,7 @@ void main() {
     await tester.pumpWidget(screen(filePicker: picker));
     await tester.pumpAndSettle();
 
+    await openSection(tester, 'restore');
     await tester.tap(find.byKey(const Key('backup-pick-file')));
     await tester.pumpAndSettle();
 
@@ -516,6 +525,7 @@ void main() {
     await tester.pumpWidget(screen(filePicker: picker));
     await tester.pumpAndSettle();
 
+    await openSection(tester, 'restore');
     await tester.tap(find.byKey(const Key('backup-pick-file')));
     await tester.pumpAndSettle();
 
@@ -536,6 +546,7 @@ void main() {
     await tester.pumpWidget(screen(filePicker: FakeBackupFilePicker()));
     await tester.pumpAndSettle();
 
+    await openSection(tester, 'restore');
     await tester.scrollUntilVisible(
       find.byKey(const Key('backup-pick-file')),
       300,
@@ -559,13 +570,10 @@ void main() {
       final saver = FakeBackupExportSaver();
       await tester.pumpWidget(screen(exportSaver: saver));
       await tester.pumpAndSettle();
+      await openSection(tester, 'restore');
 
       expect(exportButton, findsOneWidget);
       expect(find.text('Ekspor (.enc)'), findsWidgets);
-      expect(
-        find.textContaining('Tombol Ekspor (.enc) menyimpan salinan'),
-        findsOneWidget,
-      );
     });
 
     testWidgets('sukses menampilkan nama berkas tujuan', (
@@ -578,6 +586,7 @@ void main() {
       await tester.pumpWidget(screen(exportSaver: saver));
       await tester.pumpAndSettle();
 
+      await openSection(tester, 'restore');
       await tester.tap(exportButton);
       await tester.pumpAndSettle();
 
@@ -595,6 +604,7 @@ void main() {
       await tester.pumpWidget(screen(exportSaver: saver));
       await tester.pumpAndSettle();
 
+      await openSection(tester, 'restore');
       await tester.tap(exportButton);
       await tester.pumpAndSettle();
 
@@ -615,6 +625,7 @@ void main() {
       await tester.pumpWidget(screen(exportSaver: saver));
       await tester.pumpAndSettle();
 
+      await openSection(tester, 'restore');
       await tester.tap(exportButton);
       await tester.pumpAndSettle();
 
@@ -632,6 +643,7 @@ void main() {
       await tester.pumpWidget(screen(exportSaver: saver));
       await tester.pumpAndSettle();
 
+      await openSection(tester, 'restore');
       await tester.tap(exportButton);
       await tester.pump();
 
@@ -665,18 +677,21 @@ void main() {
     await tester.pumpWidget(screen());
     await tester.pumpAndSettle();
 
-    expect(find.text('Pulihkan Cadangan'), findsNothing);
+    expect(find.byKey(const Key('backup-section-retention')), findsNothing);
+    expect(find.text('Buat Cadangan Sekarang'), findsOneWidget);
+    expect(find.text('Pulihkan & Ekspor Cadangan'), findsOneWidget);
+
+    await openSection(tester, 'restore');
     expect(find.byKey(const Key('backup-pick-file')), findsNothing);
     expect(find.byKey(const Key('backup-manual-path')), findsNothing);
     expect(find.byKey(const Key('backup-restore-source.enc')), findsNothing);
-    expect(find.byKey(const Key('retention-mode')), findsNothing);
-    expect(find.byKey(const Key('retention-save')), findsNothing);
-    expect(find.byKey(const Key('retention-run')), findsNothing);
-
-    expect(find.text('Buat Cadangan Sekarang'), findsOneWidget);
     expect(find.byKey(const Key('backup-export-source.enc')), findsOneWidget);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await openSection(tester, 'automation');
     expect(find.byKey(const Key('auto-backup-save')), findsOneWidget);
-    expect(find.text('Berkas Cadangan'), findsOneWidget);
+    expect(find.byKey(const Key('auto-backup-mode')), findsOneWidget);
   });
 
   testWidgets('dialog retensi memakai label Pemilik', (
@@ -686,6 +701,7 @@ void main() {
     await tester.pumpWidget(screen());
     await tester.pumpAndSettle();
 
+    await openSection(tester, 'retention');
     final save = find.byKey(const Key('retention-save'));
     await tester.ensureVisible(save);
     await tester.pumpAndSettle();

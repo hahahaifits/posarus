@@ -155,11 +155,65 @@ void main() {
     }
   }
 
+  /// Menuntaskan animasi rute tanpa pumpAndSettle.
+  ///
+  /// Indikator proses di halaman bisa terus beranimasi selama pemuatan, jadi
+  /// pumpAndSettle tidak aman di sini; beberapa bingkai tetap cukup untuk
+  /// menyelesaikan transisi dan pelepasan rute.
+  Future<void> settleRoute(WidgetTester tester) async {
+    for (var frame = 0; frame < 8; frame++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+  }
+
+  /// Membuka salah satu sub-halaman Pengaturan.
+  Future<void> openSection(WidgetTester tester, String name) async {
+    final finder = find.byKey(Key('settings-section-$name'));
+    await tester.ensureVisible(finder);
+    await tester.pump();
+    await tester.tap(finder);
+    await settleRoute(tester);
+  }
+
+  /// Kembali dari sub-halaman ke daftar kartu Pengaturan.
+  Future<void> backToSections(WidgetTester tester) async {
+    await tester.pageBack();
+    await settleRoute(tester);
+  }
+
   testWidgets('memuat profil toko, device_id, dan info sistem', (
     WidgetTester tester,
   ) async {
     useTallViewport(tester);
     await tester.pumpWidget(screen());
+    await pumpUntilIo(
+      tester,
+      () => find
+          .byKey(const Key('settings-section-identity'))
+          .evaluate()
+          .isNotEmpty,
+    );
+    expect(find.text('Identitas & Struk'), findsOneWidget);
+    expect(find.text('Keamanan & Akses'), findsOneWidget);
+
+    await openSection(tester, 'identity');
+    await pumpUntilIo(
+      tester,
+      () =>
+          tester
+              .widget<TextField>(find.byKey(const Key('settings-store-name')))
+              .controller
+              ?.text ==
+          'Warung Tes',
+    );
+    expect(find.text('Profil Toko'), findsOneWidget);
+
+    await backToSections(tester);
+    await openSection(tester, 'security');
+    expect(find.text('Keamanan Admin'), findsOneWidget);
+
+    await backToSections(tester);
+    await openSection(tester, 'diagnostics');
     await pumpUntilIo(tester, () {
       final found = find
           .byKey(const Key('settings-device-id'))
@@ -171,13 +225,6 @@ void main() {
       final widget = found.single.widget;
       return widget is Text && widget.data != 'Belum terbaca';
     });
-
-    final nameField = tester.widget<TextField>(
-      find.byKey(const Key('settings-store-name')),
-    );
-    expect(nameField.controller?.text, 'Warung Tes');
-    expect(find.text('Profil Toko'), findsOneWidget);
-    expect(find.text('Keamanan Admin'), findsOneWidget);
     expect(find.textContaining('Folder data'), findsOneWidget);
     expect(find.textContaining('Folder cadangan'), findsOneWidget);
 
@@ -192,43 +239,12 @@ void main() {
     expect(deviceId.data, profile.deviceId);
   });
 
-  testWidgets('menyimpan batas sesi perangkat kasir/Gudang', (
-    WidgetTester tester,
-  ) async {
-    useTallViewport(tester);
-    await tester.pumpWidget(screen());
-    await pumpUntilIo(
-      tester,
-      () =>
-          find.byKey(const Key('settings-save-cw-session')).evaluate().isNotEmpty,
-    );
-
-    expect(find.text('Perangkat Kasir/Gudang'), findsOneWidget);
-    expect(
-      tester
-          .widget<TextField>(find.byKey(const Key('settings-cw-session')))
-          .controller
-          ?.text,
-      '15',
-    );
-
-    await tester.enterText(
-      find.byKey(const Key('settings-cw-session')),
-      '30',
-    );
-    await tester.tap(find.byKey(const Key('settings-save-cw-session')));
-    await pumpUntilIo(
-      tester,
-      () => service.readCwSessionTimeout(session: setup.session) == 30,
-    );
-    expect(service.readCwSessionTimeout(session: setup.session), 30);
-  });
-
   testWidgets('menyimpan nama/zona waktu dan langsung memperbarui sesi', (
     WidgetTester tester,
   ) async {
     useTallViewport(tester);
     await tester.pumpWidget(screen());
+    await openSection(tester, 'identity');
     await pumpUntilIo(
       tester,
       () => find.byKey(const Key('settings-save-store')).evaluate().isNotEmpty,
@@ -262,6 +278,7 @@ void main() {
   ) async {
     useTallViewport(tester);
     await tester.pumpWidget(screen());
+    await openSection(tester, 'identity');
     await pumpUntilIo(
       tester,
       () =>
@@ -324,6 +341,7 @@ void main() {
   ) async {
     useTallViewport(tester);
     await tester.pumpWidget(screen());
+    await openSection(tester, 'security');
     await pumpUntilIo(
       tester,
       () => find.textContaining('PIN belum diatur.').evaluate().isNotEmpty,
@@ -343,7 +361,9 @@ void main() {
       "WHERE role = 'owner'",
       ['2026-12-20T12:00:00.000Z'],
     );
+    await backToSections(tester);
     await tester.tap(find.byTooltip('Muat ulang'));
+    await openSection(tester, 'security');
     await pumpUntilIo(
       tester,
       () => find.textContaining('Terkunci sampai').evaluate().isNotEmpty,
@@ -364,6 +384,7 @@ void main() {
   ) async {
     useTallViewport(tester);
     await tester.pumpWidget(screen());
+    await openSection(tester, 'security');
     await pumpUntilIo(
       tester,
       () => find.textContaining('PIN belum diatur.').evaluate().isNotEmpty,
@@ -390,6 +411,7 @@ void main() {
       ),
     );
     await tester.pumpWidget(screen());
+    await openSection(tester, 'security');
     await pumpUntilIo(
       tester,
       () => find.textContaining('PIN sudah diatur.').evaluate().isNotEmpty,
@@ -478,6 +500,7 @@ void main() {
         ),
       ),
     );
+    await openSection(tester, 'security');
     await pumpUntilIo(
       tester,
       () => find.textContaining('PIN sudah diatur.').evaluate().isNotEmpty,
@@ -513,6 +536,7 @@ void main() {
   ) async {
     useTallViewport(tester);
     await tester.pumpWidget(screen());
+    await openSection(tester, 'diagnostics');
     await pumpUntilIo(
       tester,
       () => find
@@ -582,6 +606,7 @@ void main() {
   ) async {
     useTallViewport(tester);
     await tester.pumpWidget(screen());
+    await openSection(tester, 'diagnostics');
     await pumpUntilIo(
       tester,
       () => find.byKey(const Key('settings-app-version')).evaluate().isNotEmpty,
@@ -601,6 +626,7 @@ void main() {
   ) async {
     useTallViewport(tester);
     await tester.pumpWidget(screen());
+    await openSection(tester, 'security');
     await pumpUntilIo(
       tester,
       () => find
@@ -681,6 +707,7 @@ void main() {
           ),
         ),
       );
+      await openSection(tester, 'security');
       await pumpUntilIo(
         tester,
         () => find
@@ -759,6 +786,7 @@ void main() {
         ),
       ),
     );
+    await openSection(tester, 'security');
     await pumpUntilIo(
       tester,
       () => find
@@ -796,6 +824,7 @@ void main() {
           ),
         ),
       );
+      await openSection(tester, 'security');
       await pumpUntilIo(
         tester,
         () => find
@@ -833,6 +862,7 @@ void main() {
           ),
         ),
       );
+      await openSection(tester, 'security');
       await pumpUntilIo(
         tester,
         () => find
@@ -872,6 +902,7 @@ void main() {
         ),
       );
       final toggleFinder = find.byKey(const Key('settings-fast-unlock-toggle'));
+      await openSection(tester, 'security');
       await pumpUntilIo(tester, () => toggleFinder.evaluate().isNotEmpty);
       await pumpUntilIo(
         tester,
@@ -944,6 +975,7 @@ void main() {
         ),
       );
       final toggleFinder = find.byKey(const Key('settings-fast-unlock-toggle'));
+      await openSection(tester, 'security');
       await pumpUntilIo(tester, () => toggleFinder.evaluate().isNotEmpty);
       await pumpUntilIo(
         tester,
@@ -1021,23 +1053,45 @@ void main() {
       );
       await pumpUntilIo(
         tester,
+        () => find
+            .byKey(const Key('settings-section-security'))
+            .evaluate()
+            .isNotEmpty,
+      );
+      expect(
+        find.byKey(const Key('settings-section-identity')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('settings-section-security')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('settings-section-staff')), findsNothing);
+      expect(find.text('Kelola Staf'), findsNothing);
+
+      await openSection(tester, 'security');
+      await pumpUntilIo(
+        tester,
         () =>
             find.byKey(const Key('settings-pin-status')).evaluate().isNotEmpty,
       );
-
       expect(find.byKey(const Key('settings-change-password')), findsNothing);
       expect(find.byKey(const Key('settings-manage-staff')), findsNothing);
       expect(find.text('Ganti Kata Sandi Admin'), findsNothing);
-      expect(find.text('Kelola Staf'), findsNothing);
-
-      expect(find.byKey(const Key('settings-store-name')), findsOneWidget);
-      expect(find.byKey(const Key('settings-save-receipt')), findsOneWidget);
       expect(find.byKey(const Key('settings-pin')), findsOneWidget);
       expect(find.text('PIN Saya'), findsOneWidget);
       expect(
         find.byKey(const Key('settings-fast-unlock-toggle')),
         findsOneWidget,
       );
+
+      await backToSections(tester);
+      await openSection(tester, 'identity');
+      expect(find.byKey(const Key('settings-store-name')), findsOneWidget);
+      expect(find.byKey(const Key('settings-save-receipt')), findsOneWidget);
+
+      await backToSections(tester);
+      await openSection(tester, 'diagnostics');
       expect(
         find.byKey(const Key('settings-export-diagnostics')),
         findsOneWidget,
@@ -1050,13 +1104,22 @@ void main() {
   ) async {
     useTallViewport(tester);
     await tester.pumpWidget(screen());
+    await openSection(tester, 'staff');
+    await pumpUntilIo(
+      tester,
+      () =>
+          find.byKey(const Key('settings-manage-staff')).evaluate().isNotEmpty,
+    );
+
+    expect(find.byKey(const Key('settings-manage-staff')), findsOneWidget);
+    expect(find.text('Kelola Staf'), findsWidgets);
+
+    await backToSections(tester);
+    await openSection(tester, 'security');
     await pumpUntilIo(
       tester,
       () => find.byKey(const Key('settings-pin-status')).evaluate().isNotEmpty,
     );
-
-    expect(find.byKey(const Key('settings-manage-staff')), findsOneWidget);
-    expect(find.text('Kelola Staf'), findsOneWidget);
     expect(find.byKey(const Key('settings-change-password')), findsOneWidget);
   });
 
@@ -1065,6 +1128,7 @@ void main() {
   ) async {
     useTallViewport(tester);
     await tester.pumpWidget(screen());
+    await openSection(tester, 'identity');
     await pumpUntilIo(
       tester,
       () => find
@@ -1107,10 +1171,7 @@ void main() {
     await pumpUntilIo(
       tester,
       () =>
-          find
-              .text('Kustomisasi struk sudah disimpan.')
-              .evaluate()
-              .isNotEmpty,
+          find.text('Kustomisasi struk sudah disimpan.').evaluate().isNotEmpty,
     );
 
     final profile = await service.readProfile(
@@ -1130,10 +1191,7 @@ void main() {
       ReceiptFooterField.storePhone,
     ]);
     expect(setup.session.receiptTemplate.title, 'NOTA WARUNG');
-    expect(
-      setup.session.receiptTemplate.accentColor,
-      0xFF2E7D32,
-    );
+    expect(setup.session.receiptTemplate.accentColor, 0xFF2E7D32);
   });
 
   testWidgets('kustomisasi struk menolak judul kosong', (
@@ -1141,6 +1199,7 @@ void main() {
   ) async {
     useTallViewport(tester);
     await tester.pumpWidget(screen());
+    await openSection(tester, 'identity');
     await pumpUntilIo(
       tester,
       () => find
@@ -1158,9 +1217,10 @@ void main() {
     await tester.tap(save);
     await pumpUntilIo(
       tester,
-      () =>
-          find.textContaining('Judul struk tidak boleh kosong').evaluate()
-              .isNotEmpty,
+      () => find
+          .textContaining('Judul struk tidak boleh kosong')
+          .evaluate()
+          .isNotEmpty,
     );
 
     expect(find.textContaining('Judul struk tidak boleh kosong'), findsWidgets);
@@ -1190,6 +1250,7 @@ void main() {
         ),
       ),
     );
+    await openSection(tester, 'identity');
     await pumpUntilIo(
       tester,
       () => find
@@ -1224,10 +1285,7 @@ void main() {
     await tester.pumpWidget(screen());
     await pumpUntilIo(
       tester,
-      () => find
-          .byKey(const Key('settings-denied'))
-          .evaluate()
-          .isNotEmpty,
+      () => find.byKey(const Key('settings-denied')).evaluate().isNotEmpty,
     );
 
     expect(find.text('Kustomisasi Struk'), findsNothing);

@@ -108,95 +108,93 @@ void main() {
     );
   }
 
+  /// Membuka laci navigasi beranda lalu menekan tombol di kakinya
+  /// (Ganti Staf / Kunci Toko sekarang tinggal di sana).
+  Future<void> tapDrawerFooter(WidgetTester tester, String key) async {
+    await tester.tap(find.byKey(const Key('home-menu-button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(Key(key)));
+    await tester.pumpAndSettle();
+  }
+
   Future<void> loginWithPassword(WidgetTester tester) async {
     await tester.enterText(find.byType(TextField).first, 'password-uji-123');
     await tester.tap(find.byKey(const Key('auth-login-button')));
     await tester.pump();
   }
 
-  testWidgets(
-    'login O&A langsung ke beranda pemilik, ganti staf lewat PIN',
-    (WidgetTester tester) async {
-      final owner = staffDirectory.listStaff(includeInactive: false).single;
-      final budi = await staffDirectory.createStaff(
-        name: 'Budi',
-        role: StaffRole.cashier,
-        pin: '1234',
-      );
-      await staffDirectory.createStaff(
-        name: 'Sari',
-        role: StaffRole.warehouse,
-        pin: '5678',
-      );
-      setup.session.clearActiveStaff();
+  testWidgets('login O&A langsung ke beranda pemilik, ganti staf lewat PIN', (
+    WidgetTester tester,
+  ) async {
+    final owner = staffDirectory.listStaff(includeInactive: false).single;
+    final budi = await staffDirectory.createStaff(
+      name: 'Budi',
+      role: StaffRole.cashier,
+      pin: '1234',
+    );
+    await staffDirectory.createStaff(
+      name: 'Sari',
+      role: StaffRole.warehouse,
+      pin: '5678',
+    );
+    setup.session.clearActiveStaff();
 
-      await pumpApp(tester);
-      await loginWithPassword(tester);
-      await pumpUntil(
-        tester,
-        () => find.byType(RoleHomeShell).evaluate().isNotEmpty,
-      );
+    await pumpApp(tester);
+    await loginWithPassword(tester);
+    await pumpUntil(
+      tester,
+      () => find.byType(RoleHomeShell).evaluate().isNotEmpty,
+    );
 
-      // O&A tidak menanyakan operator: pemilik langsung memegang beranda.
-      expect(find.text('Siapa yang bertugas?'), findsNothing);
-      expect(find.byType(RoleHomeShell), findsOneWidget);
-      final ownerShell = tester.widget<RoleHomeShell>(
-        find.byType(RoleHomeShell),
-      );
-      expect(ownerShell.session.activeStaffId, owner.id);
-      expect(ownerShell.session.activeStaffRole, StaffRole.owner);
+    // O&A tidak menanyakan operator: pemilik langsung memegang beranda.
+    expect(find.text('Siapa yang bertugas?'), findsNothing);
+    expect(find.byType(RoleHomeShell), findsOneWidget);
+    final ownerShell = tester.widget<RoleHomeShell>(find.byType(RoleHomeShell));
+    expect(ownerShell.session.activeStaffId, owner.id);
+    expect(ownerShell.session.activeStaffRole, StaffRole.owner);
 
-      // Ganti Staf: pemilih operator muncul dan PIN tetap wajib.
-      await tester.tap(find.byKey(const Key('home-change-staff-button')));
-      await tester.pumpAndSettle();
-      expect(find.text('Siapa yang bertugas?'), findsOneWidget);
-      expect(find.byType(RoleHomeShell), findsNothing);
-      expect(setup.session.activeStaffId, isNull);
+    // Ganti Staf: pemilih operator muncul dan PIN tetap wajib.
+    await tapDrawerFooter(tester, 'home-change-staff-button');
+    expect(find.text('Siapa yang bertugas?'), findsOneWidget);
+    expect(find.byType(RoleHomeShell), findsNothing);
+    expect(setup.session.activeStaffId, isNull);
 
-      await tester.tap(find.byKey(Key('operator-staff-${budi.id}')));
-      await tester.pumpAndSettle();
+    await tester.tap(find.byKey(Key('operator-staff-${budi.id}')));
+    await tester.pumpAndSettle();
 
-      await tester.enterText(
-        find.byKey(const Key('operator-pin-field')),
-        '9999',
-      );
-      await tester.tap(find.byKey(const Key('operator-pin-submit')));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('PIN salah'), findsOneWidget);
-      expect(setup.session.activeStaffId, isNull);
+    await tester.enterText(find.byKey(const Key('operator-pin-field')), '9999');
+    await tester.tap(find.byKey(const Key('operator-pin-submit')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('PIN salah'), findsOneWidget);
+    expect(setup.session.activeStaffId, isNull);
 
-      await tester.enterText(
-        find.byKey(const Key('operator-pin-field')),
-        '1234',
-      );
-      await tester.tap(find.byKey(const Key('operator-pin-submit')));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 600));
-      await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('operator-pin-field')), '1234');
+    await tester.tap(find.byKey(const Key('operator-pin-submit')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pumpAndSettle();
 
-      expect(find.byType(RoleHomeShell), findsOneWidget);
-      final shell = tester.widget<RoleHomeShell>(find.byType(RoleHomeShell));
-      expect(shell.session.activeStaffId, budi.id);
-      expect(shell.session.activeStaffRole, StaffRole.cashier);
+    expect(find.byType(RoleHomeShell), findsOneWidget);
+    final shell = tester.widget<RoleHomeShell>(find.byType(RoleHomeShell));
+    expect(shell.session.activeStaffId, budi.id);
+    expect(shell.session.activeStaffRole, StaffRole.cashier);
 
-      // Ganti Staf lagi: sesi tetap terbuka, operator dikosongkan.
-      await tester.tap(find.byKey(const Key('home-change-staff-button')));
-      await tester.pumpAndSettle();
-      expect(find.text('Siapa yang bertugas?'), findsOneWidget);
-      expect(setup.session.isOpen, isTrue);
-      expect(setup.session.activeStaffId, isNull);
+    // Ganti Staf lagi: sesi tetap terbuka, operator dikosongkan.
+    await tapDrawerFooter(tester, 'home-change-staff-button');
+    expect(find.text('Siapa yang bertugas?'), findsOneWidget);
+    expect(setup.session.isOpen, isTrue);
+    expect(setup.session.activeStaffId, isNull);
 
-      // Kunci Toko: database ditutup dan DEK tidak bisa dipakai lagi.
-      await tester.tap(find.byKey(const Key('operator-lock-button')));
-      await tester.pumpAndSettle();
-      expect(setup.session.isOpen, isFalse);
-      expect(find.byKey(const Key('auth-login-button')), findsOneWidget);
-      expect(
-        () => setup.session.database,
-        throwsA(isA<BootstrapStateException>()),
-      );
-    },
-  );
+    // Kunci Toko: database ditutup dan DEK tidak bisa dipakai lagi.
+    await tester.tap(find.byKey(const Key('operator-lock-button')));
+    await tester.pumpAndSettle();
+    expect(setup.session.isOpen, isFalse);
+    expect(find.byKey(const Key('auth-login-button')), findsOneWidget);
+    expect(
+      () => setup.session.database,
+      throwsA(isA<BootstrapStateException>()),
+    );
+  });
 
   testWidgets('satu staf aktif: login langsung ke beranda tanpa pemilih', (
     WidgetTester tester,
@@ -250,8 +248,7 @@ void main() {
       () => find.byType(RoleHomeShell).evaluate().isNotEmpty,
     );
 
-    await tester.tap(find.byKey(const Key('home-lock-button')));
-    await tester.pumpAndSettle();
+    await tapDrawerFooter(tester, 'home-lock-button');
     expect(find.byKey(const Key('auth-login-button')), findsOneWidget);
     expect(setup.session.isOpen, isFalse);
 
@@ -316,8 +313,7 @@ void main() {
       tester,
       () => find.byType(RoleHomeShell).evaluate().isNotEmpty,
     );
-    await tester.tap(find.byKey(const Key('home-change-staff-button')));
-    await tester.pumpAndSettle();
+    await tapDrawerFooter(tester, 'home-change-staff-button');
     expect(find.text('Siapa yang bertugas?'), findsOneWidget);
 
     Future<void> pickOperator(StaffSummary staff, String pin) async {
@@ -357,8 +353,7 @@ void main() {
     expect(checkoutStaffId(), kasir1.id);
 
     // Ganti Staf: DEK tetap terbuka, lalu kasir kedua mengambil alih.
-    await tester.tap(find.byKey(const Key('home-change-staff-button')));
-    await tester.pumpAndSettle();
+    await tapDrawerFooter(tester, 'home-change-staff-button');
     expect(setup.session.isOpen, isTrue);
     await pickOperator(kasir2, '2222');
 

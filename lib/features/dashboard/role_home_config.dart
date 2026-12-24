@@ -119,7 +119,6 @@ final class RoleHomeConfig {
       HomeMetric.inventoryValue,
       HomeMetric.criticalStock,
       HomeMetric.lastVoid,
-      HomeMetric.lastBackup,
     ],
   );
 
@@ -139,7 +138,6 @@ final class RoleHomeConfig {
       HomeMetric.criticalStock,
       HomeMetric.unknownCost,
       HomeMetric.lastVoid,
-      HomeMetric.lastBackup,
     ],
   );
 

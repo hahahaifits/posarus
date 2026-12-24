@@ -1783,6 +1783,72 @@ Status: **selesai di branch `feat/finishing-pre-v1.0` pada versi
   31.655.942 byte, cw 29.610.178 byte. Artefak:
   `D:\Posarus-dist\1.0.0+17\`.
 
+## ✅ Bagian 8.7 - Polish Beranda, Laci Navigasi & Pemisahan Halaman (24 Des 2026)
+
+Status: **selesai di branch `feat/finishing-pre-v1.0`; uji fisik pemilik
+menunggu. Belum digabung ke `main`, belum diberi tag, belum dirilis.**
+
+- **Butir 1 - beranda langsung admin:** `AppSession.landingStaffId` baru di
+  `lib/domain/services/app_bootstrap.dart` membaca staf aktif berperan `admin`
+  lebih dulu, dengan cadangan `owner`. `_ensureAdminOperator` di
+  `lib/main_owner.dart` memakai nilai itu, jadi login `O&A` mendarat di beranda
+  admin. Urutan `adminStaffId` (owner lebih dulu) tidak diubah karena dipakai
+  dialog PIN void di `PosService.adminName`.
+- **Butir 2 - prompt kredensial hanya saat masuk peran manual:**
+  `_openTemp({String? password, bool verifyDevice = false})` di
+  `lib/features/cw/cw_gate.dart`; `DeviceCredentialGuard.confirm()` dipanggil
+  hanya dari jalur buka berkas manual (`_UnlockScreen.onUnlock`), bukan dari
+  buka-otomatis peran terakhir saat aplikasi mulai. Penolakan prompt memunculkan
+  popup `cw-unlock-credential-error` dan berkas tidak dibuka. Alur kata sandi
+  Windows tidak berubah.
+- **Butir 3 - metrik cadangan di beranda:** `HomeMetric.lastBackup` dihapus
+  dari daftar metrik owner/admin di `lib/features/dashboard/role_home_config.dart`.
+  Kartu **Cadangan Terakhir** mandiri di halaman Backup tetap ada.
+- **Butir 4 - header staf 5 detik:** header peran di beranda tampil sekitar 5
+  detik lalu mengecil ke atas (`Timer` + `SizeTransition`, kunci
+  `home-role-header-reveal`); menu pindah ke laci.
+- **Laci navigasi:** `lib/features/auth/home_shell.dart` ditulis ulang memakai
+  `Scaffold` + `Drawer` (`home-drawer`), tombol hamburger
+  `home-menu-button` di AppBar (tanpa panah kembali). Delapan menu utama
+  berisi ikon + nama saja, item aktif ditandai, laci tertutup otomatis setelah
+  dipilih. **Ganti Staf** dan **Kunci Toko** pindah ke kaki laci
+  (`home-change-staff-button`, `home-lock-button`). Beranda kini ringkasan
+  (dashboard) + aksi utama (`home-primary-action`), bukan daftar menu.
+- **Butir 5 - halaman dipecah, teks penjelas dipindah ke Bantuan:**
+  - Sync: kartu `sync-section-exchange` / `sync-section-devices` /
+    `sync-section-session` menuju sub-halaman; batas sesi perangkat hanya ada
+    di sini (kartu duplikat di Pengaturan dihapus).
+  - Backup: kartu `backup-section-automation` / `backup-section-retention` /
+    `backup-section-restore`.
+  - Settings: kartu `settings-section-identity` / `settings-section-security` /
+    `settings-section-staff` / `settings-section-diagnostics`.
+  - Paragraf penjelas dan subjudul menu dihapus; judul, label, status langsung,
+    dan tombol aksi tetap. Tombol **Buat Cadangan Sekarang** tidak berubah.
+- **Bantuan penuh:** `lib/features/common/help_screen.dart` baru
+  (`help-screen`, `help-topic-<id>`, `help-topic-page`) berisi topik
+  Ringkasan & Navigasi, Kasir/POS, Produk, Stok & Gudang, Laporan, Audit &
+  Tutup Buku, Sinkronisasi, Cadangan, dan Pengaturan; tiap topik berisi langkah,
+  blok ikon, dan catatan keamanan (`.enc`, Kunci Toko). Ditampilkan sesuai
+  kapabilitas peran. `help_dialog.dart` lama dihapus.
+- **Umpan balik cadangan sederhana:** `backup_feedback_dialog.dart` tidak lagi
+  memakai `CustomPaint` awan berlapis atau overlay animasi; status memakai
+  `CircularProgressIndicator` (`backup-cloud-busy`), `Icons.cloud_done_rounded`
+  (`backup-cloud-check`), dan `Icons.cloud_off_rounded` (`backup-cloud-cross`)
+  dalam lencana lingkaran biasa. Kunci dialog lama dipertahankan.
+- **Perbaikan kecil di Sync:** indikator sibuk dimatikan sebelum popup berkas
+  undangan tampil (tidak ada animasi latar di balik dialog); dialog batas sesi
+  memakai `TextFormField` sehingga tidak ada `TextEditingController` yang
+  dipakai setelah dibuang.
+- **Tes:** `home_shell_test.dart` (laci, bantuan, header auto-hide,
+  tutup-laci-saat-pilih, tanpa-operator), `cw_gate_test.dart` (tanpa prompt saat
+  buka otomatis, prompt saat masuk manual, prompt ditolak menghalangi buka
+  berkas; penjaga lolos-otomatis disuntikkan karena plugin perangkat tidak ada
+  di tes), `sync_screen_test.dart`, `backup_screen_test.dart`,
+  `settings_screen_test.dart` (navigasi sub-halaman), `gate_session_flow_test.dart`
+  dan `widget_test.dart` (tombol laci & beranda dashboard).
+  `flutter analyze` bersih; seluruh suite lulus kecuali `auth_meta_test.dart`
+  yang lewat saat dijalankan sendiri (flaky di bawah beban PBKDF2).
+
 ## Backlog Lanjutan (di luar alur aktif Bagian 0–8)
 
 ### MVP ringan (rencana Bagian 5 & 7)
