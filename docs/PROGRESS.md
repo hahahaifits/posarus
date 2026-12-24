@@ -43,7 +43,7 @@ Legenda: ✅ selesai | ▶ sedang dikerjakan | ⏭ berikutnya | ⬜ nanti | ⛔ 
 | `0.10.0-alpha+9` | Buka Cepat (vault harian) + ekspor `.enc` | ✅ | 550/550; `d75e611` + `cbd2f5b` + `c9d4f39`; APK arm64 30.922.300 byte |
 | `0.11.0-alpha+10` | Skema v003 (nomor HP pelanggan) + struk WhatsApp | ✅ di branch, uji fisik ✅ | 563/563; `bd78bb2` + branch `feat/wa-receipt`; APK arm64 30.923.301 byte (`versionCode` 2010) |
 | `0.12.0-alpha+11` | RBAC 4 peran, 4 beranda, Kelola Staf + pemisahan Pengaturan/Cadangan | ✅ di branch, uji fisik menunggu | 613/613; `feat/rbac-role-home`; APK arm64 31.055.433 byte (`versionCode` 2011) |
-| `0.16.0-alpha+16` | Bagian 8.5 struk PNG + berbagi WhatsApp; POS/katalog `C&W`; hapus lunak staf/perangkat (v006) | ✅ di branch, uji fisik menunggu | 755/756 (flake lama `auth_meta`); `0803b64` + `fa7e5b6` + `3a3d777` + commit versi; APK arm64 owner 31.672.609 byte, cw 29.627.657 byte (`versionCode` 2016) |
+| `0.16.0-alpha+16` | Bagian 8.5 struk PNG + berbagi WhatsApp; POS/katalog `C&W`; hapus lunak staf/perangkat (v006) | ✅ di branch, uji fisik menunggu | 755/756 (flake lama `auth_meta`); `2a4fc35` + `984f7d1` + `5dda1eb` + `39d6552` (versi); APK arm64 owner 31.672.609 byte, cw 29.627.657 byte (`versionCode` 2016) |
 
 ## Bagian 0: Scaffold proyek, folder, dependensi ✅
 - Proyek Flutter `kasir_app`: folder `docs/ spike/ lib/core lib/domain lib/features test/`.
@@ -1026,7 +1026,7 @@ dua entry point, layar pairing/PIN `C&W`, dialog undangan `O&A`, putuskan
 perangkat + hapus petugas lokal) selesai di repo dan diuji fisik di Windows
 (build rilis) serta Android Infinix Hot 40i. Rilis berjalan:
 `0.13.0-alpha+12` -> `0.14.0-alpha+13` -> `0.14.1-alpha+14` ->
-**`0.15.0-alpha+15`** (`b788458`) -> **`0.16.0-alpha+16`** (branch
+**`0.15.0-alpha+15`** (`427d22e`) -> **`0.16.0-alpha+16`** (branch
 `feat/finishing-pre-v1.0`, 24 Des 2026). Layar POS/katalog `C&W` (backlog
 butir 5) dan Bagian 8.5 (struk gambar PNG) sudah ada di branch itu; sisa
 track: ekspor/impor amplop `PSREV01` dari beranda `C&W` dan uji alur penuh
@@ -1534,7 +1534,7 @@ admin saat closing.
   (staf + data lokal tidak dihapus). Catatan: perbaikan ini menyentuh
   `lib/core/db/temp/temp_database.dart` (`deleteTemporarySetting`) dan
   `lib/domain/sync/cw_pairing.dart` (`clearCwPairingIdentity`).
-- **Commit:** `b788458` (24 Des 2026) — memuat temuan seed di atas; build rilis
+- **Commit:** `427d22e` (24 Des 2026) - memuat temuan seed di atas; build rilis
   Windows (owner + `C&W`) dan Android arm64 dibuat dari commit ini.
 - **Versi (keputusan pemilik 24 Des 2026):** `0.14.1-alpha+14` ->
   **`0.15.0-alpha+15`** karena alur pengguna bertambah (fitur baru), sekaligus
