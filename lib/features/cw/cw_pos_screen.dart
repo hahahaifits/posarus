@@ -9,6 +9,8 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/services/cw_pos_facade.dart';
+import '../pos/receipt_image.dart';
+import '../pos/receipt_image_preview.dart';
 import '../products/money_format.dart';
 
 /// Layar POS offline berkas kasir `C&W`.
@@ -198,6 +200,7 @@ class _CwPosScreenState extends State<CwPosScreen> {
       _error = null;
       _notice = null;
     });
+    final soldLines = List<_CartLine>.of(_cart);
     try {
       final outcome = await widget.facade.sell(
         staffId: widget.staffId,
@@ -223,7 +226,7 @@ class _CwPosScreenState extends State<CwPosScreen> {
         () => _notice =
             'Penjualan ${outcome.invoiceNumber} tersimpan di antrean lokal.',
       );
-      await _showReceipt(outcome);
+      await _showReceipt(outcome, soldLines, paid);
     } on CwPosFacadeException catch (error) {
       if (!mounted) return;
       setState(() {
@@ -233,10 +236,32 @@ class _CwPosScreenState extends State<CwPosScreen> {
     }
   }
 
-  Future<void> _showReceipt(CwSaleOutcome outcome) {
+  Future<void> _showReceipt(
+    CwSaleOutcome outcome,
+    List<_CartLine> soldLines,
+    int paidAmount,
+  ) {
+    final imageData = ReceiptImageData(
+      invoiceNumber: outcome.invoiceNumber,
+      cashierName: widget.staffName,
+      lines: [
+        for (final line in soldLines)
+          ReceiptImageLine(
+            productName: line.product.name,
+            unitName: line.unit.name,
+            qty: line.qty,
+            unitPrice: line.unit.sellPrice,
+            lineTotal: line.qty * line.unit.sellPrice,
+          ),
+      ],
+      totalAmount: outcome.totalAmount,
+      paidAmount: paidAmount,
+      changeAmount: outcome.changeAmount,
+    );
+    final caption = 'Struk ${outcome.invoiceNumber}';
     return showDialog<void>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         key: const Key('cw-pos-receipt'),
         title: const Text('Penjualan tersimpan'),
         content: Column(
@@ -254,9 +279,19 @@ class _CwPosScreenState extends State<CwPosScreen> {
           ],
         ),
         actions: [
+          TextButton.icon(
+            key: const Key('cw-pos-receipt-image'),
+            onPressed: () => showReceiptImagePreview(
+              dialogContext,
+              data: imageData,
+              caption: caption,
+            ),
+            icon: const Icon(Icons.image_outlined),
+            label: const Text('Gambar struk'),
+          ),
           FilledButton(
             key: const Key('cw-pos-receipt-done'),
-            onPressed: () => Navigator.of(context).pop(),
+            onPressed: () => Navigator.of(dialogContext).pop(),
             child: const Text('Tutup'),
           ),
         ],
@@ -445,9 +480,7 @@ class _CwPosScreenState extends State<CwPosScreen> {
                     Card(
                       child: ListTile(
                         key: Key('cw-pos-line-${line.unit.id}'),
-                        title: Text(
-                          '${line.product.name} · ${line.unit.name}',
-                        ),
+                        title: Text('${line.product.name} · ${line.unit.name}'),
                         subtitle: Text(
                           '${formatRupiah(line.unit.sellPrice)} × ${line.qty}',
                         ),
@@ -474,9 +507,7 @@ class _CwPosScreenState extends State<CwPosScreen> {
                             IconButton(
                               key: Key('cw-pos-remove-${line.unit.id}'),
                               tooltip: 'Hapus baris',
-                              onPressed: _busy
-                                  ? null
-                                  : () => _removeLine(line),
+                              onPressed: _busy ? null : () => _removeLine(line),
                               icon: const Icon(Icons.delete_outline),
                             ),
                           ],
@@ -534,7 +565,9 @@ class _CwPosScreenState extends State<CwPosScreen> {
                           onPressed: _busy || _cart.isEmpty ? null : _pay,
                           icon: const Icon(Icons.payments_outlined),
                           label: Text(
-                            _busy ? 'Menyimpan…' : 'Bayar ${formatRupiah(total)}',
+                            _busy
+                                ? 'Menyimpan…'
+                                : 'Bayar ${formatRupiah(total)}',
                           ),
                         ),
                       ],
@@ -566,9 +599,7 @@ class _CwPosScreenState extends State<CwPosScreen> {
                             ? const Icon(Icons.block)
                             : TextButton(
                                 key: Key('cw-pos-void-${sale.invoiceNumber}'),
-                                onPressed: _busy
-                                    ? null
-                                    : () => _voidSale(sale),
+                                onPressed: _busy ? null : () => _voidSale(sale),
                                 child: const Text('Batalkan'),
                               ),
                       ),

@@ -82,6 +82,7 @@ void main() {
     expect(find.byKey(const Key('cw-pos-receipt')), findsOneWidget);
     expect(find.text('Invoice: KSR1-261223-0001'), findsOneWidget);
     expect(find.text('Kembalian: Rp 6.500'), findsOneWidget);
+    expect(find.byKey(const Key('cw-pos-receipt-image')), findsOneWidget);
 
     final event = db
         .select(
@@ -147,9 +148,7 @@ void main() {
       findsOneWidget,
     );
 
-    await tester.tap(
-      find.byKey(Key('cw-pos-void-${sale.invoiceNumber}')),
-    );
+    await tester.tap(find.byKey(Key('cw-pos-void-${sale.invoiceNumber}')));
     await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const Key('cw-pos-void-reason')),

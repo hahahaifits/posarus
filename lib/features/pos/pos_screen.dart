@@ -360,6 +360,7 @@ class _PosScreenState extends State<PosScreen> {
         },
         child: ReceiptDialog(
           storeName: widget.session.storeName,
+          cashierName: widget.session.activeStaffName,
           receipt: receipt,
           openUrl: widget.openUrl ?? openExternalUrl,
           copyText: widget.copyText ?? copyTextToClipboard,

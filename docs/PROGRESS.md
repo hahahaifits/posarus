@@ -1666,6 +1666,41 @@ admin saat closing.
 | Q7 | Pasca closing terkonfirmasi + audit: `pending_events`/lines **dihapus**, `catalog` tetap, `sent_events` ringan tetap |
 | Q8 | `auth_meta.json` v2 multi-slot diterima; `PRAGMA rekey` dipisah dari ganti kredensial; RBAC boleh diubah |
 
+## ✅ Bagian 8.5 - Struk Gambar PNG untuk WhatsApp (24 Des 2026)
+
+Status: **selesai di branch `feat/finishing-pre-v1.0`**; versi rilis menunggu
+keputusan pemilik (usulan `0.16.0-alpha+16`, lihat laporan).
+
+- **Alur `O&A`:** setelah pembayaran, dialog struk punya tombol **Gambar** ->
+  pratinjau PNG -> **Bagikan** membuka lembar berbagi sistem, lalu pilih
+  WhatsApp. Tombol lama **Kirim via WhatsApp** (`wa.me`) dan **Salin struk**
+  tetap ada sebagai cadangan bila gambar gagal dibuat atau dibagikan.
+- **Alur `C&W`:** dialog struk kasir punya tombol **Gambar struk** dengan alur
+  pratinjau yang sama. Berkas temp belum menyimpan nama toko/nomor HP/catatan
+  kaki, jadi templat `C&W` baru memuat invoice, kasir, item, total, dibayar,
+  dan kembalian; penyempurnaan menunggu profil toko di berkas temp/undangan.
+- **Templat:** digambar di kanvas 600 satuan logis (PNG selebar 1200 px, latar
+  putih, aksen ungu) agar sama di Android dan Windows; memuat judul toko,
+  invoice, kasir, item (nama, qty x harga, jumlah), total/dibayar/kembalian,
+  catatan kaki, dan "Terima kasih". Hanya data pelanggan; stok minus, biaya,
+  dan ID internal tidak pernah masuk. Tata letak terpusat di
+  `receipt_image.dart` agar mudah diperjelas (logo, QR, ESC/POS) nanti.
+- **Berkas:** `lib/features/pos/receipt_image.dart` (templat + PNG),
+  `receipt_image_share.dart` (berkas sementara `posarus-struk` + `share_plus`),
+  `receipt_image_preview.dart` (dialog pratinjau/bagi). Dipakai
+  `receipt_dialog.dart` (`O&A`) dan `cw_pos_screen.dart` (`C&W`).
+- **Dependensi baru:** `share_plus ^13.3.1` (plugin resmi
+  `fluttercommunity.dev`, memakai kanal resmi plugin; tanpa kode native
+  proyek). `path_provider` sudah ada.
+- **Tes:** `test/features/receipt_image_test.dart` (nama berkas + PNG 1200 px
+  dengan tinggi mengikuti item), `test/features/receipt_dialog_test.dart`
+  (pratinjau -> bagikan, gagal render), dan tes `C&W` diperbarui.
+  `flutter analyze` bersih; suite penuh 755/756 lolos dengan satu flake lama
+  `test/crypto/auth_meta_test.dart` (14/14 saat dijalankan sendiri).
+- **Sisa/penyempurnaan nanti:** nama toko/nomor HP pada templat `C&W`,
+  logo/QR toko, dan ESC/POS Bluetooth/USB bila diperlukan; uji fisik Android
+  (memilih WhatsApp dari lembar berbagi) menunggu pemilik.
+
 ## Backlog Lanjutan (di luar alur aktif Bagian 0–8)
 
 ### MVP ringan (rencana Bagian 5 & 7)
@@ -2101,9 +2136,11 @@ paket baru, tanpa `MethodChannel`/NDK kustom, dan tanpa menyentuh
   gelombang revisi UI/UX di bawah.
 
 ### Pasca-v1.0
-- **Bagian 8.5 (dipindah ke SEBELUM v1.0, keputusan pemilik 24 Des 2026):**
-  Cetak struk: gambar struk JPG/PNG (template yang bisa diperjelas nanti) untuk
-  dibagikan ke WhatsApp di Android; ESC/POS Bluetooth/USB menyusul bila perlu.
+- **Bagian 8.5 — SELESAI 24 Des 2026 (dikerjakan sebelum v1.0):** Cetak struk
+  gambar **PNG** (template yang bisa diperjelas nanti) untuk dibagikan ke
+  WhatsApp di Android; lihat bagian
+  `## ✅ Bagian 8.5 - Struk Gambar PNG untuk WhatsApp`. ESC/POS Bluetooth/USB
+  menyusul bila perlu.
 - **Bagian 9 — DIBATALKAN (keputusan pemilik 24 Des 2026):** Sistem
   hutang/kasbon tidak dikerjakan.
 - **Bagian 10+ (Fase Premium / Managed Service), setelah v1.0 rilis:** Cloud Sync

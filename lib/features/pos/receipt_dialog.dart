@@ -1,4 +1,5 @@
-/// Dialog struk pembayaran: ringkasan, kirim WhatsApp, dan salin teks.
+/// Dialog struk pembayaran: ringkasan, gambar struk, kirim WhatsApp, dan salin
+/// teks.
 library;
 
 import 'package:material_ui/material_ui.dart';
@@ -6,21 +7,31 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/utils/phone_norm.dart';
 import '../products/money_format.dart';
 import 'pos_controller.dart';
+import 'receipt_image.dart';
+import 'receipt_image_preview.dart';
+import 'receipt_image_share.dart';
 import 'wa_receipt.dart';
 
 /// Struk setelah pembayaran berhasil.
 ///
 /// Nomor WhatsApp diisi manual per transaksi (tidak disimpan ke DB) lalu
-/// dinormalkan lewat [normalizePhoneNumber] sebelum membuka `wa.me`. Bila
-/// WhatsApp tidak terpasang atau tautan gagal dibuka, kasir diarahkan memakai
-/// tombol "Salin struk" yang tidak butuh dependensi apa pun.
+/// dinormalkan lewat [normalizePhoneNumber] sebelum membuka `wa.me`. Selain
+/// teks, kasir dapat membuka **Pratinjau struk gambar** (PNG) lalu membagikan
+/// gambarnya lewat lembar berbagi Android/Windows. Bila WhatsApp tidak
+/// terpasang atau tautan gagal dibuka, kasir diarahkan memakai tombol
+/// "Salin struk" yang tidak butuh dependensi apa pun.
 class ReceiptDialog extends StatefulWidget {
   const ReceiptDialog({
     super.key,
     required this.storeName,
     required this.receipt,
+    this.cashierName,
+    this.footer = '',
+    this.printedAtLabel,
     this.openUrl = openExternalUrl,
     this.copyText = copyTextToClipboard,
+    this.renderImage = renderReceiptPng,
+    this.shareImage = shareReceiptImage,
   });
 
   /// Nama toko dari `settings` untuk judul struk.
@@ -29,11 +40,26 @@ class ReceiptDialog extends StatefulWidget {
   /// Ringkasan transaksi yang baru dibayar.
   final PosReceipt receipt;
 
+  /// Nama kasir yang tampil di gambar struk, bila diisi.
+  final String? cashierName;
+
+  /// Catatan kaki struk dari `settings`, bila diisi.
+  final String footer;
+
+  /// Label tanggal cetak pada gambar struk, mis. `23 Des 2026 11:32`.
+  final String? printedAtLabel;
+
   /// Pembuka tautan; diganti pada tes agar tidak membuka aplikasi luar.
   final ExternalUrlOpener openUrl;
 
   /// Penyalin teks; diganti pada tes agar tidak menyentuh papan klip nyata.
   final TextCopier copyText;
+
+  /// Pembuat PNG; diganti pada tes agar tidak merender di mesin uji.
+  final ReceiptImageRenderer renderImage;
+
+  /// Pembagi gambar; diganti pada tes agar tidak membuka lembar berbagi.
+  final ReceiptImageSharer shareImage;
 
   @override
   State<ReceiptDialog> createState() => _ReceiptDialogState();
@@ -92,6 +118,42 @@ class _ReceiptDialogState extends State<ReceiptDialog> {
       _feedbackIsError = false;
       _feedback = 'Struk disalin ke papan klip.';
     });
+  }
+
+  String get _imageCaption {
+    final name = widget.storeName.trim();
+    final invoice = widget.receipt.invoiceNumber;
+    return name.isEmpty ? 'Struk $invoice' : 'Struk $invoice - $name';
+  }
+
+  void _openImagePreview() {
+    final receipt = widget.receipt;
+    showReceiptImagePreview(
+      context,
+      data: ReceiptImageData(
+        storeName: widget.storeName,
+        invoiceNumber: receipt.invoiceNumber,
+        lines: [
+          for (final line in receipt.lines)
+            ReceiptImageLine(
+              productName: line.productName,
+              unitName: line.unitName,
+              qty: line.qty,
+              unitPrice: line.unitPrice,
+              lineTotal: line.lineTotal,
+            ),
+        ],
+        totalAmount: receipt.totalAmount,
+        paidAmount: receipt.paidAmount,
+        changeAmount: receipt.changeAmount,
+        cashierName: widget.cashierName,
+        footer: widget.footer,
+        printedAtLabel: widget.printedAtLabel,
+      ),
+      caption: _imageCaption,
+      renderImage: widget.renderImage,
+      shareImage: widget.shareImage,
+    );
   }
 
   @override
@@ -187,6 +249,12 @@ class _ReceiptDialogState extends State<ReceiptDialog> {
           onPressed: _copy,
           icon: const Icon(Icons.copy_outlined),
           label: const Text('Salin struk'),
+        ),
+        TextButton.icon(
+          key: const Key('receipt-image'),
+          onPressed: _openImagePreview,
+          icon: const Icon(Icons.image_outlined),
+          label: const Text('Gambar'),
         ),
         FilledButton.tonalIcon(
           key: const Key('receipt-wa'),
