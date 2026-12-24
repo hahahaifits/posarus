@@ -1,17 +1,17 @@
 # Posarus
 
-![Version](https://img.shields.io/badge/version-0.16.0--alpha%2B16-darkgreen)
-![Stage](https://img.shields.io/badge/stage-alpha-maroon)
+![Version](https://img.shields.io/badge/version-1.0.0%2B17-darkgreen)
+![Stage](https://img.shields.io/badge/stage-1.0.0-brightgreen)
 ![Platform](https://img.shields.io/badge/platform-Android%20%7C%20Windows-lightgrey)
 ![Framework](https://img.shields.io/badge/built%20with-Flutter-02569B)
 
-**Posarus** is an offline-first, encrypted point-of-sale and inventory app for small shops. Its name pairs **â€œPOSâ€** with a subtle nod to *arus*â€”Indonesian for a current or flowâ€”evoking the everyday rhythm of retail and a more independent, privacy-conscious approach to shop tools.
+**Posarus** is an offline-first, encrypted point-of-sale and inventory app for small shops. Its name pairs **"POS"** with a subtle nod to *arus* - Indonesian for a current or flow - evoking the everyday rhythm of retail and a more independent, privacy-conscious approach to shop tools.
 
 Built with Flutter for **Android and Windows**, Posarus keeps shop data on the device in an encrypted database. Core point-of-sale features do not require an account, server, or internet connection.
 
-> **Current version:** `0.16.0-alpha+16`
+> **Current version:** `1.0.0+17`
 >
-> Posarus is currently in the **alpha** stage, so features and interfaces may change.
+> Posarus 1.0.0 is the first stable release for Android and Windows.
 
 ---
 
@@ -52,7 +52,7 @@ Built with Flutter for **Android and Windows**, Posarus keeps shop data on the d
 - Backups use a consistent database snapshot, packaged as an encrypted `.enc` file. Do not copy the raw database file as a substitute for using the backup feature.
 - Restore validates the backup before replacing the active database. The app also creates a safety backup of the existing database before replacement.
 
-> **Security note:** Encryption protects the database file while the app is closed. While the database is in use, its data is present in the process memory. Protection against malware or rooted devices is outside the appâ€™s security guarantees.
+> **Security note:** Encryption protects the database file while the app is closed. While the database is in use, its data is present in the process memory. Protection against malware or rooted devices is outside the app's security guarantees.
 
 ---
 
@@ -73,13 +73,13 @@ Built with Flutter for **Android and Windows**, Posarus keeps shop data on the d
 
 ```text
 lib/
-â”œâ”€â”€ core/
-â”‚   â”œâ”€â”€ crypto/       # KDF, encryption, key slots, and recovery keys
-â”‚   â””â”€â”€ db/           # Connections, SQL, migrations, and database audits
-â”œâ”€â”€ domain/
-â”‚   â”œâ”€â”€ backup/       # Snapshots, backup packages, and restore
-â”‚   â””â”€â”€ services/     # Costing and transaction domain services
-â””â”€â”€ features/         # UI organized by feature
+  core/
+    crypto/       # KDF, encryption, key slots, and recovery keys
+    db/           # Connections, SQL, migrations, and database audits
+  domain/
+    backup/       # Snapshots, backup packages, and restore
+    services/     # Costing and transaction domain services
+  features/       # UI organized by feature
 ```
 
 The UI calls domain services; features do not access the database directly. Write SQL belongs in the database layer, while report read queries belong in the query layer defined by the architecture. For details about layers, dependency boundaries, the schema, and technical rules, see:

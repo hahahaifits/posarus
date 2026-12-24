@@ -32,11 +32,12 @@ import '../../core/utils/invoice_gen.dart';
 import 'diagnostic_log_service.dart';
 import 'fast_unlock_offer_store.dart';
 import 'flutter_secure_storage_device_key_vault.dart';
+import 'receipt_template.dart';
 import 'staff_roles.dart';
 
 /// Versi aplikasi yang ditampilkan di Pengaturan dan ditulis ke manifest
 /// cadangan/diagnostik. Ubah bersama `version:` di `pubspec.yaml`.
-const String kAppVersion = '0.16.0-alpha';
+const String kAppVersion = '1.0.0';
 
 /// Nama file metadata kunci.
 const String kAuthMetaFileName = 'auth_meta.json';
@@ -277,6 +278,8 @@ final class AppSession {
     required this.storeName,
     required this.storeTimezone,
     required this.adminStaffId,
+    this.receiptTemplate = const ReceiptTemplate(),
+    this.receiptIdentity = const StoreReceiptIdentity(),
     this._activeStaffId,
     this._activeStaffName,
     this._activeStaffRole,
@@ -293,6 +296,12 @@ final class AppSession {
 
   /// ID staf admin (owner/admin) pemegang sesi, bila ada.
   final String? adminStaffId;
+
+  /// Template struk dari `settings` (warna aksen, judul, urutan baris).
+  ReceiptTemplate receiptTemplate;
+
+  /// Identitas toko untuk struk (alamat, HP, email, tautan, catatan kaki).
+  StoreReceiptIdentity receiptIdentity;
 
   String? _activeStaffId;
   String? _activeStaffName;
@@ -367,6 +376,22 @@ final class AppSession {
   }) {
     this.storeName = storeName;
     this.storeTimezone = storeTimezone;
+  }
+
+  /// Memperbarui tampilan struk di sesi setelah `settings` disimpan.
+  ///
+  /// Hanya dipanggil facade domain, supaya struk berikutnya langsung memakai
+  /// warna/judul/urutan baris yang baru tanpa membuka ulang database.
+  void updateReceiptSettings({
+    ReceiptTemplate? template,
+    StoreReceiptIdentity? identity,
+  }) {
+    if (template != null) {
+      receiptTemplate = template;
+    }
+    if (identity != null) {
+      receiptIdentity = identity;
+    }
   }
 
   /// Menjalankan [action] dengan DEK hex selama sesi terbuka.
@@ -1172,6 +1197,20 @@ class AppBootstrap {
       final storeName = _readSetting(db, 'store_name') ?? 'Toko';
       final storeTimezone =
           _readSetting(db, 'store_timezone') ?? kDefaultStoreTimezone;
+      final receiptTemplate = ReceiptTemplate.fromValues(
+        accentColor: _readSetting(db, kSettingReceiptAccent),
+        title: _readSetting(db, kSettingReceiptTitle),
+        headerFields: _readSetting(db, kSettingReceiptHeaderFields),
+        metaOrder: _readSetting(db, kSettingReceiptMetaOrder),
+        footerFields: _readSetting(db, kSettingReceiptFooterFields),
+      );
+      final receiptIdentity = StoreReceiptIdentity(
+        address: _readSetting(db, 'store_address') ?? '',
+        phone: _readSetting(db, 'store_phone') ?? '',
+        email: _readSetting(db, 'store_email') ?? '',
+        link: _readSetting(db, 'store_link') ?? '',
+        footer: _readSetting(db, 'receipt_footer') ?? '',
+      );
       final adminStaffId = _readAdminStaffId(db);
       // Satu staf aktif langsung dipilih otomatis; dua atau lebih dibiarkan
       // null sampai pengguna memilih staf (deny by default).
@@ -1182,6 +1221,8 @@ class AppBootstrap {
         storeName: storeName,
         storeTimezone: storeTimezone,
         adminStaffId: adminStaffId,
+        receiptTemplate: receiptTemplate,
+        receiptIdentity: receiptIdentity,
         activeStaffId: activeStaff?.id,
         activeStaffName: activeStaff?.name,
         activeStaffRole: activeStaff?.role,

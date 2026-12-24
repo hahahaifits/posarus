@@ -17,6 +17,13 @@ void main() {
     }
   });
 
+  test('Keystore berkas temp C&W tidak meminta biometrik', () {
+    // `toMap()` mengirim nilai sebagai teks ke channel Android.
+    final options = kCwKeystoreAndroidOptions.toMap();
+    expect(options['enforceBiometrics'], 'false');
+    expect(options['requireBiometricsPerOperation'], 'false');
+  });
+
   test('openWithKeystore menyimpan DEK per peran dan membuka ulang', () async {
     final store = _FakeKeyStore();
     final first = await openCwTempWithKeystore(

@@ -10,10 +10,19 @@ import 'package:share_plus/share_plus.dart';
 
 /// Hasil satu percobaan berbagi gambar struk.
 final class ReceiptImageShareResult {
-  const ReceiptImageShareResult({required this.shared, required this.message});
+  const ReceiptImageShareResult({
+    required this.shared,
+    required this.message,
+    this.cancelled = false,
+  });
 
   /// True bila lembar berbagi terbuka tanpa dibatalkan.
   final bool shared;
+
+  /// True bila pengguna menutup lembar berbagi tanpa memilih aplikasi.
+  ///
+  /// Bukan kegagalan, jadi dialog tidak perlu mewarnai pesannya merah.
+  final bool cancelled;
 
   /// Pesan ramah untuk ditampilkan di dialog.
   final String message;
@@ -83,6 +92,7 @@ Future<ReceiptImageShareResult> shareReceiptImage({
     if (result.status == ShareResultStatus.dismissed) {
       return const ReceiptImageShareResult(
         shared: false,
+        cancelled: true,
         message: 'Berbagi struk dibatalkan.',
       );
     }

@@ -115,8 +115,9 @@ void main() {
   }
 
   testWidgets(
-    'dua staf: login ke pemilih operator, PIN salah lalu benar ke beranda',
+    'login O&A langsung ke beranda pemilik, ganti staf lewat PIN',
     (WidgetTester tester) async {
+      final owner = staffDirectory.listStaff(includeInactive: false).single;
       final budi = await staffDirectory.createStaff(
         name: 'Budi',
         role: StaffRole.cashier,
@@ -133,9 +134,21 @@ void main() {
       await loginWithPassword(tester);
       await pumpUntil(
         tester,
-        () => find.text('Siapa yang bertugas?').evaluate().isNotEmpty,
+        () => find.byType(RoleHomeShell).evaluate().isNotEmpty,
       );
 
+      // O&A tidak menanyakan operator: pemilik langsung memegang beranda.
+      expect(find.text('Siapa yang bertugas?'), findsNothing);
+      expect(find.byType(RoleHomeShell), findsOneWidget);
+      final ownerShell = tester.widget<RoleHomeShell>(
+        find.byType(RoleHomeShell),
+      );
+      expect(ownerShell.session.activeStaffId, owner.id);
+      expect(ownerShell.session.activeStaffRole, StaffRole.owner);
+
+      // Ganti Staf: pemilih operator muncul dan PIN tetap wajib.
+      await tester.tap(find.byKey(const Key('home-change-staff-button')));
+      await tester.pumpAndSettle();
       expect(find.text('Siapa yang bertugas?'), findsOneWidget);
       expect(find.byType(RoleHomeShell), findsNothing);
       expect(setup.session.activeStaffId, isNull);
@@ -166,7 +179,7 @@ void main() {
       expect(shell.session.activeStaffId, budi.id);
       expect(shell.session.activeStaffRole, StaffRole.cashier);
 
-      // Ganti Staf: sesi tetap terbuka, operator dikosongkan, pemilih tampil.
+      // Ganti Staf lagi: sesi tetap terbuka, operator dikosongkan.
       await tester.tap(find.byKey(const Key('home-change-staff-button')));
       await tester.pumpAndSettle();
       expect(find.text('Siapa yang bertugas?'), findsOneWidget);
@@ -301,8 +314,11 @@ void main() {
     await loginWithPassword(tester);
     await pumpUntil(
       tester,
-      () => find.text('Siapa yang bertugas?').evaluate().isNotEmpty,
+      () => find.byType(RoleHomeShell).evaluate().isNotEmpty,
     );
+    await tester.tap(find.byKey(const Key('home-change-staff-button')));
+    await tester.pumpAndSettle();
+    expect(find.text('Siapa yang bertugas?'), findsOneWidget);
 
     Future<void> pickOperator(StaffSummary staff, String pin) async {
       await tester.tap(find.byKey(Key('operator-staff-${staff.id}')));

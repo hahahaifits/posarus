@@ -18,6 +18,7 @@ import '../../domain/services/staff_roles.dart';
 import '../../domain/services/store_backup_service.dart';
 import '../audit/audit_screen.dart';
 import '../backup/backup_screen.dart';
+import '../common/help_dialog.dart';
 import '../dashboard/role_home_config.dart';
 import '../dashboard/role_home_data.dart';
 import '../pos/pos_history_screen.dart';
@@ -599,10 +600,11 @@ class _RoleHomeShellState extends State<RoleHomeShell> {
               icon: const Icon(Icons.switch_account),
             ),
           IconButton(
-            key: const Key('home-lock'),
-            tooltip: 'Kunci toko',
-            onPressed: widget.onLock,
-            icon: const Icon(Icons.lock),
+            key: const Key('home-help'),
+            tooltip: 'Bantuan',
+            onPressed: () =>
+                showAppHelp(context, role: widget.session.activeStaffRole),
+            icon: const Icon(Icons.help_outline),
           ),
         ],
       ),

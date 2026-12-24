@@ -1,6 +1,7 @@
 /// Layar Cadangan / Backup: buat `.enc`, status terakhir, dan pulihkan aman.
 library;
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -18,6 +19,7 @@ import '../common/loading_texts.dart';
 import '../common/password_field.dart';
 import 'backup_controller.dart';
 import 'backup_export_saver.dart';
+import 'backup_feedback_dialog.dart';
 import 'backup_file_picker.dart';
 
 class BackupScreen extends StatefulWidget {
@@ -134,56 +136,44 @@ class _BackupScreenState extends State<BackupScreen> {
   }
 
   Future<void> _createBackup() async {
+    if (_busy) {
+      return;
+    }
+    final feedback = BackupFeedbackController(
+      runningMessage: 'Menyiapkan berkas cadangan terenkripsi…',
+    );
+    // Popup muncul lebih dulu supaya pengguna melihat prosesnya, bukan teks
+    // di dasar layar.
+    unawaited(showBackupFeedback(context, feedback));
     setState(() {
       _busy = true;
       _busyMessage = kCreateBackupText;
     });
     final outcome = await _controller.createBackup();
-    if (!mounted) {
-      return;
+    if (mounted) {
+      setState(() {
+        _busy = false;
+        _busyMessage = null;
+      });
     }
-    setState(() {
-      _busy = false;
-      _busyMessage = null;
-    });
     if (outcome == null) {
+      feedback.fail(
+        _controller.error ?? 'Cadangan gagal dibuat. Data toko tidak diubah.',
+      );
       return;
     }
     final summary = outcome.result.manifest;
-    await showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Cadangan Berhasil'),
-        content: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text(
-                'Simpan berkas ini di tempat aman. Berkas cadangan tetap '
-                'terkunci walau disalin ke komputer lain.',
-              ),
-              const SizedBox(height: 12),
-              SelectableText('Nama: ${outcome.file.name}'),
-              const SizedBox(height: 4),
-              SelectableText('Folder: ${widget.paths.backupDirectoryPath}'),
-              const SizedBox(height: 8),
-              Text('Ukuran: ${formatFileSize(outcome.file.sizeBytes)}'),
-              Text(
-                'Dibuat: ${formatStoreDateTime(DateTime.tryParse(summary.createdAt), _controller.profile?.storeTimezone ?? widget.session.storeTimezone)}',
-              ),
-              Text('Versi data: ${summary.userVersion}'),
-              Text('Jumlah transaksi: ${summary.transactionCount}'),
-            ],
-          ),
-        ),
-        actions: [
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Mengerti'),
-          ),
-        ],
-      ),
+    feedback.succeed(
+      message: 'Simpan berkas ini di tempat aman. Berkas cadangan tetap '
+          'terkunci walau disalin ke komputer lain.',
+      details: [
+        'Nama: ${outcome.file.name}',
+        'Folder: ${widget.paths.backupDirectoryPath}',
+        'Ukuran: ${formatFileSize(outcome.file.sizeBytes)}',
+        'Dibuat: ${formatStoreDateTime(DateTime.tryParse(summary.createdAt), _controller.profile?.storeTimezone ?? widget.session.storeTimezone)}',
+        'Versi data: ${summary.userVersion}',
+        'Jumlah transaksi: ${summary.transactionCount}',
+      ],
     );
   }
 

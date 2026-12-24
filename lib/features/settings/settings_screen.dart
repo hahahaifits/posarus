@@ -16,12 +16,15 @@ import '../../core/crypto/pin_service.dart';
 import '../../core/utils/clock.dart';
 import '../../domain/services/app_bootstrap.dart';
 import '../../domain/services/diagnostic_log_service.dart';
+import '../../domain/services/receipt_template.dart';
 import '../../domain/services/staff_directory_service.dart';
 import '../../domain/services/staff_pin_service.dart';
 import '../../domain/services/staff_roles.dart';
 import '../../domain/services/store_settings_service.dart';
 import '../auth/fast_unlock_offer_dialog.dart';
 import '../common/keyboard_dismiss.dart';
+import '../pos/receipt_image.dart';
+import 'receipt_preview_dialog.dart';
 import '../common/loading_texts.dart';
 import '../common/password_field.dart';
 import '../common/pin_dot_field.dart';
@@ -83,6 +86,7 @@ class SettingsScreen extends StatefulWidget {
     this.loadDeviceVaultStatus,
     this.onSetDeviceVaultEnabled,
     this.staffDirectoryService,
+    this.receiptImageRenderer,
   });
 
   final AppSession session;
@@ -98,6 +102,9 @@ class SettingsScreen extends StatefulWidget {
 
   /// Membaca status Buka Cepat; null menyembunyikan kartu Buka Cepat.
   final Future<DeviceVaultStatus> Function()? loadDeviceVaultStatus;
+
+  /// Pembuat PNG pratinjau struk; diinjeksi pada tes.
+  final ReceiptImageRenderer? receiptImageRenderer;
 
   /// Menyalakan/mematikan Buka Cepat setelah kata sandi admin diverifikasi.
   ///
@@ -118,7 +125,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late final bool _ownsController;
   final _storeName = TextEditingController();
   final _phone = TextEditingController();
+  final _address = TextEditingController();
+  final _email = TextEditingController();
+  final _link = TextEditingController();
   final _footer = TextEditingController();
+  final _receiptTitle = TextEditingController();
+  int _accentColor = kReceiptDefaultAccentColor;
+  List<ReceiptHeaderField> _headerFields = List<ReceiptHeaderField>.of(
+    kReceiptDefaultHeaderFields,
+  );
+  List<ReceiptFooterField> _footerFields = List<ReceiptFooterField>.of(
+    kReceiptDefaultFooterFields,
+  );
+  ReceiptMetaOrder _metaOrder = ReceiptMetaOrder.invoiceFirst;
   final _pin = TextEditingController();
   final _cwSession = TextEditingController();
   String _timezone = kDefaultStoreTimezone;
@@ -162,7 +181,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
     _storeName.dispose();
     _phone.dispose();
+    _address.dispose();
+    _email.dispose();
+    _link.dispose();
     _footer.dispose();
+    _receiptTitle.dispose();
     _pin.dispose();
     _cwSession.dispose();
     super.dispose();
@@ -178,7 +201,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _initialized = true;
       _storeName.text = profile.storeName;
       _phone.text = profile.storePhone;
+      _address.text = profile.storeAddress;
+      _email.text = profile.storeEmail;
+      _link.text = profile.storeLink;
       _footer.text = profile.receiptFooter;
+      _receiptTitle.text = profile.receiptTemplate.title;
+      _accentColor = profile.receiptTemplate.accentColor;
+      _headerFields = List<ReceiptHeaderField>.of(
+        profile.receiptTemplate.headerFields,
+      );
+      _footerFields = List<ReceiptFooterField>.of(
+        profile.receiptTemplate.footerFields,
+      );
+      _metaOrder = profile.receiptTemplate.metaOrder;
       _timezone = profile.storeTimezone;
       _cwSession.text = '${_controller.cwSessionMinutes}';
     }
@@ -220,6 +255,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final saved = await _controller.saveReceiptProfile(
       storePhone: _phone.text,
       receiptFooter: _footer.text,
+      storeAddress: _address.text,
+      storeEmail: _email.text,
+      storeLink: _link.text,
     );
     if (!mounted) {
       return;
@@ -230,9 +268,113 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final profile = _controller.profile;
     if (profile != null) {
       _phone.text = profile.storePhone;
+      _address.text = profile.storeAddress;
+      _email.text = profile.storeEmail;
+      _link.text = profile.storeLink;
       _footer.text = profile.receiptFooter;
     }
     _showSnack('Identitas struk sudah disimpan.');
+  }
+
+  ReceiptTemplate get _receiptTemplateDraft => ReceiptTemplate(
+    accentColor: _accentColor,
+    title: _receiptTitle.text,
+    headerFields: _headerFields,
+    metaOrder: _metaOrder,
+    footerFields: _footerFields,
+  );
+
+  Future<void> _saveReceiptStyle() async {
+    FocusScope.of(context).unfocus();
+    final saved = await _controller.saveReceiptStyle(_receiptTemplateDraft);
+    if (!mounted) {
+      return;
+    }
+    if (!saved) {
+      final message = _controller.error;
+      if (message != null) {
+        _showSnack(message, error: true);
+      }
+      return;
+    }
+    final template = _controller.profile?.receiptTemplate;
+    if (template != null) {
+      _receiptTitle.text = template.title;
+      _accentColor = template.accentColor;
+      _headerFields = List<ReceiptHeaderField>.of(template.headerFields);
+      _footerFields = List<ReceiptFooterField>.of(template.footerFields);
+      _metaOrder = template.metaOrder;
+    }
+    _showSnack('Kustomisasi struk sudah disimpan.');
+  }
+
+  ReceiptImageData _previewData() {
+    final name = _storeName.text.trim();
+    return ReceiptImageData(
+      storeName: name.isEmpty ? 'Toko Anda' : name,
+      storeAddress: _address.text,
+      storePhone: _phone.text,
+      storeEmail: _email.text,
+      storeLink: _link.text,
+      invoiceNumber: 'AB12-261224-0001',
+      lines: const [
+        ReceiptImageLine(
+          productName: 'Contoh barang',
+          unitName: 'pcs',
+          qty: 2,
+          unitPrice: 5000,
+          lineTotal: 10000,
+        ),
+      ],
+      totalAmount: 10000,
+      paidAmount: 20000,
+      changeAmount: 10000,
+      cashierName: 'Kasir',
+      footer: _footer.text,
+      printedAtLabel: formatReceiptDateLabel(DateTime.now()),
+      accentColor: _accentColor,
+      title: _receiptTitle.text,
+      headerFields: _headerFields,
+      metaOrder: _metaOrder,
+      footerFields: _footerFields,
+    );
+  }
+
+  Future<void> _openReceiptPreview() async {
+    FocusScope.of(context).unfocus();
+    await showDialog<void>(
+      context: context,
+      builder: (_) => ReceiptPreviewDialog(
+        data: _previewData(),
+        renderImage: widget.receiptImageRenderer ?? renderReceiptPng,
+      ),
+    );
+  }
+
+  void _moveHeaderField(ReceiptHeaderField field, int delta) {
+    setState(() {
+      final index = _headerFields.indexOf(field);
+      final target = index + delta;
+      if (index < 0 || target < 0 || target >= _headerFields.length) {
+        return;
+      }
+      _headerFields = List<ReceiptHeaderField>.of(_headerFields);
+      _headerFields.removeAt(index);
+      _headerFields.insert(target, field);
+    });
+  }
+
+  void _moveFooterField(ReceiptFooterField field, int delta) {
+    setState(() {
+      final index = _footerFields.indexOf(field);
+      final target = index + delta;
+      if (index < 0 || target < 0 || target >= _footerFields.length) {
+        return;
+      }
+      _footerFields = List<ReceiptFooterField>.of(_footerFields);
+      _footerFields.removeAt(index);
+      _footerFields.insert(target, field);
+    });
   }
 
   Future<void> _savePin() async {
@@ -472,6 +614,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
         const SizedBox(height: 12),
         _receiptCard(context),
         const SizedBox(height: 12),
+        _receiptStyleCard(context),
+        const SizedBox(height: 12),
         _cwDeviceCard(context),
       ],
     ];
@@ -630,24 +774,49 @@ class _SettingsScreenState extends State<SettingsScreen> {
       Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            'Identitas Struk (opsional)',
-            style: theme.textTheme.titleMedium,
-          ),
-          const SizedBox(height: 6),
-          Text(
-            'Dipakai di struk bila nanti dicetak. Nomor HP boleh '
-            'ditulis 08..., 628..., atau +628...',
-            style: theme.textTheme.bodySmall,
-          ),
+          Text('Identitas Struk', style: theme.textTheme.titleMedium),
           const SizedBox(height: 10),
           TextField(
             key: const Key('settings-store-phone'),
             controller: _phone,
             keyboardType: TextInputType.phone,
             decoration: const InputDecoration(
-              labelText: 'Nomor HP toko (opsional)',
+              labelText: 'Nomor HP toko',
               hintText: '0812xxxxxxx',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const Key('settings-store-address'),
+            controller: _address,
+            maxLength: kReceiptStoreFieldMaxLength,
+            decoration: const InputDecoration(
+              labelText: 'Alamat toko',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const Key('settings-store-email'),
+            controller: _email,
+            keyboardType: TextInputType.emailAddress,
+            maxLength: kReceiptStoreFieldMaxLength,
+            decoration: const InputDecoration(
+              labelText: 'Email toko',
+              hintText: 'toko@contoh.com',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const Key('settings-store-link'),
+            controller: _link,
+            keyboardType: TextInputType.url,
+            maxLength: kReceiptStoreFieldMaxLength,
+            decoration: const InputDecoration(
+              labelText: 'Tautan toko',
+              hintText: 'https://contoh.com',
               border: OutlineInputBorder(),
             ),
           ),
@@ -658,8 +827,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             maxLength: kReceiptFooterMaxLength,
             maxLines: 3,
             decoration: const InputDecoration(
-              labelText: 'Catatan kaki struk (opsional)',
-              hintText: 'Contoh: Terima kasih sudah berbelanja.',
+              labelText: 'Catatan toko',
               border: OutlineInputBorder(),
             ),
           ),
@@ -667,10 +835,217 @@ class _SettingsScreenState extends State<SettingsScreen> {
             key: const Key('settings-save-receipt'),
             onPressed: _controller.busy ? null : _saveReceipt,
             icon: const Icon(Icons.save),
-            label: const Text('Simpan Identitas Struk'),
+            label: const Text('Simpan Identitas'),
           ),
         ],
       ),
+    );
+  }
+
+  /// Kustomisasi tampilan struk; hanya untuk Admin/Pemilik.
+  Widget _receiptStyleCard(BuildContext context) {
+    final theme = Theme.of(context);
+    return _card(
+      context,
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('Kustomisasi Struk', style: theme.textTheme.titleMedium),
+          const SizedBox(height: 10),
+          TextField(
+            key: const Key('settings-receipt-title'),
+            controller: _receiptTitle,
+            maxLength: kReceiptTitleMaxLength,
+            decoration: const InputDecoration(
+              labelText: 'Judul struk',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text('Warna aksen', style: theme.textTheme.bodySmall),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final choice in kReceiptAccentPalette)
+                _accentChoice(context, choice),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Text('Urutan nomor struk & kasir', style: theme.textTheme.bodySmall),
+          const SizedBox(height: 6),
+          SegmentedButton<ReceiptMetaOrder>(
+            key: const Key('settings-receipt-meta-order'),
+            showSelectedIcon: false,
+            segments: [
+              for (final order in ReceiptMetaOrder.values)
+                ButtonSegment<ReceiptMetaOrder>(
+                  value: order,
+                  label: Text(order.label),
+                ),
+            ],
+            selected: {_metaOrder},
+            onSelectionChanged: _controller.busy
+                ? null
+                : (selection) =>
+                      setState(() => _metaOrder = selection.first),
+          ),
+          const SizedBox(height: 16),
+          Text('Baris header', style: theme.textTheme.bodySmall),
+          const SizedBox(height: 6),
+          for (final field in _headerFields)
+            _orderedFieldRow(
+              label: field.label,
+              keyValue: field.value,
+              prefix: 'settings-header',
+              index: _headerFields.indexOf(field),
+              onMoveUp: () => _moveHeaderField(field, -1),
+              onMoveDown: () => _moveHeaderField(field, 1),
+              onRemove: () => setState(
+                () => _headerFields = _headerFields
+                    .where((item) => item != field)
+                    .toList(),
+              ),
+            ),
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final field in ReceiptHeaderField.values)
+                if (!_headerFields.contains(field))
+                  ActionChip(
+                    key: Key('settings-header-add-${field.value}'),
+                    label: Text(field.label),
+                    onPressed: _controller.busy
+                        ? null
+                        : () => setState(
+                            () => _headerFields = [..._headerFields, field],
+                          ),
+                  ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Text('Catatan kaki', style: theme.textTheme.bodySmall),
+          const SizedBox(height: 6),
+          for (final field in _footerFields)
+            _orderedFieldRow(
+              label: field.label,
+              keyValue: field.value,
+              prefix: 'settings-footer',
+              index: _footerFields.indexOf(field),
+              onMoveUp: () => _moveFooterField(field, -1),
+              onMoveDown: () => _moveFooterField(field, 1),
+              onRemove: () => setState(
+                () => _footerFields = _footerFields
+                    .where((item) => item != field)
+                    .toList(),
+              ),
+            ),
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final field in ReceiptFooterField.values)
+                if (!_footerFields.contains(field))
+                  ActionChip(
+                    key: Key('settings-footer-add-${field.value}'),
+                    label: Text(field.label),
+                    onPressed: _controller.busy
+                        ? null
+                        : () => setState(
+                            () => _footerFields = [..._footerFields, field],
+                          ),
+                  ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                key: const Key('settings-receipt-preview'),
+                onPressed: _controller.busy ? null : _openReceiptPreview,
+                icon: const Icon(Icons.visibility_outlined),
+                label: const Text('Pratinjau'),
+              ),
+              FilledButton.icon(
+                key: const Key('settings-save-receipt-style'),
+                onPressed: _controller.busy ? null : _saveReceiptStyle,
+                icon: const Icon(Icons.save),
+                label: const Text('Simpan Kustomisasi'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _accentChoice(BuildContext context, ReceiptAccentChoice choice) {
+    final selected = _accentColor == choice.argb;
+    return Tooltip(
+      message: choice.label,
+      child: InkWell(
+        key: Key(
+          'settings-receipt-accent-'
+          '${(choice.argb & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}',
+        ),
+        borderRadius: BorderRadius.circular(20),
+        onTap: _controller.busy
+            ? null
+            : () => setState(() => _accentColor = choice.argb),
+        child: Container(
+          width: 36,
+          height: 36,
+          decoration: BoxDecoration(
+            color: Color(choice.argb),
+            shape: BoxShape.circle,
+            border: Border.all(
+              color: selected
+                  ? Theme.of(context).colorScheme.primary
+                  : Colors.transparent,
+              width: 3,
+            ),
+          ),
+          child: selected
+              ? const Icon(Icons.check, color: Colors.white, size: 18)
+              : null,
+        ),
+      ),
+    );
+  }
+
+  Widget _orderedFieldRow({
+    required String label,
+    required String keyValue,
+    required String prefix,
+    required int index,
+    required VoidCallback onMoveUp,
+    required VoidCallback onMoveDown,
+    required VoidCallback onRemove,
+  }) {
+    return Row(
+      children: [
+        Expanded(child: Text(label)),
+        IconButton(
+          key: Key('$prefix-up-$keyValue'),
+          tooltip: 'Naikkan',
+          onPressed: _controller.busy || index == 0 ? null : onMoveUp,
+          icon: const Icon(Icons.arrow_upward, size: 18),
+        ),
+        IconButton(
+          key: Key('$prefix-down-$keyValue'),
+          tooltip: 'Turunkan',
+          onPressed: _controller.busy ? null : onMoveDown,
+          icon: const Icon(Icons.arrow_downward, size: 18),
+        ),
+        IconButton(
+          key: Key('$prefix-remove-$keyValue'),
+          tooltip: 'Hapus dari struk',
+          onPressed: _controller.busy ? null : onRemove,
+          icon: const Icon(Icons.close, size: 18),
+        ),
+      ],
     );
   }
 

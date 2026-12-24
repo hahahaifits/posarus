@@ -10,7 +10,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../domain/services/cw_pos_facade.dart';
 import '../pos/receipt_image.dart';
-import '../pos/receipt_image_preview.dart';
+import 'cw_receipt_dialog.dart';
 import '../products/money_format.dart';
 
 /// Layar POS offline berkas kasir `C&W`.
@@ -261,41 +261,7 @@ class _CwPosScreenState extends State<CwPosScreen> {
     final caption = 'Struk ${outcome.invoiceNumber}';
     return showDialog<void>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        key: const Key('cw-pos-receipt'),
-        title: const Text('Penjualan tersimpan'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Invoice: ${outcome.invoiceNumber}'),
-            Text('Total: ${formatRupiah(outcome.totalAmount)}'),
-            Text('Kembalian: ${formatRupiah(outcome.changeAmount)}'),
-            const SizedBox(height: 8),
-            const Text(
-              'Transaksi baru masuk buku besar setelah paket dikirim dan '
-              'Tutup Buku dikonfirmasi Admin di O&A.',
-            ),
-          ],
-        ),
-        actions: [
-          TextButton.icon(
-            key: const Key('cw-pos-receipt-image'),
-            onPressed: () => showReceiptImagePreview(
-              dialogContext,
-              data: imageData,
-              caption: caption,
-            ),
-            icon: const Icon(Icons.image_outlined),
-            label: const Text('Gambar struk'),
-          ),
-          FilledButton(
-            key: const Key('cw-pos-receipt-done'),
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('Tutup'),
-          ),
-        ],
-      ),
+      builder: (_) => CwReceiptDialog(data: imageData, caption: caption),
     );
   }
 

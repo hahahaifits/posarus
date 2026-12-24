@@ -68,6 +68,47 @@ Future<CwEnvironment> loadDefaultCwEnvironment() async {
 bool cwTempExists(CwEnvironment environment, String role) =>
     File(cwTempDbPath(environment.dataDirectory, role)).existsSync();
 
+/// Nama berkas penanda peran terakhir yang dipakai di perangkat ini.
+const String kCwLastRoleFileName = 'cw_last_role.txt';
+
+/// Membaca peran terakhir (`cashier`/`warehouse`) atau `null` bila belum ada.
+///
+/// Isi berkas hanya token peran, tanpa data toko atau rahasia.
+String? readLastCwRole(Directory dataDirectory) {
+  final file = File(
+    '${dataDirectory.path}${Platform.pathSeparator}$kCwLastRoleFileName',
+  );
+  String text;
+  try {
+    if (!file.existsSync()) {
+      return null;
+    }
+    text = file.readAsStringSync().trim();
+  } on Object {
+    return null;
+  }
+  return kTemporaryRoles.contains(text) ? text : null;
+}
+
+/// Mengingat peran terakhir agar aplikasi `C&W` langsung membuka peran itu.
+///
+/// Kegagalan menulis tidak boleh menahan pengguna; penanda ini hanya kenyamanan.
+/// Penulisan sengaja sinkron karena dipanggil dari alur UI (pilih peran) dan
+/// hanya beberapa byte; ini juga menjaga urutan dengan [readLastCwRole].
+Future<void> writeLastCwRole(Directory dataDirectory, String role) async {
+  if (!kTemporaryRoles.contains(role)) {
+    return;
+  }
+  final file = File(
+    '${dataDirectory.path}${Platform.pathSeparator}$kCwLastRoleFileName',
+  );
+  try {
+    file.writeAsStringSync(role, flush: true);
+  } on Object {
+    // Best effort: berkas penanda bukan data transaksi.
+  }
+}
+
 /// Membuka berkas temp: Keystore bila tersedia, kata sandi bila tidak.
 Future<CwTempDb> openCwTemp(
   CwEnvironment environment,

@@ -67,6 +67,22 @@ void main() {
     setup.session.activateStaff(staffId: created.id);
   }
 
+  testWidgets('tombol bantuan membuka panduan singkat', (
+    WidgetTester tester,
+  ) async {
+    useTallViewport(tester);
+    await tester.pumpWidget(_shell(setup, paths));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('home-help')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('help-dialog')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('help-close')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('help-dialog')), findsNothing);
+  });
+
   testWidgets('menu Stok & Gudang membuka layar stok', (
     WidgetTester tester,
   ) async {
