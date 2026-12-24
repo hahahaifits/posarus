@@ -11,9 +11,10 @@ import 'v002_product_price.dart';
 import 'v003_customer_phone.dart';
 import 'v004_staff_roles.dart';
 import 'v005_sync_staging.dart';
+import 'v006_soft_delete.dart';
 
 /// Versi skema terbaru yang dikenal aplikasi ini.
-const int currentSchemaVersion = v005Version;
+const int currentSchemaVersion = v006Version;
 
 /// Menaikkan `PRAGMA user_version` dari versi saat ini ke
 /// [currentSchemaVersion].
@@ -68,6 +69,32 @@ void migrate(Database db) {
   if (from < v005Version) {
     // Lapisan karantina: tabel baru tanpa menyentuh data lama.
     _apply(db, v005Version, v005Statements);
+  }
+  if (from < v006Version) {
+    // Hapus permanen staf/perangkat: tambah `deleted_at` lewat rebuild karena
+    // `staff_users.name` harus menjadi indeks unik parsial.
+    rebuildTable(
+      db,
+      table: 'staff_users',
+      createTableSql: v006CreateStaffUsersSql,
+      copyDataSql: v006CopyStaffUsersSql,
+      statementsAfterRename: const [
+        v006CreateStaffUsersLiveNameIndexSql,
+        v006CreateStaffUsersRejectDeleteSql,
+        v006CreateStaffUsersDeletedAtOnceSql,
+      ],
+      setUserVersion: v006Version,
+    );
+    rebuildTable(
+      db,
+      table: 'paired_devices',
+      createTableSql: v006CreatePairedDevicesSql,
+      copyDataSql: v006CopyPairedDevicesSql,
+      statementsAfterRename: const [
+        v006CreatePairedDevicesRestrictUpdateSql,
+        v006CreatePairedDevicesRejectDeleteSql,
+      ],
+    );
   }
 
   if (db.userVersion != currentSchemaVersion) {

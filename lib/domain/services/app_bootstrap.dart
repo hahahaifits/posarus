@@ -32,11 +32,12 @@ import '../../core/utils/invoice_gen.dart';
 import 'diagnostic_log_service.dart';
 import 'fast_unlock_offer_store.dart';
 import 'flutter_secure_storage_device_key_vault.dart';
+import 'receipt_template.dart';
 import 'staff_roles.dart';
 
 /// Versi aplikasi yang ditampilkan di Pengaturan dan ditulis ke manifest
 /// cadangan/diagnostik. Ubah bersama `version:` di `pubspec.yaml`.
-const String kAppVersion = '0.15.0-alpha';
+const String kAppVersion = '1.1.0';
 
 /// Nama file metadata kunci.
 const String kAuthMetaFileName = 'auth_meta.json';
@@ -277,6 +278,9 @@ final class AppSession {
     required this.storeName,
     required this.storeTimezone,
     required this.adminStaffId,
+    this.landingStaffId,
+    this.receiptTemplate = const ReceiptTemplate(),
+    this.receiptIdentity = const StoreReceiptIdentity(),
     this._activeStaffId,
     this._activeStaffName,
     this._activeStaffRole,
@@ -293,6 +297,19 @@ final class AppSession {
 
   /// ID staf admin (owner/admin) pemegang sesi, bila ada.
   final String? adminStaffId;
+
+  /// Staf yang dipakai untuk langsung masuk ke beranda setelah kata sandi
+  /// admin benar: **Admin** diprioritaskan, lalu **Pemilik**.
+  ///
+  /// Terpisah dari [adminStaffId] (yang memprioritaskan Pemilik untuk jejak
+  /// persetujuan) supaya login harian mendarat di beranda Admin.
+  final String? landingStaffId;
+
+  /// Template struk dari `settings` (warna aksen, judul, urutan baris).
+  ReceiptTemplate receiptTemplate;
+
+  /// Identitas toko untuk struk (alamat, HP, email, tautan, catatan kaki).
+  StoreReceiptIdentity receiptIdentity;
 
   String? _activeStaffId;
   String? _activeStaffName;
@@ -329,7 +346,8 @@ final class AppSession {
       );
     }
     final rows = _database.select(
-      'SELECT name, role, is_active FROM staff_users WHERE id = ?',
+      'SELECT name, role, is_active FROM staff_users '
+      'WHERE id = ? AND deleted_at IS NULL',
       [staffId],
     );
     if (rows.isEmpty || (rows.first['is_active'] as int) != 1) {
@@ -366,6 +384,22 @@ final class AppSession {
   }) {
     this.storeName = storeName;
     this.storeTimezone = storeTimezone;
+  }
+
+  /// Memperbarui tampilan struk di sesi setelah `settings` disimpan.
+  ///
+  /// Hanya dipanggil facade domain, supaya struk berikutnya langsung memakai
+  /// warna/judul/urutan baris yang baru tanpa membuka ulang database.
+  void updateReceiptSettings({
+    ReceiptTemplate? template,
+    StoreReceiptIdentity? identity,
+  }) {
+    if (template != null) {
+      receiptTemplate = template;
+    }
+    if (identity != null) {
+      receiptIdentity = identity;
+    }
   }
 
   /// Menjalankan [action] dengan DEK hex selama sesi terbuka.
@@ -1171,7 +1205,22 @@ class AppBootstrap {
       final storeName = _readSetting(db, 'store_name') ?? 'Toko';
       final storeTimezone =
           _readSetting(db, 'store_timezone') ?? kDefaultStoreTimezone;
+      final receiptTemplate = ReceiptTemplate.fromValues(
+        accentColor: _readSetting(db, kSettingReceiptAccent),
+        title: _readSetting(db, kSettingReceiptTitle),
+        headerFields: _readSetting(db, kSettingReceiptHeaderFields),
+        metaOrder: _readSetting(db, kSettingReceiptMetaOrder),
+        footerFields: _readSetting(db, kSettingReceiptFooterFields),
+      );
+      final receiptIdentity = StoreReceiptIdentity(
+        address: _readSetting(db, 'store_address') ?? '',
+        phone: _readSetting(db, 'store_phone') ?? '',
+        email: _readSetting(db, 'store_email') ?? '',
+        link: _readSetting(db, 'store_link') ?? '',
+        footer: _readSetting(db, 'receipt_footer') ?? '',
+      );
       final adminStaffId = _readAdminStaffId(db);
+      final landingStaffId = _readLandingStaffId(db);
       // Satu staf aktif langsung dipilih otomatis; dua atau lebih dibiarkan
       // null sampai pengguna memilih staf (deny by default).
       final activeStaff = _readSingleActiveStaff(db);
@@ -1181,6 +1230,9 @@ class AppBootstrap {
         storeName: storeName,
         storeTimezone: storeTimezone,
         adminStaffId: adminStaffId,
+        landingStaffId: landingStaffId,
+        receiptTemplate: receiptTemplate,
+        receiptIdentity: receiptIdentity,
         activeStaffId: activeStaff?.id,
         activeStaffName: activeStaff?.name,
         activeStaffRole: activeStaff?.role,
@@ -1410,8 +1462,25 @@ class AppBootstrap {
     // pembuatan agar hasilnya stabil di semua perangkat.
     final rows = db.select(
       "SELECT id FROM staff_users WHERE role IN ('owner', 'admin') "
-      'AND is_active = 1 '
+      'AND is_active = 1 AND deleted_at IS NULL '
       "ORDER BY CASE role WHEN 'owner' THEN 0 ELSE 1 END, created_at, id "
+      'LIMIT 1',
+    );
+    if (rows.isEmpty) {
+      return null;
+    }
+    return rows.first['id'] as String;
+  }
+
+  /// Staf tujuan login otomatis O&A: Admin lebih dulu, lalu Pemilik.
+  ///
+  /// Dengan begitu login harian membuka beranda Admin, bukan beranda Pemilik
+  /// yang memuat ringkasan keuangan.
+  String? _readLandingStaffId(Database db) {
+    final rows = db.select(
+      "SELECT id FROM staff_users WHERE role IN ('admin', 'owner') "
+      'AND is_active = 1 AND deleted_at IS NULL '
+      "ORDER BY CASE role WHEN 'admin' THEN 0 ELSE 1 END, created_at, id "
       'LIMIT 1',
     );
     if (rows.isEmpty) {
@@ -1423,7 +1492,8 @@ class AppBootstrap {
   /// Staf aktif tunggal untuk auto-aktivasi sesi; `null` bila bukan tepat satu.
   _ActiveStaff? _readSingleActiveStaff(Database db) {
     final rows = db.select(
-      'SELECT id, name, role FROM staff_users WHERE is_active = 1 '
+      'SELECT id, name, role FROM staff_users '
+      'WHERE is_active = 1 AND deleted_at IS NULL '
       'ORDER BY created_at, id',
     );
     if (rows.length != 1) {

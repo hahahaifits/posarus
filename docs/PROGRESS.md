@@ -43,6 +43,8 @@ Legenda: ✅ selesai | ▶ sedang dikerjakan | ⏭ berikutnya | ⬜ nanti | ⛔ 
 | `0.10.0-alpha+9` | Buka Cepat (vault harian) + ekspor `.enc` | ✅ | 550/550; `d75e611` + `cbd2f5b` + `c9d4f39`; APK arm64 30.922.300 byte |
 | `0.11.0-alpha+10` | Skema v003 (nomor HP pelanggan) + struk WhatsApp | ✅ di branch, uji fisik ✅ | 563/563; `bd78bb2` + branch `feat/wa-receipt`; APK arm64 30.923.301 byte (`versionCode` 2010) |
 | `0.12.0-alpha+11` | RBAC 4 peran, 4 beranda, Kelola Staf + pemisahan Pengaturan/Cadangan | ✅ di branch, uji fisik menunggu | 613/613; `feat/rbac-role-home`; APK arm64 31.055.433 byte (`versionCode` 2011) |
+| `0.16.0-alpha+16` | Bagian 8.5 struk PNG + berbagi WhatsApp; POS/katalog `C&W`; hapus lunak staf/perangkat (v006) | ✅ di branch, uji fisik menunggu | 755/756 (flake lama `auth_meta`); `2a4fc35` + `984f7d1` + `5dda1eb` + `39d6552` (versi); APK arm64 owner 31.672.609 byte, cw 29.627.657 byte (`versionCode` 2016) |
+| `1.0.0+17` | Bagian 8.6 polish pra-1.0 (7 butir) + kustomisasi struk + Bantuan | ✅ di branch, uji fisik menunggu | 772/773 (flake lama `auth_meta`: timeout KDF 30 dtk, lolos sendiri); `9e500cf`; APK arm64 owner 31.655.942 byte, cw 29.610.178 byte (`versionCode` 2017) |
 
 ## Bagian 0: Scaffold proyek, folder, dependensi ✅
 - Proyek Flutter `kasir_app`: folder `docs/ spike/ lib/core lib/domain lib/features test/`.
@@ -1025,9 +1027,11 @@ dua entry point, layar pairing/PIN `C&W`, dialog undangan `O&A`, putuskan
 perangkat + hapus petugas lokal) selesai di repo dan diuji fisik di Windows
 (build rilis) serta Android Infinix Hot 40i. Rilis berjalan:
 `0.13.0-alpha+12` -> `0.14.0-alpha+13` -> `0.14.1-alpha+14` ->
-**`0.15.0-alpha+15`** (`b788458`). Sisa track: layar POS/katalog `C&W`
-(backlog butir 5) dan uji alur amplop penuh (jual -> kirim -> impor `O&A` ->
-closing).** Track ini
+**`0.15.0-alpha+15`** (`427d22e`) -> **`0.16.0-alpha+16`** (branch
+`feat/finishing-pre-v1.0`, 24 Des 2026). Layar POS/katalog `C&W` (backlog
+butir 5) dan Bagian 8.5 (struk gambar PNG) sudah ada di branch itu; sisa
+track: ekspor/impor amplop `PSREV01` dari beranda `C&W` dan uji alur penuh
+(jual -> kirim -> impor `O&A` -> closing).** Track ini
 **terpisah dari Bagian 0–10** dan **tidak memakai nomor Bagian**.
 `0.12.0-alpha+11` tetap **▶** sampai uji lapangan menyeluruh sebelum v1.0;
 kodenya sudah masuk `main` lewat merge 24 Des 2026. **Keputusan pemilik
@@ -1301,8 +1305,15 @@ admin saat closing.
   pilihan gudang. Kunci privat tidak pernah dibuat di aplikasi `O&A`.
 - `lib/features/cw/cw_gate.dart` — aplikasi `C&W`: pilih peran -> buka berkas
   temp (Keystore/kata sandi) -> pairing bila belum -> PIN staf lokal -> beranda
-  peran (staf, kode perangkat, katalog, batas sesi; Ganti Staf/Kunci).
-  Setiap peran memakai berkas temp sendiri; DB Utama tidak pernah dibuka.
+  peran (staf, kode perangkat, katalog, batas sesi; Ganti Staf/Kunci) -> layar
+  POS Kasir atau Gudang. Setiap peran memakai berkas temp sendiri; DB Utama
+  tidak pernah dibuka.
+- `lib/features/cw/cw_pos_screen.dart` — katalog + keranjang + pembayaran tunai/
+  QRIS/transfer, struk ringkas, dan void penjualan hari yang sama.
+- `lib/features/cw/cw_warehouse_screen.dart` — katalog Gudang, stok masuk, dan
+  usul barang baru (barang baru tetap `local_temp` sampai closing).
+- `lib/domain/services/cw_pos_facade.dart` — facade baca/tulis katalog dan
+  antrean untuk layar `C&W`; `lib/features/` tidak menyentuh `Database`.
 - `lib/main_owner.dart` + `lib/main_cw.dart` — dua entry point Flutter.
   `lib/main.dart` tetap mengekspor `main_owner.dart` agar `flutter run`/
   `flutter build` tanpa `-t` membangun aplikasi Pemilik.
@@ -1524,7 +1535,7 @@ admin saat closing.
   (staf + data lokal tidak dihapus). Catatan: perbaikan ini menyentuh
   `lib/core/db/temp/temp_database.dart` (`deleteTemporarySetting`) dan
   `lib/domain/sync/cw_pairing.dart` (`clearCwPairingIdentity`).
-- **Commit:** `b788458` (24 Des 2026) — memuat temuan seed di atas; build rilis
+- **Commit:** `427d22e` (24 Des 2026) - memuat temuan seed di atas; build rilis
   Windows (owner + `C&W`) dan Android arm64 dibuat dari commit ini.
 - **Versi (keputusan pemilik 24 Des 2026):** `0.14.1-alpha+14` ->
   **`0.15.0-alpha+15`** karena alur pengguna bertambah (fitur baru), sekaligus
@@ -1611,30 +1622,40 @@ admin saat closing.
   Android memakai Keystore tanpa kata sandi perangkat; item ini belum
   diimplementasikan.
 
-#### 5. Layar POS/katalog `C&W` belum ada (Fase F baru gate + pairing)
+#### 5. Layar POS/katalog `C&W` - SELESAI (24 Des 2026), alur amplop penuh menyusul
 - Fase D menulis layanan `postCwSale`/`postCwPurchase`/`postCwVoidSale`, tetapi
   layar POS yang ada (`lib/features/pos/`) memakai DB Utama dan tidak boleh
   dibuka aplikasi `C&W`.
-- Fase F selesai di repo hanya untuk alur perangkat: pilih peran, buka berkas
-  temp, pairing, PIN staf lokal, beranda ringkas (staf/kode/katalog/sesi).
+- **Selesai:** `CwPosFacade` + layar Kasir (katalog, keranjang, bayar, void hari
+  yang sama) dan layar Gudang (katalog, stok masuk, usul barang baru), dibuka
+  dari beranda `C&W`. Barang baru tetap `local_temp` sampai closing.
 - Roster staf lokal dari `O&A` **sudah** dibawa undangan (`staff[]` + PIN
   pribadi per staf), jadi tidak perlu input ID/nama manual di perangkat.
-- Sisa yang perlu keputusan pemilik: layar katalog + kasir + Gudang `C&W` dan
-  alur antar amplop `PSREV01` dari beranda `C&W`.
+- **Sisa:** tombol ekspor amplop `PSREV01` dari beranda `C&W` dan impor paket
+  katalog balik. Paket balik `O&A -> C&W` perlu kunci tanda tangan `O&A` yang
+  belum ada di undangan/skema; menunggu keputusan pemilik (lihat laporan).
 
-#### 6. Hapus permanen staf/perangkat DB Utama - DITUNDA (keputusan pemilik 24 Des 2026)
-- Aksi yang tersedia sekarang hanya mencabut (`revoked_at`) dan menghapus
-  petugas lokal `C&W`; baris `staff_users`/`paired_devices` di DB Utama tidak
-  pernah dihapus.
+#### 6. Hapus permanen staf/perangkat DB Utama - SELESAI (skema v006, 24 Des 2026)
+- Sebelumnya aksi hanya mencabut (`revoked_at`) dan menghapus petugas lokal
+  `C&W`; baris `staff_users`/`paired_devices` di DB Utama tidak pernah dihapus.
 - Hard delete tidak mungkin tanpa perubahan skema: `staging_events`,
   `batch_closings`, `applied_events`, `sales`, dsb. merujuk kedua tabel dengan
   `ON DELETE RESTRICT`.
-- Rencana bila disetujui: skema v006 menambah `deleted_at` (soft delete) pada
-  `staff_users` dan `paired_devices`, indeks unik parsial `device_code` yang
-  hanya berlaku untuk baris hidup, dan aturan UUID tidak boleh dipakai ulang
-  (staf keluar tetap tampil di riwayat).
-- **Pengingat wajib:** buka lagi butir ini saat rilis v1.0 atau saat ada
-  perubahan skema lain, sebelum UI staf/perangkat dianggap final.
+- **Implementasi v006 (`lib/core/db/migrations/v006_soft_delete.dart`):**
+  - `deleted_at` di `staff_users` dan `paired_devices`, diisi sekali
+    (`NULL` -> nilai) dan dikunci trigger; `DELETE` fisik ditolak trigger.
+  - `staff_users`: `name` unik hanya untuk baris hidup
+    (`idx_staff_users_live_name`), wajib `is_active = 0` setelah dihapus,
+    sehingga nama boleh dipakai staf baru tetapi UUID lama tetap di riwayat.
+  - `paired_devices`: `device_code` **tetap unik global** (termasuk baris
+    terhapus) agar kode lama di riwayat tidak ambigu; hapus hanya boleh setelah
+    dicabut atau untuk undangan yang belum pernah terpasang.
+  - Layanan: `StaffDirectoryService.deleteStaff`, `PairingDevice` ->
+    `deletePairingDevice`, `AuditService.deleteDevice`. Staf yang sedang
+    bertugas dan Pemilik aktif terakhir tidak bisa dihapus; semua kueri
+    staf/perangkat hidup menyaring `deleted_at IS NULL`.
+  - UI: tombol **Hapus** di Kelola Staf (konfirmasi) dan di baris perangkat
+    tercabut pada Menu Audit (konfirmasi kredensial perangkat/admin).
 
 ### Keputusan terkunci Q1–Q8 (ADR `0006` diterima sebagian, 23 Des 2026)
 
@@ -1648,6 +1669,197 @@ admin saat closing.
 | Q6 | Fase 1 fondasi: `sale`, `purchase` (barang baru = satu event), `void_sale`; adjustment/transfer skema siap, aturan bertahap |
 | Q7 | Pasca closing terkonfirmasi + audit: `pending_events`/lines **dihapus**, `catalog` tetap, `sent_events` ringan tetap |
 | Q8 | `auth_meta.json` v2 multi-slot diterima; `PRAGMA rekey` dipisah dari ganti kredensial; RBAC boleh diubah |
+
+## ✅ Bagian 8.5 - Struk Gambar PNG untuk WhatsApp (24 Des 2026)
+
+Status: **selesai di branch `feat/finishing-pre-v1.0` pada versi
+`0.16.0-alpha+16` (keputusan pemilik 24 Des 2026).**
+
+- **Alur `O&A`:** setelah pembayaran, dialog struk punya tombol **Gambar** ->
+  pratinjau PNG -> **Bagikan** membuka lembar berbagi sistem, lalu pilih
+  WhatsApp. Tombol lama **Kirim via WhatsApp** (`wa.me`) dan **Salin struk**
+  tetap ada sebagai cadangan bila gambar gagal dibuat atau dibagikan.
+- **Alur `C&W`:** dialog struk kasir punya tombol **Gambar struk** dengan alur
+  pratinjau yang sama. Berkas temp belum menyimpan nama toko/nomor HP/catatan
+  kaki, jadi templat `C&W` baru memuat invoice, kasir, item, total, dibayar,
+  dan kembalian; penyempurnaan menunggu profil toko di berkas temp/undangan.
+- **Templat:** digambar di kanvas 600 satuan logis (PNG selebar 1200 px, latar
+  putih, aksen ungu) agar sama di Android dan Windows; memuat judul toko,
+  invoice, kasir, item (nama, qty x harga, jumlah), total/dibayar/kembalian,
+  catatan kaki, dan "Terima kasih". Hanya data pelanggan; stok minus, biaya,
+  dan ID internal tidak pernah masuk. Tata letak terpusat di
+  `receipt_image.dart` agar mudah diperjelas (logo, QR, ESC/POS) nanti.
+- **Berkas:** `lib/features/pos/receipt_image.dart` (templat + PNG),
+  `receipt_image_share.dart` (berkas sementara `posarus-struk` + `share_plus`),
+  `receipt_image_preview.dart` (dialog pratinjau/bagi). Dipakai
+  `receipt_dialog.dart` (`O&A`) dan `cw_pos_screen.dart` (`C&W`).
+- **Dependensi baru:** `share_plus ^13.3.1` (plugin resmi
+  `fluttercommunity.dev`, memakai kanal resmi plugin; tanpa kode native
+  proyek). `path_provider` sudah ada.
+- **Versi (keputusan pemilik 24 Des 2026):** `0.15.0-alpha+15` ->
+  **`0.16.0-alpha+16`** karena fitur baru + dependensi inti; `pubspec.yaml`,
+  `kAppVersion`, README, dan tes info sistem disinkronkan.
+- **Tes:** `test/features/receipt_image_test.dart` (nama berkas + PNG 1200 px
+  dengan tinggi mengikuti item), `test/features/receipt_dialog_test.dart`
+  (pratinjau -> bagikan, gagal render), dan tes `C&W` diperbarui.
+  `flutter analyze` bersih; suite penuh 755/756 lolos dengan satu flake lama
+  `test/crypto/auth_meta_test.dart` (14/14 saat dijalankan sendiri).
+- **Build 24 Des 2026 (dari working tree versi `0.16.0-alpha+16`):**
+  - Windows `owner` dan `cw`: **berhasil** (`share_plus` ikut terkompilasi);
+    `ProductVersion`/`FileVersion` `0.16.0-alpha+16`.
+  - Android arm64 `owner` dan `cw`: **berhasil**; `versionName
+    0.16.0-alpha`, `versionCode 2016`; APK owner 31.672.609 byte, cw
+    29.627.657 byte. Build `cw` sempat gagal karena Gradle daemon kehabisan
+    RAM (mesin 15,4 GB, `-Xmx8G`); berhasil setelah daemon dihentikan dan
+    diulang.
+  - Artefak: `D:\Posarus-dist\0.16.0-alpha+16\` (`windows-owner`,
+    `windows-cw`, dua APK arm64).
+- **Sisa/penyempurnaan nanti:** nama toko/nomor HP pada templat `C&W`,
+  logo/QR toko, dan ESC/POS Bluetooth/USB bila diperlukan; uji fisik Android
+  (memilih WhatsApp dari lembar berbagi) menunggu pemilik.
+
+## ✅ Bagian 8.6 - Polish pra-1.0 & Kustomisasi Struk (24 Des 2026)
+
+Status: **selesai di branch `feat/finishing-pre-v1.0` pada versi
+`1.0.0+17` (keputusan pemilik 24 Des 2026); uji fisik pemilik menunggu.**
+
+- **Butir 1 - glyph sampah `a--` pada struk:** akar masalah karakter
+  perkalian versi mojibake di `lib/features/pos/receipt_image.dart`; diganti
+  `x` ASCII.
+- **Butir 2 - berbagi via WhatsApp:** satu aksi lembar berbagi sistem. Struk
+  dirender PNG lalu `shareReceiptData()` membuka share sheet; dialog pratinjau,
+  isian nomor, tombol kirim WhatsApp (`wa.me`), dan dependensi `url_launcher`
+  dihapus. **Salin struk** tetap ada sebagai cadangan teks.
+- **Butir 3 - login peran:** `O&A` langsung ke beranda admin/pemilik tanpa PIN
+  (`_ensureAdminOperator` di `lib/main_owner.dart`, dipakai `_stageForSession`
+  dan `_buildHome`); peran lain lewat **Ganti Staf** + PIN. `C&W` mengingat
+  peran terakhir (`cw_last_role.txt`) dan langsung membuka layar masuk staf;
+  tombol kembali mengantar ke pemilih peran (mis. Kasir -> Gudang).
+- **Butir 4 - Keystore `C&W` tanpa biometrik:** `kCwKeystoreAndroidOptions` di
+  `lib/domain/services/cw_temp_db_service.dart` eksplisit
+  `enforceBiometrics: false`/`requireBiometricsPerOperation: false`. Prompt
+  kunci layar hanya tersisa pada aksi destruktif (hapus petugas, putuskan
+  pairing) lewat `DeviceCredentialGuard`.
+- **Butir 5 - umpan balik cadangan:** popup beranimasi
+  (`lib/features/backup/backup_feedback_dialog.dart`): awan + panah naik
+  berulang saat bekerja, centang hijau saat berhasil, silang + awan merah saat
+  gagal. Aplikasi tidak pernah tertutup; pengguna menutup lewat **Tutup**.
+- **Butir 6 - PIN `C&W` seragam `O&A`:** isian titik (`PinDotField`) 4-6
+  digit, konfirmasi otomatis di 6 digit; pembuatan PIN 6 digit -> ulangi 6
+  digit. PIN salah memakai goyangan titik + popup, bukan teks di dasar layar.
+- **Butir 7 - galat `C&W` sebagai popup:** galat buka berkas, pairing, impor
+  undangan, dan masuk petugas memakai `_showErrorPopup`
+  (`cw-error-dialog`); tidak ada lagi pesan galat di ujung daftar yang tidak
+  terlihat. Teks penjelas di layar peran/buka berkas/pairing/beranda dipangkas.
+- **Kustomisasi struk (permintaan pemilik):** warna aksen dari palet, judul
+  struk, serta urutan baris header (nama toko, alamat, HP, tanggal transaksi)
+  dan catatan kaki (catatan, HP, email, tautan). Baris nomor struk & kasir
+  adalah konten tetap; hanya urutan keduanya yang bisa ditukar dan selalu
+  berada di bawah blok identitas toko. Bagian ini hanya tampil untuk
+  Admin/Pemilik dan punya pratinjau PNG sebelum simpan.
+- **Bantuan:** tombol `?` di kanan atas beranda (`home-help`) membuka
+  `help_dialog.dart` berisi panduan singkat sesuai peran.
+- **Berkas:** `lib/domain/services/receipt_template.dart` (tipe template,
+  palet, default), `lib/features/pos/receipt_image.dart` (tata letak baru),
+  `receipt_share.dart` (share sheet), `settings_screen.dart` (kartu Identitas
+  Struk + Kustomisasi Struk), `receipt_preview_dialog.dart`,
+  `lib/features/common/help_dialog.dart`.
+- **Data:** template disimpan sebagai kunci bebas di tabel `settings`; tidak
+  ada migrasi skema. `AppSession` memuat template saat buka dan
+  `updateReceiptSettings` menyegarkan tampilan tanpa membuka ulang database.
+- **Tes:** `test/domain/receipt_template_test.dart`,
+  `test/features/receipt_text_test.dart`, `receipt_dialog_test.dart`,
+  `cw_receipt_dialog_test.dart`, `settings_screen_test.dart`,
+  `home_shell_test.dart`, `backup_screen_test.dart`, `cw_gate_test.dart`,
+  `gate_session_flow_test.dart`, `cw_temp_db_service_test.dart`.
+  `flutter analyze` bersih.
+- **Versi (keputusan pemilik 24 Des 2026):** `0.16.0-alpha+16` ->
+  **`1.0.0+17`** (keluar dari alpha setelah butir polish dan kustomisasi
+  struk selesai). `pubspec.yaml`, `kAppVersion`, README, dan tes info sistem
+  disinkronkan.
+- **Build 24 Des 2026 (working tree `1.0.0+17`):** Windows `owner`/`cw` dan
+  Android arm64 `owner`/`cw` berhasil; `ProductVersion`/`FileVersion`
+  `1.0.0+17`; APK `versionName 1.0.0`, `versionCode 2017`; APK owner
+  31.655.942 byte, cw 29.610.178 byte. Artefak:
+  `D:\Posarus-dist\1.0.0+17\`.
+
+## ✅ Bagian 8.7 - Polish Beranda, Laci Navigasi & Pemisahan Halaman (24 Des 2026)
+
+Status: **selesai di branch `feat/finishing-pre-v1.0`; uji fisik pemilik
+menunggu. Belum digabung ke `main`, belum diberi tag, belum dirilis.**
+
+- **Butir 1 - beranda langsung admin:** `AppSession.landingStaffId` baru di
+  `lib/domain/services/app_bootstrap.dart` membaca staf aktif berperan `admin`
+  lebih dulu, dengan cadangan `owner`. `_ensureAdminOperator` di
+  `lib/main_owner.dart` memakai nilai itu, jadi login `O&A` mendarat di beranda
+  admin. Urutan `adminStaffId` (owner lebih dulu) tidak diubah karena dipakai
+  dialog PIN void di `PosService.adminName`.
+- **Butir 2 - prompt kredensial hanya saat masuk peran manual:**
+  `_openTemp({String? password, bool verifyDevice = false})` di
+  `lib/features/cw/cw_gate.dart`; `DeviceCredentialGuard.confirm()` dipanggil
+  hanya dari jalur buka berkas manual (`_UnlockScreen.onUnlock`), bukan dari
+  buka-otomatis peran terakhir saat aplikasi mulai. Penolakan prompt memunculkan
+  popup `cw-unlock-credential-error` dan berkas tidak dibuka. Alur kata sandi
+  Windows tidak berubah.
+- **Butir 3 - metrik cadangan di beranda:** `HomeMetric.lastBackup` dihapus
+  dari daftar metrik owner/admin di `lib/features/dashboard/role_home_config.dart`.
+  Kartu **Cadangan Terakhir** mandiri di halaman Backup tetap ada.
+- **Butir 4 - header staf 5 detik:** header peran di beranda tampil sekitar 5
+  detik lalu mengecil ke atas (`Timer` + `SizeTransition`, kunci
+  `home-role-header-reveal`); menu pindah ke laci.
+- **Laci navigasi:** `lib/features/auth/home_shell.dart` ditulis ulang memakai
+  `Scaffold` + `Drawer` (`home-drawer`), tombol hamburger
+  `home-menu-button` di AppBar (tanpa panah kembali). Delapan menu utama
+  berisi ikon + nama saja, item aktif ditandai, laci tertutup otomatis setelah
+  dipilih. **Ganti Staf** dan **Kunci Toko** pindah ke kaki laci
+  (`home-change-staff-button`, `home-lock-button`). Beranda kini ringkasan
+  (dashboard) + aksi utama (`home-primary-action`), bukan daftar menu.
+- **Butir 5 - halaman dipecah, teks penjelas dipindah ke Bantuan:**
+  - Sync: kartu `sync-section-exchange` / `sync-section-devices` /
+    `sync-section-session` menuju sub-halaman; batas sesi perangkat hanya ada
+    di sini (kartu duplikat di Pengaturan dihapus).
+  - Backup: kartu `backup-section-automation` / `backup-section-retention` /
+    `backup-section-restore`.
+  - Settings: kartu `settings-section-identity` / `settings-section-security` /
+    `settings-section-staff` / `settings-section-diagnostics`.
+  - Paragraf penjelas dan subjudul menu dihapus; judul, label, status langsung,
+    dan tombol aksi tetap. Tombol **Buat Cadangan Sekarang** tidak berubah.
+- **Bantuan penuh:** `lib/features/common/help_screen.dart` baru
+  (`help-screen`, `help-topic-<id>`, `help-topic-page`) berisi topik
+  Ringkasan & Navigasi, Kasir/POS, Produk, Stok & Gudang, Laporan, Audit &
+  Tutup Buku, Sinkronisasi, Cadangan, dan Pengaturan; tiap topik berisi langkah,
+  blok ikon, dan catatan keamanan (`.enc`, Kunci Toko). Ditampilkan sesuai
+  kapabilitas peran. `help_dialog.dart` lama dihapus.
+- **Umpan balik cadangan sederhana:** `backup_feedback_dialog.dart` tidak lagi
+  memakai `CustomPaint` awan berlapis atau overlay animasi; status memakai
+  `CircularProgressIndicator` (`backup-cloud-busy`), `Icons.cloud_done_rounded`
+  (`backup-cloud-check`), dan `Icons.cloud_off_rounded` (`backup-cloud-cross`)
+  dalam lencana lingkaran biasa. Kunci dialog lama dipertahankan.
+- **Perbaikan kecil di Sync:** indikator sibuk dimatikan sebelum popup berkas
+  undangan tampil (tidak ada animasi latar di balik dialog); dialog batas sesi
+  memakai `TextFormField` sehingga tidak ada `TextEditingController` yang
+  dipakai setelah dibuang.
+- **Tes:** `home_shell_test.dart` (laci, bantuan, header auto-hide,
+  tutup-laci-saat-pilih, tanpa-operator), `cw_gate_test.dart` (tanpa prompt saat
+  buka otomatis, prompt saat masuk manual, prompt ditolak menghalangi buka
+  berkas; penjaga lolos-otomatis disuntikkan karena plugin perangkat tidak ada
+  di tes), `sync_screen_test.dart`, `backup_screen_test.dart`,
+  `settings_screen_test.dart` (navigasi sub-halaman), `gate_session_flow_test.dart`
+  dan `widget_test.dart` (tombol laci & beranda dashboard).
+  `flutter analyze` bersih; seluruh suite lulus kecuali `auth_meta_test.dart`
+  yang lewat saat dijalankan sendiri (flaky di bawah beban PBKDF2).
+- **Tes KDF tidak lagi flaky:** `test/crypto/auth_meta_test.dart` memakai
+  `iterations: 1000` khusus tes perilaku pembungkusan kunci; kontrak produksi
+  600.000 iterasi tetap diuji di `kdf_test.dart`. Sebelumnya tes melewati batas
+  30 detik saat suite paralel di CPU sibuk.
+- **Versi (keputusan pemilik 24 Des 2026):** `1.0.0+17` -> **`1.1.0+18`**
+  karena alur login/beranda berubah. `pubspec.yaml`, `kAppVersion`, README,
+  dan tes info sistem disinkronkan.
+- **Build 25 Des 2026 (working tree `1.1.0+18`):** Windows `owner`/`cw` dan
+  Android arm64 `owner`/`cw` berhasil; `ProductVersion`/`FileVersion`
+  `1.1.0+18`; APK `versionName 1.1.0`, `versionCode 2018`; APK owner
+  31.721.858 byte, cw 29.610.174 byte. Artefak:
+  `D:\Posarus-dist\1.1.0+18\`.
 
 ## Backlog Lanjutan (di luar alur aktif Bagian 0–8)
 
@@ -2084,9 +2296,14 @@ paket baru, tanpa `MethodChannel`/NDK kustom, dan tanpa menyentuh
   gelombang revisi UI/UX di bawah.
 
 ### Pasca-v1.0
-- **Bagian 8.5 (dipindah ke SEBELUM v1.0, keputusan pemilik 24 Des 2026):**
-  Cetak struk: gambar struk JPG/PNG (template yang bisa diperjelas nanti) untuk
-  dibagikan ke WhatsApp di Android; ESC/POS Bluetooth/USB menyusul bila perlu.
+- **Bagian 8.5 - SELESAI 24 Des 2026 (dikerjakan sebelum v1.0):** Cetak struk
+  gambar **PNG** (template yang bisa diperjelas nanti) untuk dibagikan ke
+  WhatsApp di Android; lihat bagian
+  `## ✅ Bagian 8.5 - Struk Gambar PNG untuk WhatsApp`.
+- **Cetak struk ESC/POS di PC (Windows) - setelah v1.0 (keputusan pemilik
+  24 Des 2026):** sambungkan printer thermal lewat USB/Bluetooth dan cetak
+  struk langsung dari aplikasi Windows. Jangan dikerjakan sebelum rilis v1.0
+  selesai. Versi Android tetap memakai berbagi PNG.
 - **Bagian 9 — DIBATALKAN (keputusan pemilik 24 Des 2026):** Sistem
   hutang/kasbon tidak dikerjakan.
 - **Bagian 10+ (Fase Premium / Managed Service), setelah v1.0 rilis:** Cloud Sync

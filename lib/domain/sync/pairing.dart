@@ -216,7 +216,8 @@ Future<PairingInvitationFile> exportPairingInvitation(
 
   final rows = db.select(
     'SELECT device_code, label, allowed_role, warehouse_id, pairing_secret, '
-    'sign_public_key, revoked_at, created_at FROM paired_devices WHERE id = ?',
+    'sign_public_key, revoked_at, created_at FROM paired_devices '
+    'WHERE id = ? AND deleted_at IS NULL',
     [deviceId],
   );
   if (rows.isEmpty) {
@@ -284,7 +285,8 @@ List<PairingStaffMember> listPairingStaff(
   }
   final rows = db.select(
     'SELECT id, name FROM staff_users '
-    'WHERE role = ? AND is_active = 1 ORDER BY name, id',
+    'WHERE role = ? AND is_active = 1 AND deleted_at IS NULL '
+    'ORDER BY name, id',
     [role],
   );
   if (rows.isEmpty) {
@@ -361,7 +363,8 @@ Future<PairingConfirmationResult> importPairingConfirmation(
 
   final rows = db.select(
     'SELECT device_code, allowed_role, pairing_secret, sign_public_key, '
-    'paired_at, revoked_at FROM paired_devices WHERE id = ?',
+    'paired_at, revoked_at FROM paired_devices '
+    'WHERE id = ? AND deleted_at IS NULL',
     [deviceId],
   );
   if (rows.isEmpty) {
@@ -466,7 +469,8 @@ PairingRevocation revokePairingDevice(
   final revokedAt = formatUtcIso8601(effectiveClock.nowUtc());
   final idGen = ids ?? UuidV7Generator(clock: effectiveClock);
   final rows = db.select(
-    'SELECT device_code, revoked_at FROM paired_devices WHERE id = ?',
+    'SELECT device_code, revoked_at FROM paired_devices '
+    'WHERE id = ? AND deleted_at IS NULL',
     [deviceId],
   );
   if (rows.isEmpty) {
@@ -501,6 +505,86 @@ PairingRevocation revokePairingDevice(
     deviceId: deviceId,
     deviceCode: code,
     revokedAt: revokedAt,
+  );
+}
+
+/// Hasil hapus permanen satu baris perangkat.
+final class PairingDeletion {
+  const PairingDeletion({
+    required this.deviceId,
+    required this.deviceCode,
+    required this.deletedAt,
+  });
+
+  final String deviceId;
+  final String deviceCode;
+  final String deletedAt;
+}
+
+/// Menghapus perangkat dari daftar (soft delete, satu arah).
+///
+/// Baris `paired_devices` tidak dibuang karena `staging_*`, `applied_events`,
+/// dan `temp_entity_aliases` merujuknya (`ON DELETE RESTRICT`). Setelah
+/// `deleted_at` terisi, perangkat hilang dari Menu Audit/Sinkronisasi, paket
+/// berikutnya ditolak sebagai "Perangkat tidak dikenal", dan kode perangkat
+/// tetap unik di riwayat.
+///
+/// Syarat: perangkat sudah dicabut (`revoked_at`) atau belum pernah terpasang
+/// (`sign_public_key IS NULL`), supaya transaksi yang belum dikirim tidak
+/// hilang diam-diam.
+PairingDeletion deletePairingDevice(
+  Database db, {
+  required String deviceId,
+  Clock? clock,
+  UuidV7Generator? ids,
+}) {
+  final effectiveClock = clock ?? Clock();
+  final deletedAt = formatUtcIso8601(effectiveClock.nowUtc());
+  final idGen = ids ?? UuidV7Generator(clock: effectiveClock);
+  final rows = db.select(
+    'SELECT device_code, sign_public_key, revoked_at, deleted_at '
+    'FROM paired_devices WHERE id = ?',
+    [deviceId],
+  );
+  if (rows.isEmpty) {
+    throw const SyncValidationException(
+      'Perangkat tidak ditemukan. Muat ulang Menu Audit.',
+    );
+  }
+  final row = rows.first;
+  final code = row['device_code'] as String;
+  if (row['deleted_at'] != null) {
+    throw const SyncValidationException(
+      'Perangkat sudah dihapus. Muat ulang Menu Audit.',
+    );
+  }
+  final paired = row['sign_public_key'] != null;
+  if (paired && row['revoked_at'] == null) {
+    throw const SyncValidationException(
+      'Putuskan perangkat dulu sebelum dihapus permanen.',
+    );
+  }
+  db.inTransaction(() {
+    db.execute(
+      'UPDATE paired_devices SET deleted_at = ?, updated_at = ? WHERE id = ?',
+      [deletedAt, deletedAt, deviceId],
+    );
+    insertAuditLog(
+      db,
+      ids: idGen,
+      eventType: 'device_deleted',
+      entityType: 'paired_device',
+      entityId: deviceId,
+      actorId: null,
+      approvedBy: null,
+      details: 'device_code=$code',
+      createdAt: deletedAt,
+    );
+  });
+  return PairingDeletion(
+    deviceId: deviceId,
+    deviceCode: code,
+    deletedAt: deletedAt,
   );
 }
 

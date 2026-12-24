@@ -244,4 +244,52 @@ void main() {
     expect(find.byKey(const Key('staff-add')), findsNothing);
     expect(find.text('Kelola Staf hanya untuk peran Pemilik.'), findsOneWidget);
   });
+
+  testWidgets('hapus staf menghilangkannya dari daftar tetapi menyimpan baris', (
+    WidgetTester tester,
+  ) async {
+    useTallViewport(tester);
+    final budi = await staff.createStaff(
+      name: 'Budi',
+      role: StaffRole.cashier,
+      pin: '1234',
+    );
+    await tester.pumpWidget(screen());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(Key('staff-delete-${budi.id}')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('staff-delete-dialog')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('staff-delete-confirm')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Staf Budi sudah dihapus.'), findsOneWidget);
+    expect(find.byKey(Key('staff-row-${budi.id}')), findsNothing);
+    expect(
+      staff.listStaff().where((row) => row.id == budi.id),
+      isEmpty,
+    );
+    final row = setup.session.database.select(
+      'SELECT is_active, deleted_at FROM staff_users WHERE id = ?',
+      [budi.id],
+    );
+    expect(row, hasLength(1));
+    expect(row.single['is_active'], 0);
+    expect(row.single['deleted_at'], isNotNull);
+  });
+
+  testWidgets('staf yang sedang bertugas tidak bisa menghapus dirinya', (
+    WidgetTester tester,
+  ) async {
+    useTallViewport(tester);
+    final ownerId = setup.session.activeStaffId!;
+    await tester.pumpWidget(screen());
+    await tester.pumpAndSettle();
+
+    final deleteButton = tester.widget<OutlinedButton>(
+      find.byKey(Key('staff-delete-$ownerId')),
+    );
+    expect(deleteButton.onPressed, isNull);
+  });
 }

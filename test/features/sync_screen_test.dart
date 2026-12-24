@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kasir_app/domain/services/app_bootstrap.dart';
 import 'package:kasir_app/domain/services/device_credential_guard.dart';
+import 'package:kasir_app/domain/services/store_settings_service.dart';
 import 'package:kasir_app/domain/sync/pairing.dart';
 import 'package:kasir_app/features/sync/sync_screen.dart';
 import 'package:material_ui/material_ui.dart';
@@ -37,9 +38,11 @@ void main() {
   testWidgets('Sync Data menolak berkas undangan dengan galat + dialog', (
     WidgetTester tester,
   ) async {
-    final warehouseId = setup.session.database
-        .select('SELECT id FROM warehouses LIMIT 1')
-        .first['id'] as String;
+    final warehouseId =
+        setup.session.database
+                .select('SELECT id FROM warehouses LIMIT 1')
+                .first['id']
+            as String;
     final invitation = await createPairingInvitation(
       setup.session.database,
       deviceCode: 'KSR9',
@@ -68,6 +71,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Sinkronisasi Data'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('sync-section-exchange')));
+    await tester.pumpAndSettle();
     // Baca/hapus berkas sementara memakai IO nyata; jalankan alur impor di
     // zona async asli supaya Future IO benar-benar selesai.
     await tester.runAsync(() async {
@@ -92,8 +97,14 @@ void main() {
   ) async {
     useTallViewport(tester);
     await tester.pumpWidget(
-      MaterialApp(home: SyncScreen(session: setup.session, paths: paths)),
+      MaterialApp(
+        home: SyncScreen(session: setup.session, paths: paths),
+      ),
     );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('sync-section-session')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('sync-section-session')));
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('sync-session-card')), findsOneWidget);
@@ -101,13 +112,38 @@ void main() {
     expect(find.byKey(const Key('sync-session-edit')), findsOneWidget);
   });
 
+  testWidgets('Sync Data menyimpan batas sesi C&W', (
+    WidgetTester tester,
+  ) async {
+    useTallViewport(tester);
+    const settings = StoreSettingsService();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SyncScreen(session: setup.session, paths: paths),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('sync-section-session')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('sync-session-edit')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('sync-session-minutes')), '30');
+    await tester.tap(find.byKey(const Key('sync-session-save')));
+    await tester.pumpAndSettle();
+
+    expect(settings.readCwSessionTimeout(session: setup.session), 30);
+  });
+
   testWidgets('Sync Data memutuskan perangkat setelah kredensial', (
     WidgetTester tester,
   ) async {
     useTallViewport(tester);
-    final warehouseId = setup.session.database
-        .select('SELECT id FROM warehouses LIMIT 1')
-        .first['id'] as String;
+    final warehouseId =
+        setup.session.database
+                .select('SELECT id FROM warehouses LIMIT 1')
+                .first['id']
+            as String;
     const t = '2026-12-22T00:00:00.000Z';
     setup.session.database.execute(
       'INSERT INTO paired_devices (id, device_code, label, allowed_role, '
@@ -129,6 +165,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    await tester.tap(find.byKey(const Key('sync-section-devices')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('sync-device-revoke-KSR1')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('pair-revoke-dialog')), findsOneWidget);
@@ -140,11 +178,10 @@ void main() {
     expect(find.byKey(const Key('sync-device-revoked-KSR1')), findsOneWidget);
     expect(find.byKey(const Key('sync-device-revoke-KSR1')), findsNothing);
     expect(
-      setup.session.database
-          .select('SELECT revoked_at FROM paired_devices WHERE id = ?', [
-            'dev-ksr',
-          ])
-          .single['revoked_at'],
+      setup.session.database.select(
+        'SELECT revoked_at FROM paired_devices WHERE id = ?',
+        ['dev-ksr'],
+      ).single['revoked_at'],
       isNotNull,
     );
   });

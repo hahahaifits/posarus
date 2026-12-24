@@ -45,7 +45,8 @@ StaffRole requireStaffCapability(
     );
   }
   final rows = session.database.select(
-    'SELECT role, is_active FROM staff_users WHERE id = ?',
+    'SELECT role, is_active FROM staff_users '
+    'WHERE id = ? AND deleted_at IS NULL',
     [staffId],
   );
   if (rows.isEmpty || (rows.first['is_active'] as int) != 1) {

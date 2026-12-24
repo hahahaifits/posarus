@@ -372,10 +372,34 @@ class _AppGateState extends State<AppGate> {
     });
   }
 
-  /// Beranda hanya untuk sesi yang sudah punya operator; selain itu pemilih
-  /// staf tampil lebih dulu (deny by default).
-  _GateStage _stageForSession(AppSession session) =>
-      session.activeStaffRole == null ? _GateStage.operator : _GateStage.home;
+  /// Mengaktifkan operator bila belum ada operator terpilih.
+  ///
+  /// Aplikasi `O&A` hanya bisa dibuka dengan kata sandi admin/kunci pemulihan,
+  /// jadi lapisan itu sudah menjadi pagar. Login mendarat di **beranda Admin**
+  /// bila toko punya staf Admin aktif; tanpa staf Admin dipakai Pemilik. PIN
+  /// staf tetap diminta saat berpindah peran lewat **Ganti Staf**.
+  void _ensureAdminOperator(AppSession session) {
+    if (session.activeStaffRole != null) {
+      return;
+    }
+    final landingStaffId = session.landingStaffId ?? session.adminStaffId;
+    if (landingStaffId == null) {
+      return;
+    }
+    try {
+      session.activateStaff(staffId: landingStaffId);
+    } on Object {
+      // Staf admin tidak terbaca: jatuh ke pemilih operator.
+    }
+  }
+
+  /// Menentukan layar setelah sesi siap; beranda O&A langsung milik admin.
+  _GateStage _stageForSession(AppSession session) {
+    _ensureAdminOperator(session);
+    return session.activeStaffRole == null
+        ? _GateStage.operator
+        : _GateStage.home;
+  }
 
   /// Membangun `RoleHomeShell` sebagai halaman rute saat login sukses.
   ///
@@ -383,6 +407,9 @@ class _AppGateState extends State<AppGate> {
   /// setelah animasi gembok selesai. Kunci/keluar menutup sesi lalu menutup rute
   /// sehingga layar masuk tampil lagi tanpa membuka ulang aplikasi.
   Widget _buildHome(BuildContext context, AppSession session) {
+    // `AuthScreen` mendorong rute ini tanpa lewat `_stageForSession`, jadi
+    // operator admin dipastikan aktif juga di sini.
+    _ensureAdminOperator(session);
     final paths = _paths;
     if (paths == null) {
       return const _LoadingScreen();

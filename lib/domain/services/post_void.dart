@@ -73,7 +73,8 @@ PostVoidResult postVoidInTransaction(
   final idGen = ids ?? UuidV7Generator(clock: effectiveClock);
 
   final staffRows = db.select(
-    'SELECT role, is_active FROM staff_users WHERE id = ?',
+    'SELECT role, is_active FROM staff_users '
+    'WHERE id = ? AND deleted_at IS NULL',
     [approvedBy],
   );
   if (staffRows.isEmpty) {

@@ -157,6 +157,42 @@ class _StaffDirectoryScreenState extends State<StaffDirectoryScreen> {
     }
   }
 
+  Future<void> _deleteStaff(StaffSummary staff) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        key: const Key('staff-delete-dialog'),
+        title: Text('Hapus ${staff.name}?'),
+        content: const Text(
+          'Staf ini hilang dari daftar dan tidak bisa dipakai untuk masuk. '
+          'Transaksi, struk, dan audit lama tetap utuh dengan nama yang sama.',
+        ),
+        actions: [
+          TextButton(
+            key: const Key('staff-delete-cancel'),
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            key: const Key('staff-delete-confirm'),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Hapus'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+    try {
+      await _service.deleteStaff(staff.id);
+      if (!mounted) return;
+      _reload();
+      _showSnack('Staf ${staff.name} sudah dihapus.');
+    } on Object catch (error) {
+      if (!mounted) return;
+      _showSnack(_messageFor(error), error: true);
+    }
+  }
+
   String _messageFor(Object error) {
     if (error is DomainException) {
       return error.message;
@@ -246,6 +282,9 @@ class _StaffDirectoryScreenState extends State<StaffDirectoryScreen> {
                   onResetPin: () => _resetPin(staff),
                   onUnlockPin: () => _unlockPin(staff),
                   onToggleActive: () => _toggleActive(staff),
+                  onDelete: widget.session.activeStaffId == staff.id
+                      ? null
+                      : () => _deleteStaff(staff),
                 ),
                 const SizedBox(height: 8),
               ],
@@ -265,6 +304,7 @@ class _StaffCard extends StatelessWidget {
     required this.onResetPin,
     required this.onUnlockPin,
     required this.onToggleActive,
+    required this.onDelete,
   });
 
   final StaffSummary staff;
@@ -273,6 +313,9 @@ class _StaffCard extends StatelessWidget {
   final VoidCallback onResetPin;
   final VoidCallback onUnlockPin;
   final VoidCallback onToggleActive;
+
+  /// `null` untuk staf yang sedang bertugas (tidak boleh menghapus dirinya).
+  final VoidCallback? onDelete;
 
   String get _pinStatus {
     if (!staff.hasPin) {
@@ -371,6 +414,15 @@ class _StaffCard extends StatelessWidget {
                         : Icons.person_outline,
                   ),
                   label: Text(staff.isActive ? 'Nonaktifkan' : 'Aktifkan'),
+                ),
+                OutlinedButton.icon(
+                  key: Key('staff-delete-${staff.id}'),
+                  onPressed: onDelete,
+                  icon: const Icon(Icons.delete_outline),
+                  label: const Text('Hapus'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: theme.colorScheme.error,
+                  ),
                 ),
               ],
             ),

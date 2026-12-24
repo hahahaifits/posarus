@@ -1,0 +1,64 @@
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kasir_app/features/pos/receipt_image.dart';
+
+ReceiptImageData _data({int lineCount = 2}) => ReceiptImageData(
+  storeName: 'Warung Ari',
+  invoiceNumber: 'AB12-261222-0001',
+  cashierName: 'Siti',
+  printedAtLabel: '23 Des 2026 11:32',
+  footer: 'Barang yang sudah dibeli tidak dapat ditukar.',
+  lines: [
+    for (var i = 0; i < lineCount; i++)
+      ReceiptImageLine(
+        productName: 'Produk ${i + 1}',
+        unitName: 'pcs',
+        qty: 2,
+        unitPrice: 5000,
+        lineTotal: 10000,
+      ),
+  ],
+  totalAmount: lineCount * 10000,
+  paidAmount: lineCount * 10000 + 5000,
+  changeAmount: 5000,
+);
+
+void main() {
+  test('nama berkas memuat invoice dan waktu yang aman', () {
+    final name = receiptPngFileName(
+      'KSR1/261223 0001',
+      now: DateTime.utc(2026, 12, 23, 4, 5, 6),
+    );
+
+    expect(name, 'struk-KSR1-261223-0001-20261223040506.png');
+    expect(
+      receiptPngFileName('  ', now: DateTime.utc(2026)),
+      startsWith('struk-posarus-'),
+    );
+  });
+
+  testWidgets('render PNG dengan lebar tetap dan tinggi mengikuti item', (
+    WidgetTester tester,
+  ) async {
+    final short = await tester.runAsync(
+      () => renderReceiptPng(_data(lineCount: 1)),
+    );
+    final long = await tester.runAsync(
+      () => renderReceiptPng(_data(lineCount: 20)),
+    );
+
+    expect(short, isNotNull);
+    expect(long, isNotNull);
+
+    const pngSignature = <int>[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+    expect(short!.sublist(0, 8), pngSignature);
+    expect(long!.sublist(0, 8), pngSignature);
+
+    final shortHeader = ByteData.sublistView(short);
+    final longHeader = ByteData.sublistView(long);
+    expect(shortHeader.getUint32(16), 1200);
+    expect(longHeader.getUint32(16), 1200);
+    expect(longHeader.getUint32(20), greaterThan(shortHeader.getUint32(20)));
+  });
+}

@@ -67,6 +67,46 @@ void main() {
     setup.session.activateStaff(staffId: created.id);
   }
 
+  /// Membuka side menu (drawer) beranda.
+  Future<void> openDrawer(WidgetTester tester) async {
+    await tester.tap(find.byKey(const Key('home-menu-button')));
+    await tester.pumpAndSettle();
+  }
+
+  /// Menutup drawer lewat item Beranda.
+  Future<void> closeDrawer(WidgetTester tester) async {
+    await tester.tap(find.byKey(const Key('drawer-home')));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('tombol bantuan membuka halaman Bantuan & Panduan', (
+    WidgetTester tester,
+  ) async {
+    useTallViewport(tester);
+    await tester.pumpWidget(_shell(setup, paths));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('home-help')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('help-screen')), findsOneWidget);
+    expect(find.text('Bantuan & Panduan'), findsOneWidget);
+    expect(find.byKey(const Key('help-topic-home')), findsOneWidget);
+
+    final topic = find.byKey(const Key('help-topic-pos'));
+    await tester.ensureVisible(topic);
+    await tester.pumpAndSettle();
+    await tester.tap(topic);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('help-topic-page')), findsOneWidget);
+    expect(find.text('Kasir / POS'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('help-topic-back')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('help-back')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('help-screen')), findsNothing);
+  });
+
   testWidgets('menu Stok & Gudang membuka layar stok', (
     WidgetTester tester,
   ) async {
@@ -74,6 +114,7 @@ void main() {
     await tester.pumpWidget(_shell(setup, paths));
     await tester.pumpAndSettle();
 
+    await openDrawer(tester);
     await tester.tap(find.text('Stok & Gudang'));
     await tester.pumpAndSettle();
 
@@ -88,6 +129,7 @@ void main() {
     await tester.pumpWidget(_shell(setup, paths));
     await tester.pumpAndSettle();
 
+    await openDrawer(tester);
     await tester.tap(find.text('Laporan'));
     await tester.pumpAndSettle();
 
@@ -102,6 +144,7 @@ void main() {
     await tester.pumpWidget(_shell(setup, paths));
     await tester.pumpAndSettle();
 
+    await openDrawer(tester);
     await tester.tap(find.text('Cadangan / Backup'));
     await tester.pumpAndSettle();
     await pumpUntil(
@@ -121,6 +164,7 @@ void main() {
     await tester.pumpWidget(_shell(setup, paths));
     await tester.pumpAndSettle();
 
+    await openDrawer(tester);
     await tester.tap(find.text('Pengaturan'));
     await tester.pumpAndSettle();
     await pumpUntil(
@@ -129,8 +173,8 @@ void main() {
     );
 
     expect(find.byType(SettingsScreen), findsOneWidget);
-    expect(find.text('Profil Toko'), findsOneWidget);
-    expect(find.text('Keamanan Admin'), findsOneWidget);
+    expect(find.text('Identitas & Struk'), findsOneWidget);
+    expect(find.text('Keamanan & Akses'), findsOneWidget);
   });
 
   testWidgets('Pemilik: omzet, laba kotor, persediaan, dan semua menu', (
@@ -194,8 +238,8 @@ void main() {
     expect(find.text('Rp 24.000'), findsOneWidget);
     expect(find.byKey(const Key('home-metric-criticalStock')), findsOneWidget);
     expect(find.byKey(const Key('home-metric-lastVoid')), findsOneWidget);
-    expect(find.byKey(const Key('home-metric-lastBackup')), findsOneWidget);
     expect(find.byKey(const Key('home-metric-inventoryValue')), findsOneWidget);
+    expect(find.byKey(const Key('home-metric-lastBackup')), findsNothing);
 
     // Badge operator: nama + label peran.
     expect(
@@ -210,6 +254,7 @@ void main() {
       findsOneWidget,
     );
 
+    await openDrawer(tester);
     for (final label in const [
       'Kasir / POS',
       'Produk',
@@ -220,6 +265,7 @@ void main() {
     ]) {
       expect(find.text(label), findsOneWidget, reason: label);
     }
+    expect(find.byKey(const Key('home-lock-button')), findsOneWidget);
     expect(find.text('Mulai Jualan'), findsNothing);
   });
 
@@ -240,11 +286,12 @@ void main() {
     expect(find.byKey(const Key('home-metric-criticalStock')), findsOneWidget);
     expect(find.byKey(const Key('home-metric-unknownCost')), findsOneWidget);
     expect(find.byKey(const Key('home-metric-lastVoid')), findsOneWidget);
-    expect(find.byKey(const Key('home-metric-lastBackup')), findsOneWidget);
+    expect(find.byKey(const Key('home-metric-lastBackup')), findsNothing);
     expect(find.byKey(const Key('home-metric-revenueToday')), findsNothing);
     expect(find.byKey(const Key('home-metric-grossProfitToday')), findsNothing);
     expect(find.byKey(const Key('home-metric-inventoryValue')), findsNothing);
 
+    await openDrawer(tester);
     for (final label in const [
       'Kasir / POS',
       'Produk',
@@ -259,7 +306,7 @@ void main() {
     expect(find.byKey(const Key('home-change-password')), findsNothing);
   });
 
-  testWidgets('Pemilik bisa membuka Sinkronisasi Data dari beranda', (
+  testWidgets('Pemilik bisa membuka Sinkronisasi Data dari side menu', (
     WidgetTester tester,
   ) async {
     useTallViewport(tester);
@@ -267,6 +314,7 @@ void main() {
     await tester.pumpWidget(_shell(setup, paths));
     await tester.pumpAndSettle();
 
+    await openDrawer(tester);
     expect(find.byKey(const Key('home-menu-sync')), findsOneWidget);
     await tester.tap(find.byKey(const Key('home-menu-sync')));
     await tester.pumpAndSettle();
@@ -294,6 +342,7 @@ void main() {
     expect(find.byKey(const Key('home-metric-warehouseCount')), findsOneWidget);
     expect(find.byKey(const Key('home-metric-revenueToday')), findsNothing);
 
+    await openDrawer(tester);
     expect(find.text('Produk'), findsOneWidget);
     expect(find.text('Stok & Gudang'), findsOneWidget);
     expect(find.text('Kasir / POS'), findsNothing);
@@ -315,6 +364,8 @@ void main() {
 
     expect(find.byKey(const Key('home-primary-action')), findsOneWidget);
     expect(find.text('Mulai Jualan'), findsOneWidget);
+
+    await openDrawer(tester);
     expect(find.byKey(const Key('home-menu-history')), findsOneWidget);
     expect(find.byKey(const Key('home-menu-voidHistory')), findsOneWidget);
     expect(find.text('Riwayat Transaksi'), findsOneWidget);
@@ -335,18 +386,21 @@ void main() {
     expect(find.text('Cadangan / Backup'), findsNothing);
     expect(find.text('Pengaturan'), findsNothing);
 
+    await closeDrawer(tester);
     await tester.tap(find.byKey(const Key('home-primary-action')));
     await tester.pumpAndSettle();
     expect(find.byType(PosScreen), findsOneWidget);
 
     await tester.pageBack();
     await tester.pumpAndSettle();
+    await openDrawer(tester);
     await tester.tap(find.text('Riwayat Transaksi'));
     await tester.pumpAndSettle();
     expect(find.byType(PosHistoryScreen), findsOneWidget);
 
     await tester.pageBack();
     await tester.pumpAndSettle();
+    await openDrawer(tester);
     await tester.tap(find.text('Ajukan Void'));
     await tester.pumpAndSettle();
     expect(find.byType(PosHistoryScreen), findsOneWidget);
@@ -366,6 +420,7 @@ void main() {
     );
     setup.session.activateStaff(staffId: kasir.id);
 
+    await openDrawer(tester);
     await tester.tap(find.text('Produk'));
     await tester.pumpAndSettle();
 
@@ -390,16 +445,57 @@ void main() {
 
     expect(find.byKey(const Key('home-no-operator')), findsOneWidget);
     expect(find.byKey(const Key('home-choose-operator')), findsOneWidget);
-    expect(find.text('Menu Utama'), findsNothing);
     expect(find.text('Produk'), findsNothing);
     expect(find.text('Stok & Gudang'), findsNothing);
     expect(find.text('Kasir / POS'), findsNothing);
     expect(find.text('Mulai Jualan'), findsNothing);
     expect(find.byKey(const Key('home-metric-revenueToday')), findsNothing);
 
+    await openDrawer(tester);
+    expect(find.byKey(const Key('drawer-home')), findsOneWidget);
+    expect(find.byKey(const Key('home-menu-products')), findsNothing);
+    await closeDrawer(tester);
+
     await tester.tap(find.byKey(const Key('home-choose-operator')));
     await tester.pump();
     expect(chooseCalls, 1);
+  });
+
+  testWidgets('kartu identitas staf naik dan hilang setelah 5 detik', (
+    WidgetTester tester,
+  ) async {
+    useTallViewport(tester);
+    await tester.pumpWidget(_shell(setup, paths));
+    await tester.pumpAndSettle();
+
+    SizeTransition reveal() => tester.widget<SizeTransition>(
+      find.byKey(const Key('home-role-header-reveal')),
+    );
+    expect(reveal().sizeFactor.value, 1);
+
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pumpAndSettle();
+    expect(reveal().sizeFactor.value, 0);
+  });
+
+  testWidgets('drawer menutup sendiri setelah menu dipilih', (
+    WidgetTester tester,
+  ) async {
+    useTallViewport(tester);
+    await tester.pumpWidget(_shell(setup, paths));
+    await tester.pumpAndSettle();
+
+    await openDrawer(tester);
+    await tester.tap(find.byKey(const Key('home-menu-products')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ProductsScreen), findsOneWidget);
+    expect(find.byKey(const Key('drawer-home')), findsNothing);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('drawer-home')), findsNothing);
+    expect(find.byKey(const Key('home-menu-button')), findsOneWidget);
   });
 
   testWidgets(

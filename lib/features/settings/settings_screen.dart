@@ -16,12 +16,15 @@ import '../../core/crypto/pin_service.dart';
 import '../../core/utils/clock.dart';
 import '../../domain/services/app_bootstrap.dart';
 import '../../domain/services/diagnostic_log_service.dart';
+import '../../domain/services/receipt_template.dart';
 import '../../domain/services/staff_directory_service.dart';
 import '../../domain/services/staff_pin_service.dart';
 import '../../domain/services/staff_roles.dart';
 import '../../domain/services/store_settings_service.dart';
 import '../auth/fast_unlock_offer_dialog.dart';
 import '../common/keyboard_dismiss.dart';
+import '../pos/receipt_image.dart';
+import 'receipt_preview_dialog.dart';
 import '../common/loading_texts.dart';
 import '../common/password_field.dart';
 import '../common/pin_dot_field.dart';
@@ -83,6 +86,7 @@ class SettingsScreen extends StatefulWidget {
     this.loadDeviceVaultStatus,
     this.onSetDeviceVaultEnabled,
     this.staffDirectoryService,
+    this.receiptImageRenderer,
   });
 
   final AppSession session;
@@ -98,6 +102,9 @@ class SettingsScreen extends StatefulWidget {
 
   /// Membaca status Buka Cepat; null menyembunyikan kartu Buka Cepat.
   final Future<DeviceVaultStatus> Function()? loadDeviceVaultStatus;
+
+  /// Pembuat PNG pratinjau struk; diinjeksi pada tes.
+  final ReceiptImageRenderer? receiptImageRenderer;
 
   /// Menyalakan/mematikan Buka Cepat setelah kata sandi admin diverifikasi.
   ///
@@ -118,9 +125,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late final bool _ownsController;
   final _storeName = TextEditingController();
   final _phone = TextEditingController();
+  final _address = TextEditingController();
+  final _email = TextEditingController();
+  final _link = TextEditingController();
   final _footer = TextEditingController();
+  final _receiptTitle = TextEditingController();
+  int _accentColor = kReceiptDefaultAccentColor;
+  List<ReceiptHeaderField> _headerFields = List<ReceiptHeaderField>.of(
+    kReceiptDefaultHeaderFields,
+  );
+  List<ReceiptFooterField> _footerFields = List<ReceiptFooterField>.of(
+    kReceiptDefaultFooterFields,
+  );
+  ReceiptMetaOrder _metaOrder = ReceiptMetaOrder.invoiceFirst;
   final _pin = TextEditingController();
-  final _cwSession = TextEditingController();
   String _timezone = kDefaultStoreTimezone;
   bool _initialized = false;
   PinDotFieldStatus _pinStatus = PinDotFieldStatus.idle;
@@ -162,9 +180,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
     _storeName.dispose();
     _phone.dispose();
+    _address.dispose();
+    _email.dispose();
+    _link.dispose();
     _footer.dispose();
+    _receiptTitle.dispose();
     _pin.dispose();
-    _cwSession.dispose();
     super.dispose();
   }
 
@@ -178,29 +199,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _initialized = true;
       _storeName.text = profile.storeName;
       _phone.text = profile.storePhone;
+      _address.text = profile.storeAddress;
+      _email.text = profile.storeEmail;
+      _link.text = profile.storeLink;
       _footer.text = profile.receiptFooter;
-      _timezone = profile.storeTimezone;
-      _cwSession.text = '${_controller.cwSessionMinutes}';
-    }
-  }
-
-  Future<void> _saveCwSession() async {
-    FocusScope.of(context).unfocus();
-    final minutes = int.tryParse(_cwSession.text.trim());
-    if (minutes == null || minutes < 1 || minutes > 720) {
-      _showSnack('Batas sesi kasir/Gudang harus 1-720 menit.', error: true);
-      return;
-    }
-    final saved = await _controller.saveCwSessionTimeout(minutes);
-    if (!saved) {
-      final message = _controller.error;
-      _showSnack(
-        message ?? 'Batas sesi kasir/Gudang gagal disimpan.',
-        error: true,
+      _receiptTitle.text = profile.receiptTemplate.title;
+      _accentColor = profile.receiptTemplate.accentColor;
+      _headerFields = List<ReceiptHeaderField>.of(
+        profile.receiptTemplate.headerFields,
       );
-      return;
+      _footerFields = List<ReceiptFooterField>.of(
+        profile.receiptTemplate.footerFields,
+      );
+      _metaOrder = profile.receiptTemplate.metaOrder;
+      _timezone = profile.storeTimezone;
     }
-    _showSnack('Batas sesi kasir/Gudang sudah disimpan.');
   }
 
   Future<void> _saveStore() async {
@@ -220,6 +233,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final saved = await _controller.saveReceiptProfile(
       storePhone: _phone.text,
       receiptFooter: _footer.text,
+      storeAddress: _address.text,
+      storeEmail: _email.text,
+      storeLink: _link.text,
     );
     if (!mounted) {
       return;
@@ -230,9 +246,113 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final profile = _controller.profile;
     if (profile != null) {
       _phone.text = profile.storePhone;
+      _address.text = profile.storeAddress;
+      _email.text = profile.storeEmail;
+      _link.text = profile.storeLink;
       _footer.text = profile.receiptFooter;
     }
     _showSnack('Identitas struk sudah disimpan.');
+  }
+
+  ReceiptTemplate get _receiptTemplateDraft => ReceiptTemplate(
+    accentColor: _accentColor,
+    title: _receiptTitle.text,
+    headerFields: _headerFields,
+    metaOrder: _metaOrder,
+    footerFields: _footerFields,
+  );
+
+  Future<void> _saveReceiptStyle() async {
+    FocusScope.of(context).unfocus();
+    final saved = await _controller.saveReceiptStyle(_receiptTemplateDraft);
+    if (!mounted) {
+      return;
+    }
+    if (!saved) {
+      final message = _controller.error;
+      if (message != null) {
+        _showSnack(message, error: true);
+      }
+      return;
+    }
+    final template = _controller.profile?.receiptTemplate;
+    if (template != null) {
+      _receiptTitle.text = template.title;
+      _accentColor = template.accentColor;
+      _headerFields = List<ReceiptHeaderField>.of(template.headerFields);
+      _footerFields = List<ReceiptFooterField>.of(template.footerFields);
+      _metaOrder = template.metaOrder;
+    }
+    _showSnack('Kustomisasi struk sudah disimpan.');
+  }
+
+  ReceiptImageData _previewData() {
+    final name = _storeName.text.trim();
+    return ReceiptImageData(
+      storeName: name.isEmpty ? 'Toko Anda' : name,
+      storeAddress: _address.text,
+      storePhone: _phone.text,
+      storeEmail: _email.text,
+      storeLink: _link.text,
+      invoiceNumber: 'AB12-261224-0001',
+      lines: const [
+        ReceiptImageLine(
+          productName: 'Contoh barang',
+          unitName: 'pcs',
+          qty: 2,
+          unitPrice: 5000,
+          lineTotal: 10000,
+        ),
+      ],
+      totalAmount: 10000,
+      paidAmount: 20000,
+      changeAmount: 10000,
+      cashierName: 'Kasir',
+      footer: _footer.text,
+      printedAtLabel: formatReceiptDateLabel(DateTime.now()),
+      accentColor: _accentColor,
+      title: _receiptTitle.text,
+      headerFields: _headerFields,
+      metaOrder: _metaOrder,
+      footerFields: _footerFields,
+    );
+  }
+
+  Future<void> _openReceiptPreview() async {
+    FocusScope.of(context).unfocus();
+    await showDialog<void>(
+      context: context,
+      builder: (_) => ReceiptPreviewDialog(
+        data: _previewData(),
+        renderImage: widget.receiptImageRenderer ?? renderReceiptPng,
+      ),
+    );
+  }
+
+  void _moveHeaderField(ReceiptHeaderField field, int delta) {
+    setState(() {
+      final index = _headerFields.indexOf(field);
+      final target = index + delta;
+      if (index < 0 || target < 0 || target >= _headerFields.length) {
+        return;
+      }
+      _headerFields = List<ReceiptHeaderField>.of(_headerFields);
+      _headerFields.removeAt(index);
+      _headerFields.insert(target, field);
+    });
+  }
+
+  void _moveFooterField(ReceiptFooterField field, int delta) {
+    setState(() {
+      final index = _footerFields.indexOf(field);
+      final target = index + delta;
+      if (index < 0 || target < 0 || target >= _footerFields.length) {
+        return;
+      }
+      _footerFields = List<ReceiptFooterField>.of(_footerFields);
+      _footerFields.removeAt(index);
+      _footerFields.insert(target, field);
+    });
   }
 
   Future<void> _savePin() async {
@@ -456,7 +576,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Widget _buildBody(BuildContext context) {
     final theme = Theme.of(context);
-    final wide = MediaQuery.sizeOf(context).width >= 900;
     final role = widget.session.activeStaffRole;
     final canManageProfile = role?.can(Capability.manageStoreProfile) ?? false;
     final canChangePassword =
@@ -465,72 +584,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final canChangeOwnPin = role?.can(Capability.changeOwnPin) ?? false;
     final canViewDiagnostics = role?.can(Capability.viewDiagnostics) ?? false;
     final canQuickUnlock = role?.can(Capability.quickUnlock) ?? false;
+    final canSecurity =
+        canChangePassword ||
+        canChangeOwnPin ||
+        (widget.loadDeviceVaultStatus != null && canQuickUnlock);
 
-    final leftColumn = <Widget>[
-      if (canManageProfile) ...[
-        _profileCard(context),
-        const SizedBox(height: 12),
-        _receiptCard(context),
-        const SizedBox(height: 12),
-        _cwDeviceCard(context),
-      ],
+    final pinStatus = _controller.pinStatus;
+    final sections = <_SettingsSection>[
+      if (canManageProfile) _SettingsSection.identity,
+      if (canSecurity) _SettingsSection.security,
+      if (canManageStaff) _SettingsSection.staff,
+      if (canViewDiagnostics) _SettingsSection.diagnostics,
     ];
-    final rightColumn = <Widget>[
-      if (canChangePassword || canChangeOwnPin) _securityCard(context),
-      if (widget.loadDeviceVaultStatus != null && canQuickUnlock) ...[
-        if (canChangePassword || canChangeOwnPin) const SizedBox(height: 12),
-        _fastUnlockCard(context),
-      ],
-      if (canManageStaff) ...[
-        if (canChangePassword ||
-            canChangeOwnPin ||
-            (widget.loadDeviceVaultStatus != null && canQuickUnlock))
-          const SizedBox(height: 12),
-        _staffCard(context),
-      ],
-      if (canViewDiagnostics) ...[
-        if (canChangePassword ||
-            canChangeOwnPin ||
-            canManageStaff ||
-            (widget.loadDeviceVaultStatus != null && canQuickUnlock))
-          const SizedBox(height: 12),
-        _diagnosticsCard(context),
-      ],
-    ];
-    final noSections = leftColumn.isEmpty && rightColumn.isEmpty;
     return Center(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 960),
+        constraints: const BoxConstraints(maxWidth: 900),
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            if (_controller.busy) ...[
-              const LinearProgressIndicator(),
-              const SizedBox(height: 4),
-              Text(
-                kSaveSettingsText,
-                textAlign: TextAlign.center,
-                style: theme.textTheme.bodySmall,
-              ),
-              const SizedBox(height: 12),
-            ],
-            if (_controller.error != null) ...[
-              RepaintBoundary(
-                child: Card(
-                  elevation: 0,
-                  color: theme.colorScheme.errorContainer,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Text(_controller.error!),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-            ],
-            if (noSections)
+            ..._noticeWidgets(theme),
+            if (sections.isEmpty)
               Card(
                 key: const Key('settings-denied'),
                 child: Padding(
@@ -543,29 +616,149 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ),
               )
-            else if (wide)
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(child: Column(children: leftColumn)),
-                  if (leftColumn.isNotEmpty && rightColumn.isNotEmpty)
-                    const SizedBox(width: 16),
-                  Expanded(child: Column(children: rightColumn)),
-                ],
-              )
-            else ...[
-              ...leftColumn,
-              if (leftColumn.isNotEmpty && rightColumn.isNotEmpty)
-                const SizedBox(height: 12),
-              ...rightColumn,
+            else
+              for (final section in sections)
+                _sectionCard(
+                  key: Key('settings-section-${section.name}'),
+                  icon: switch (section) {
+                    _SettingsSection.identity => Icons.storefront_outlined,
+                    _SettingsSection.security => Icons.shield_outlined,
+                    _SettingsSection.staff => Icons.people_outline,
+                    _SettingsSection.diagnostics => Icons.info_outline,
+                  },
+                  title: switch (section) {
+                    _SettingsSection.identity => 'Identitas & Struk',
+                    _SettingsSection.security => 'Keamanan & Akses',
+                    _SettingsSection.staff => 'Kelola Staf',
+                    _SettingsSection.diagnostics => 'Diagnostik & Info Sistem',
+                  },
+                  status: switch (section) {
+                    _SettingsSection.identity =>
+                      _controller.profile?.storeName ??
+                          widget.session.storeName,
+                    _SettingsSection.security =>
+                      pinStatus == null
+                          ? 'Status PIN belum dibaca'
+                          : _pinStatusText(pinStatus),
+                    _SettingsSection.staff => 'Kelola staf toko',
+                    _SettingsSection.diagnostics =>
+                      'Versi ${widget.appVersion}',
+                  },
+                  onTap: () => _openSection(section),
+                ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Baris status bersama (sibuk/galat) untuk layar utama dan sub-halaman.
+  List<Widget> _noticeWidgets(ThemeData theme) {
+    return [
+      if (_controller.busy) ...[
+        const LinearProgressIndicator(),
+        const SizedBox(height: 4),
+        Text(
+          kSaveSettingsText,
+          textAlign: TextAlign.center,
+          style: theme.textTheme.bodySmall,
+        ),
+        const SizedBox(height: 12),
+      ],
+      if (_controller.error != null) ...[
+        RepaintBoundary(
+          child: Card(
+            elevation: 0,
+            color: theme.colorScheme.errorContainer,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Text(_controller.error!),
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+      ],
+    ];
+  }
+
+  /// Kartu navigasi ringkas: ikon, judul, dan status aktual.
+  Widget _sectionCard({
+    required Key key,
+    required IconData icon,
+    required String title,
+    required String status,
+    required VoidCallback onTap,
+  }) {
+    final theme = Theme.of(context);
+    return Card(
+      elevation: 0,
+      margin: const EdgeInsets.only(bottom: 8),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: theme.colorScheme.outlineVariant),
+      ),
+      child: ListTile(
+        key: key,
+        leading: Icon(icon),
+        title: Text(title),
+        subtitle: Text(status),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: onTap,
+      ),
+    );
+  }
+
+  Future<void> _openSection(_SettingsSection section) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => _SettingsSectionPage(
+          section: section,
+          bodyBuilder: (context) => _sectionBody(context, section),
+        ),
+      ),
+    );
+  }
+
+  Widget _sectionBody(BuildContext context, _SettingsSection section) {
+    final theme = Theme.of(context);
+    final role = widget.session.activeStaffRole;
+    final canChangePassword =
+        role?.can(Capability.changeStorePassword) ?? false;
+    final canChangeOwnPin = role?.can(Capability.changeOwnPin) ?? false;
+    final canQuickUnlock = role?.can(Capability.quickUnlock) ?? false;
+    return ListenableBuilder(
+      listenable: _controller,
+      builder: (context, _) => ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          ..._noticeWidgets(theme),
+          ...switch (section) {
+            _SettingsSection.identity => [
+              _profileCard(context),
+              const SizedBox(height: 12),
+              _receiptCard(context),
+              const SizedBox(height: 12),
+              _receiptStyleCard(context),
             ],
-            if (canViewDiagnostics) ...[
+            _SettingsSection.security => [
+              if (canChangePassword || canChangeOwnPin) _securityCard(context),
+              if (widget.loadDeviceVaultStatus != null && canQuickUnlock) ...[
+                if (canChangePassword || canChangeOwnPin)
+                  const SizedBox(height: 12),
+                _fastUnlockCard(context),
+              ],
+            ],
+            _SettingsSection.staff => [_staffCard(context)],
+            _SettingsSection.diagnostics => [
+              _diagnosticsCard(context),
               const SizedBox(height: 12),
               _systemInfoCard(context),
             ],
-            const SizedBox(height: 16),
-          ],
-        ),
+          },
+        ],
       ),
     );
   }
@@ -630,24 +823,49 @@ class _SettingsScreenState extends State<SettingsScreen> {
       Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            'Identitas Struk (opsional)',
-            style: theme.textTheme.titleMedium,
-          ),
-          const SizedBox(height: 6),
-          Text(
-            'Dipakai di struk bila nanti dicetak. Nomor HP boleh '
-            'ditulis 08..., 628..., atau +628...',
-            style: theme.textTheme.bodySmall,
-          ),
+          Text('Identitas Struk', style: theme.textTheme.titleMedium),
           const SizedBox(height: 10),
           TextField(
             key: const Key('settings-store-phone'),
             controller: _phone,
             keyboardType: TextInputType.phone,
             decoration: const InputDecoration(
-              labelText: 'Nomor HP toko (opsional)',
+              labelText: 'Nomor HP toko',
               hintText: '0812xxxxxxx',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const Key('settings-store-address'),
+            controller: _address,
+            maxLength: kReceiptStoreFieldMaxLength,
+            decoration: const InputDecoration(
+              labelText: 'Alamat toko',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const Key('settings-store-email'),
+            controller: _email,
+            keyboardType: TextInputType.emailAddress,
+            maxLength: kReceiptStoreFieldMaxLength,
+            decoration: const InputDecoration(
+              labelText: 'Email toko',
+              hintText: 'toko@contoh.com',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const Key('settings-store-link'),
+            controller: _link,
+            keyboardType: TextInputType.url,
+            maxLength: kReceiptStoreFieldMaxLength,
+            decoration: const InputDecoration(
+              labelText: 'Tautan toko',
+              hintText: 'https://contoh.com',
               border: OutlineInputBorder(),
             ),
           ),
@@ -658,8 +876,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             maxLength: kReceiptFooterMaxLength,
             maxLines: 3,
             decoration: const InputDecoration(
-              labelText: 'Catatan kaki struk (opsional)',
-              hintText: 'Contoh: Terima kasih sudah berbelanja.',
+              labelText: 'Catatan toko',
               border: OutlineInputBorder(),
             ),
           ),
@@ -667,49 +884,216 @@ class _SettingsScreenState extends State<SettingsScreen> {
             key: const Key('settings-save-receipt'),
             onPressed: _controller.busy ? null : _saveReceipt,
             icon: const Icon(Icons.save),
-            label: const Text('Simpan Identitas Struk'),
+            label: const Text('Simpan Identitas'),
           ),
         ],
       ),
     );
   }
 
-  /// Batas sesi perangkat `C&W`; nilai ini ikut ke undangan pairing baru.
-  Widget _cwDeviceCard(BuildContext context) {
+  /// Kustomisasi tampilan struk; hanya untuk Admin/Pemilik.
+  Widget _receiptStyleCard(BuildContext context) {
     final theme = Theme.of(context);
     return _card(
       context,
       Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('Perangkat Kasir/Gudang', style: theme.textTheme.titleMedium),
-          const SizedBox(height: 6),
-          Text(
-            'Batas sesi dipakai aplikasi Kasir/Gudang setelah petugas masuk. '
-            'Nilai ini dibawa undangan pairing berikutnya; perangkat yang sudah '
-            'terpasang memakai nilai saat dipasangkan.',
-            style: theme.textTheme.bodySmall,
-          ),
+          Text('Kustomisasi Struk', style: theme.textTheme.titleMedium),
           const SizedBox(height: 10),
           TextField(
-            key: const Key('settings-cw-session'),
-            controller: _cwSession,
-            keyboardType: TextInputType.number,
+            key: const Key('settings-receipt-title'),
+            controller: _receiptTitle,
+            maxLength: kReceiptTitleMaxLength,
             decoration: const InputDecoration(
-              labelText: 'Batas sesi (menit)',
-              hintText: '1-720',
+              labelText: 'Judul struk',
               border: OutlineInputBorder(),
             ),
           ),
-          const SizedBox(height: 12),
-          FilledButton.icon(
-            key: const Key('settings-save-cw-session'),
-            onPressed: _controller.busy ? null : _saveCwSession,
-            icon: const Icon(Icons.timer),
-            label: const Text('Simpan Batas Sesi'),
+          const SizedBox(height: 4),
+          Text('Warna aksen', style: theme.textTheme.bodySmall),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final choice in kReceiptAccentPalette)
+                _accentChoice(context, choice),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Text('Urutan nomor struk & kasir', style: theme.textTheme.bodySmall),
+          const SizedBox(height: 6),
+          SegmentedButton<ReceiptMetaOrder>(
+            key: const Key('settings-receipt-meta-order'),
+            showSelectedIcon: false,
+            segments: [
+              for (final order in ReceiptMetaOrder.values)
+                ButtonSegment<ReceiptMetaOrder>(
+                  value: order,
+                  label: Text(order.label),
+                ),
+            ],
+            selected: {_metaOrder},
+            onSelectionChanged: _controller.busy
+                ? null
+                : (selection) => setState(() => _metaOrder = selection.first),
+          ),
+          const SizedBox(height: 16),
+          Text('Baris header', style: theme.textTheme.bodySmall),
+          const SizedBox(height: 6),
+          for (final field in _headerFields)
+            _orderedFieldRow(
+              label: field.label,
+              keyValue: field.value,
+              prefix: 'settings-header',
+              index: _headerFields.indexOf(field),
+              onMoveUp: () => _moveHeaderField(field, -1),
+              onMoveDown: () => _moveHeaderField(field, 1),
+              onRemove: () => setState(
+                () => _headerFields = _headerFields
+                    .where((item) => item != field)
+                    .toList(),
+              ),
+            ),
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final field in ReceiptHeaderField.values)
+                if (!_headerFields.contains(field))
+                  ActionChip(
+                    key: Key('settings-header-add-${field.value}'),
+                    label: Text(field.label),
+                    onPressed: _controller.busy
+                        ? null
+                        : () => setState(
+                            () => _headerFields = [..._headerFields, field],
+                          ),
+                  ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Text('Catatan kaki', style: theme.textTheme.bodySmall),
+          const SizedBox(height: 6),
+          for (final field in _footerFields)
+            _orderedFieldRow(
+              label: field.label,
+              keyValue: field.value,
+              prefix: 'settings-footer',
+              index: _footerFields.indexOf(field),
+              onMoveUp: () => _moveFooterField(field, -1),
+              onMoveDown: () => _moveFooterField(field, 1),
+              onRemove: () => setState(
+                () => _footerFields = _footerFields
+                    .where((item) => item != field)
+                    .toList(),
+              ),
+            ),
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final field in ReceiptFooterField.values)
+                if (!_footerFields.contains(field))
+                  ActionChip(
+                    key: Key('settings-footer-add-${field.value}'),
+                    label: Text(field.label),
+                    onPressed: _controller.busy
+                        ? null
+                        : () => setState(
+                            () => _footerFields = [..._footerFields, field],
+                          ),
+                  ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                key: const Key('settings-receipt-preview'),
+                onPressed: _controller.busy ? null : _openReceiptPreview,
+                icon: const Icon(Icons.visibility_outlined),
+                label: const Text('Pratinjau'),
+              ),
+              FilledButton.icon(
+                key: const Key('settings-save-receipt-style'),
+                onPressed: _controller.busy ? null : _saveReceiptStyle,
+                icon: const Icon(Icons.save),
+                label: const Text('Simpan Kustomisasi'),
+              ),
+            ],
           ),
         ],
       ),
+    );
+  }
+
+  Widget _accentChoice(BuildContext context, ReceiptAccentChoice choice) {
+    final selected = _accentColor == choice.argb;
+    return Tooltip(
+      message: choice.label,
+      child: InkWell(
+        key: Key(
+          'settings-receipt-accent-'
+          '${(choice.argb & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}',
+        ),
+        borderRadius: BorderRadius.circular(20),
+        onTap: _controller.busy
+            ? null
+            : () => setState(() => _accentColor = choice.argb),
+        child: Container(
+          width: 36,
+          height: 36,
+          decoration: BoxDecoration(
+            color: Color(choice.argb),
+            shape: BoxShape.circle,
+            border: Border.all(
+              color: selected
+                  ? Theme.of(context).colorScheme.primary
+                  : Colors.transparent,
+              width: 3,
+            ),
+          ),
+          child: selected
+              ? const Icon(Icons.check, color: Colors.white, size: 18)
+              : null,
+        ),
+      ),
+    );
+  }
+
+  Widget _orderedFieldRow({
+    required String label,
+    required String keyValue,
+    required String prefix,
+    required int index,
+    required VoidCallback onMoveUp,
+    required VoidCallback onMoveDown,
+    required VoidCallback onRemove,
+  }) {
+    return Row(
+      children: [
+        Expanded(child: Text(label)),
+        IconButton(
+          key: Key('$prefix-up-$keyValue'),
+          tooltip: 'Naikkan',
+          onPressed: _controller.busy || index == 0 ? null : onMoveUp,
+          icon: const Icon(Icons.arrow_upward, size: 18),
+        ),
+        IconButton(
+          key: Key('$prefix-down-$keyValue'),
+          tooltip: 'Turunkan',
+          onPressed: _controller.busy ? null : onMoveDown,
+          icon: const Icon(Icons.arrow_downward, size: 18),
+        ),
+        IconButton(
+          key: Key('$prefix-remove-$keyValue'),
+          tooltip: 'Hapus dari struk',
+          onPressed: _controller.busy ? null : onRemove,
+          icon: const Icon(Icons.close, size: 18),
+        ),
+      ],
     );
   }
 
@@ -1477,6 +1861,41 @@ class _PinPasswordDialogState extends State<_PinPasswordDialog> {
           child: const Text('Simpan'),
         ),
       ],
+    );
+  }
+}
+
+/// Sub-halaman Pengaturan.
+enum _SettingsSection { identity, security, staff, diagnostics }
+
+/// Kerangka sub-halaman: judul + isi dari layar induk.
+class _SettingsSectionPage extends StatelessWidget {
+  const _SettingsSectionPage({
+    required this.section,
+    required this.bodyBuilder,
+  });
+
+  final _SettingsSection section;
+  final WidgetBuilder bodyBuilder;
+
+  @override
+  Widget build(BuildContext context) {
+    final title = switch (section) {
+      _SettingsSection.identity => 'Identitas & Struk',
+      _SettingsSection.security => 'Keamanan & Akses',
+      _SettingsSection.staff => 'Kelola Staf',
+      _SettingsSection.diagnostics => 'Diagnostik & Info Sistem',
+    };
+    return Scaffold(
+      appBar: AppBar(title: Text(title)),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 900),
+            child: Builder(builder: bodyBuilder),
+          ),
+        ),
+      ),
     );
   }
 }

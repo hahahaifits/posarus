@@ -58,6 +58,19 @@ abstract interface class CwTempKeyStore {
   Future<void> clearDek(String role);
 }
 
+/// Opsi Android untuk kunci berkas temp `C&W`.
+///
+/// Sengaja **tanpa** biometrik/kunci layar: membuka berkas Kasir/Gudang tidak
+/// boleh memunculkan prompt sidik jari. Konfirmasi kunci layar hanya dipakai
+/// aksi destruktif (hapus petugas, putuskan pairing) lewat
+/// `DeviceCredentialGuard`. Namespace dibiarkan bawaan agar DEK yang sudah
+/// tersimpan di perangkat tidak yatim.
+const AndroidOptions kCwKeystoreAndroidOptions = AndroidOptions(
+  resetOnError: true,
+  enforceBiometrics: false,
+  requireBiometricsPerOperation: false,
+);
+
 /// Vault Keystore lewat `flutter_secure_storage`, namespace per peran.
 class FlutterSecureStorageCwTempKeyStore implements CwTempKeyStore {
   FlutterSecureStorageCwTempKeyStore({
@@ -82,7 +95,10 @@ class FlutterSecureStorageCwTempKeyStore implements CwTempKeyStore {
   Future<String?> readDek(String role) async {
     requireTemporaryRole(role);
     try {
-      final value = await _storage.read(key: _keyFor(role));
+      final value = await _storage.read(
+        key: _keyFor(role),
+        aOptions: kCwKeystoreAndroidOptions,
+      );
       if (value == null) return null;
       if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(value)) {
         throw const CwTempDbException('DEK berkas temp di Keystore rusak.');
@@ -100,7 +116,11 @@ class FlutterSecureStorageCwTempKeyStore implements CwTempKeyStore {
     requireTemporaryRole(role);
     requireDekHex(dekHex);
     try {
-      await _storage.write(key: _keyFor(role), value: dekHex);
+      await _storage.write(
+        key: _keyFor(role),
+        value: dekHex,
+        aOptions: kCwKeystoreAndroidOptions,
+      );
     } on Object {
       throw const CwTempDbException(
         'Keystore gagal menyimpan DEK berkas temp.',
@@ -112,7 +132,10 @@ class FlutterSecureStorageCwTempKeyStore implements CwTempKeyStore {
   Future<void> clearDek(String role) async {
     requireTemporaryRole(role);
     try {
-      await _storage.delete(key: _keyFor(role));
+      await _storage.delete(
+        key: _keyFor(role),
+        aOptions: kCwKeystoreAndroidOptions,
+      );
     } on Object {
       // Best effort: kegagalan hapus tidak boleh membuka jalur tanpa kunci.
     }

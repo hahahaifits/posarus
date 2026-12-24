@@ -198,6 +198,55 @@ void main() {
     expect(find.textContaining('diputuskan'), findsOneWidget);
   });
 
+  testWidgets('perangkat dicabut bisa dihapus dari daftar setelah kredensial', (
+    WidgetTester tester,
+  ) async {
+    useTallViewport(tester);
+    session.database.execute(
+      'INSERT INTO paired_devices (id, device_code, label, allowed_role, '
+      'warehouse_id, sign_algo, sign_public_key, pairing_secret, paired_at, '
+      'revoked_at, last_event_at, created_at, updated_at) '
+      "VALUES ('dev-old', 'KSR9', 'Kasir Lama', 'cashier', ?, 'ed25519', ?, ?, "
+      '?, ?, NULL, ?, ?)',
+      [warehouseId, 'a' * 64, 'a' * 64, _t, _t, _t, _t],
+    );
+    final guard = _FakeCredentialGuard(supported: true);
+    final controller = AuditController(
+      service: AuditService(session: session, clock: clock),
+    );
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AuditScreen(
+          session: session,
+          controller: controller,
+          credentialGuard: guard,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('audit-pair-delete-KSR9')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('pair-delete-dialog')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('pair-delete-confirm')));
+    await tester.pumpAndSettle();
+
+    expect(guard.calls, 1);
+    expect(find.byKey(const Key('audit-pair-revoked-KSR9')), findsNothing);
+    expect(
+      session.database
+          .select('SELECT deleted_at FROM paired_devices WHERE id = ?', [
+            'dev-old',
+          ])
+          .single['deleted_at'],
+      isNotNull,
+    );
+    expect(find.textContaining('sudah dihapus'), findsOneWidget);
+  });
+
   testWidgets('konfirmasi kredensial gagal tidak mencabut perangkat', (
     WidgetTester tester,
   ) async {

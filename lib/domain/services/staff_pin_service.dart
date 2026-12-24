@@ -168,7 +168,7 @@ class StaffPinService {
     final rows = selectQuery(
       db,
       'SELECT pin_hash, pin_salt, failed_attempts, locked_until '
-      'FROM staff_users WHERE id = ?',
+      'FROM staff_users WHERE id = ? AND deleted_at IS NULL',
       [staffId],
     );
     if (rows.isEmpty) {
@@ -248,7 +248,7 @@ class StaffPinService {
   _StaffPinSnapshot _readStaff(Database db, String staffId) {
     final rows = db.select(
       'SELECT id, name, role, pin_hash, pin_salt, failed_attempts, locked_until '
-      'FROM staff_users WHERE id = ?',
+      'FROM staff_users WHERE id = ? AND deleted_at IS NULL',
       [staffId],
     );
     if (rows.isEmpty) {
