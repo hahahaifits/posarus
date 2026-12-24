@@ -4,7 +4,9 @@ import 'package:kasir_app/core/db/migrations/rebuild.dart';
 import 'package:kasir_app/core/db/migrations/v001_init.dart';
 import 'package:kasir_app/core/db/migrations/v002_product_price.dart';
 import 'package:kasir_app/core/db/migrations/v003_customer_phone.dart';
+import 'package:kasir_app/core/db/migrations/v004_staff_roles.dart';
 import 'package:kasir_app/core/db/migrations/v005_sync_staging.dart';
+import 'package:kasir_app/core/db/migrations/v006_soft_delete.dart';
 import 'package:kasir_app/core/errors.dart';
 import 'package:sqlite3/sqlite3.dart';
 
@@ -118,7 +120,7 @@ void _seedV001Data(Database db) {
 }
 
 void main() {
-  test('migrate menaikkan user_version 0 -> 5 dan membuat 20 tabel', () {
+  test('migrate menaikkan user_version 0 -> 6 dan membuat 20 tabel', () {
     final db = sqlite3.openInMemory();
     addTearDown(db.close);
     db.execute('PRAGMA foreign_keys = ON');
@@ -127,9 +129,9 @@ void main() {
     migrate(db);
 
     expect(db.userVersion, currentSchemaVersion);
-    expect(db.userVersion, v005Version);
+    expect(db.userVersion, v006Version);
     expect(_count(db, 'table'), 20);
-    expect(_count(db, 'trigger'), 19);
+    expect(_count(db, 'trigger'), 22);
     expect(foreignKeyViolations(db), isEmpty);
   });
 
@@ -170,7 +172,7 @@ void main() {
     expect(db.userVersion, currentSchemaVersion + 1);
   });
 
-  test('migrate 1 -> 5 menjaga seluruh data v001 dan sell_price default 0', () {
+  test('migrate 1 -> 6 menjaga seluruh data v001 dan sell_price default 0', () {
     final db = sqlite3.openInMemory();
     addTearDown(db.close);
     db.execute('PRAGMA foreign_keys = ON');
@@ -206,7 +208,7 @@ void main() {
     migrate(db);
 
     expect(db.userVersion, currentSchemaVersion);
-    expect(db.userVersion, v005Version);
+    expect(db.userVersion, v006Version);
 
     // Data v001 tidak boleh berubah sedikit pun.
     expect(_rows(db, 'SELECT * FROM products ORDER BY id'), productsBefore);
@@ -257,10 +259,10 @@ void main() {
 
     expect(foreignKeyViolations(db), isEmpty);
     expect(db.select('PRAGMA integrity_check').first.columnAt(0), 'ok');
-    expect(db.select('PRAGMA user_version').first.columnAt(0), 5);
+    expect(db.select('PRAGMA user_version').first.columnAt(0), 6);
   });
 
-  test('migrate 2 -> 5 menormalkan phone dan memasang batas unik', () {
+  test('migrate 2 -> 6 menormalkan phone dan memasang batas unik', () {
     final db = sqlite3.openInMemory();
     addTearDown(db.close);
     db.execute('PRAGMA foreign_keys = ON');
@@ -308,7 +310,7 @@ void main() {
 
     migrate(db);
 
-    expect(db.userVersion, v005Version);
+    expect(db.userVersion, v006Version);
     expect(
       _rows(
         db,
@@ -353,7 +355,7 @@ void main() {
     );
   });
 
-  test('migrate 3 -> 5 memetakan role staf tanpa memutus relasi FK', () {
+  test('migrate 3 -> 6 memetakan role staf tanpa memutus relasi FK', () {
     final db = sqlite3.openInMemory();
     addTearDown(db.close);
     db.execute('PRAGMA foreign_keys = ON');
@@ -379,7 +381,7 @@ void main() {
 
     migrate(db);
 
-    expect(db.userVersion, v005Version);
+    expect(db.userVersion, v006Version);
     expect(_rows(db, 'SELECT id, name, role FROM staff_users ORDER BY id'), [
       {'id': 's1', 'name': 'Admin', 'role': 'owner'},
       {'id': 's2', 'name': 'Kasir', 'role': 'cashier'},
@@ -409,5 +411,92 @@ void main() {
       ),
       throwsA(isA<SqliteException>()),
     );
+  });
+
+  test('migrate 5 -> 6 menambah deleted_at tanpa memutus riwayat', () {
+    final db = sqlite3.openInMemory();
+    addTearDown(db.close);
+    db.execute('PRAGMA foreign_keys = ON');
+
+    _applyV001(db);
+    _seedV001Data(db);
+    _applyV002(db);
+    _applyV003(db);
+    rebuildTable(
+      db,
+      table: 'staff_users',
+      createTableSql: v004CreateStaffUsersSql,
+      copyDataSql: v004CopyStaffUsersSql,
+      setUserVersion: v004Version,
+    );
+    for (final statement in v005Statements) {
+      db.execute(statement);
+    }
+    db.userVersion = v005Version;
+
+    // Perangkat v005 punya kunci dan riwayat pencabutan.
+    db.execute(
+      'INSERT INTO paired_devices (id, device_code, label, allowed_role, '
+      'warehouse_id, sign_public_key, pairing_secret, paired_at, revoked_at, '
+      'last_event_at, created_at, updated_at) '
+      "VALUES ('dev1', 'KSR1', 'Kasir', 'cashier', 'w1', ?, ?, ?, ?, ?, ?, ?)",
+      ['a' * 64, 'b' * 64, _t, _t, _t, _t, _t],
+    );
+    db.execute(
+      'INSERT INTO paired_devices (id, device_code, label, allowed_role, '
+      'warehouse_id, pairing_secret, created_at, updated_at) '
+      "VALUES ('dev2', 'KSR2', 'Gudang', 'warehouse', 'w1', ?, ?, ?)",
+      ['c' * 64, _t, _t],
+    );
+
+    migrate(db);
+
+    expect(db.userVersion, v006Version);
+    expect(
+      _rows(
+        db,
+        'SELECT id, name, role, is_active, deleted_at, pin_hash '
+        'FROM staff_users ORDER BY id',
+      ),
+      [
+        {
+          'id': 's1',
+          'name': 'Pemilik',
+          'role': 'owner',
+          'is_active': 1,
+          'deleted_at': null,
+          'pin_hash': 'hash',
+        },
+      ],
+    );
+    expect(
+      _rows(
+        db,
+        'SELECT id, device_code, sign_public_key, paired_at, revoked_at, '
+        'deleted_at, last_event_at FROM paired_devices ORDER BY id',
+      ),
+      [
+        {
+          'id': 'dev1',
+          'device_code': 'KSR1',
+          'sign_public_key': 'a' * 64,
+          'paired_at': _t,
+          'revoked_at': _t,
+          'deleted_at': null,
+          'last_event_at': _t,
+        },
+        {
+          'id': 'dev2',
+          'device_code': 'KSR2',
+          'sign_public_key': null,
+          'paired_at': null,
+          'revoked_at': null,
+          'deleted_at': null,
+          'last_event_at': null,
+        },
+      ],
+    );
+    expect(foreignKeyViolations(db), isEmpty);
+    expect(db.select('PRAGMA integrity_check').first.columnAt(0), 'ok');
   });
 }

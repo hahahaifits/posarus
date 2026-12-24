@@ -1622,19 +1622,27 @@ admin saat closing.
 - Sisa yang perlu keputusan pemilik: layar katalog + kasir + Gudang `C&W` dan
   alur antar amplop `PSREV01` dari beranda `C&W`.
 
-#### 6. Hapus permanen staf/perangkat DB Utama - DITUNDA (keputusan pemilik 24 Des 2026)
-- Aksi yang tersedia sekarang hanya mencabut (`revoked_at`) dan menghapus
-  petugas lokal `C&W`; baris `staff_users`/`paired_devices` di DB Utama tidak
-  pernah dihapus.
+#### 6. Hapus permanen staf/perangkat DB Utama - SELESAI (skema v006, 24 Des 2026)
+- Sebelumnya aksi hanya mencabut (`revoked_at`) dan menghapus petugas lokal
+  `C&W`; baris `staff_users`/`paired_devices` di DB Utama tidak pernah dihapus.
 - Hard delete tidak mungkin tanpa perubahan skema: `staging_events`,
   `batch_closings`, `applied_events`, `sales`, dsb. merujuk kedua tabel dengan
   `ON DELETE RESTRICT`.
-- Rencana bila disetujui: skema v006 menambah `deleted_at` (soft delete) pada
-  `staff_users` dan `paired_devices`, indeks unik parsial `device_code` yang
-  hanya berlaku untuk baris hidup, dan aturan UUID tidak boleh dipakai ulang
-  (staf keluar tetap tampil di riwayat).
-- **Pengingat wajib:** buka lagi butir ini saat rilis v1.0 atau saat ada
-  perubahan skema lain, sebelum UI staf/perangkat dianggap final.
+- **Implementasi v006 (`lib/core/db/migrations/v006_soft_delete.dart`):**
+  - `deleted_at` di `staff_users` dan `paired_devices`, diisi sekali
+    (`NULL` -> nilai) dan dikunci trigger; `DELETE` fisik ditolak trigger.
+  - `staff_users`: `name` unik hanya untuk baris hidup
+    (`idx_staff_users_live_name`), wajib `is_active = 0` setelah dihapus,
+    sehingga nama boleh dipakai staf baru tetapi UUID lama tetap di riwayat.
+  - `paired_devices`: `device_code` **tetap unik global** (termasuk baris
+    terhapus) agar kode lama di riwayat tidak ambigu; hapus hanya boleh setelah
+    dicabut atau untuk undangan yang belum pernah terpasang.
+  - Layanan: `StaffDirectoryService.deleteStaff`, `PairingDevice` ->
+    `deletePairingDevice`, `AuditService.deleteDevice`. Staf yang sedang
+    bertugas dan Pemilik aktif terakhir tidak bisa dihapus; semua kueri
+    staf/perangkat hidup menyaring `deleted_at IS NULL`.
+  - UI: tombol **Hapus** di Kelola Staf (konfirmasi) dan di baris perangkat
+    tercabut pada Menu Audit (konfirmasi kredensial perangkat/admin).
 
 ### Keputusan terkunci Q1–Q8 (ADR `0006` diterima sebagian, 23 Des 2026)
 

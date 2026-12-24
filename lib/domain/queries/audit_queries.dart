@@ -389,7 +389,8 @@ List<AuditDeviceRow> listAuditDevices(Database db) {
   final rows = selectQuery(
     db,
     'SELECT id, device_code, label, allowed_role, sign_public_key, revoked_at '
-    'FROM paired_devices ORDER BY allowed_role, device_code',
+    'FROM paired_devices WHERE deleted_at IS NULL '
+    'ORDER BY allowed_role, device_code',
   );
   return [
     for (final row in rows)

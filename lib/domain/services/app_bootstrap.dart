@@ -329,7 +329,8 @@ final class AppSession {
       );
     }
     final rows = _database.select(
-      'SELECT name, role, is_active FROM staff_users WHERE id = ?',
+      'SELECT name, role, is_active FROM staff_users '
+      'WHERE id = ? AND deleted_at IS NULL',
       [staffId],
     );
     if (rows.isEmpty || (rows.first['is_active'] as int) != 1) {
@@ -1410,7 +1411,7 @@ class AppBootstrap {
     // pembuatan agar hasilnya stabil di semua perangkat.
     final rows = db.select(
       "SELECT id FROM staff_users WHERE role IN ('owner', 'admin') "
-      'AND is_active = 1 '
+      'AND is_active = 1 AND deleted_at IS NULL '
       "ORDER BY CASE role WHEN 'owner' THEN 0 ELSE 1 END, created_at, id "
       'LIMIT 1',
     );
@@ -1423,7 +1424,8 @@ class AppBootstrap {
   /// Staf aktif tunggal untuk auto-aktivasi sesi; `null` bila bukan tepat satu.
   _ActiveStaff? _readSingleActiveStaff(Database db) {
     final rows = db.select(
-      'SELECT id, name, role FROM staff_users WHERE is_active = 1 '
+      'SELECT id, name, role FROM staff_users '
+      'WHERE is_active = 1 AND deleted_at IS NULL '
       'ORDER BY created_at, id',
     );
     if (rows.length != 1) {

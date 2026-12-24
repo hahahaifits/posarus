@@ -421,7 +421,8 @@ BatchClosingResult _existingResult(
 
 void _requireApprover(Database db, String approvedBy) {
   final rows = db.select(
-    'SELECT role, is_active FROM staff_users WHERE id = ?',
+    'SELECT role, is_active FROM staff_users '
+    'WHERE id = ? AND deleted_at IS NULL',
     [approvedBy],
   );
   if (rows.isEmpty) {

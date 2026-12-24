@@ -9,6 +9,7 @@ import 'package:kasir_app/core/crypto/hex_codec.dart';
 import 'package:kasir_app/core/crypto/pairing_envelope.dart';
 import 'package:kasir_app/core/crypto/signing_key_store.dart';
 import 'package:kasir_app/core/utils/clock.dart';
+import 'package:kasir_app/domain/queries/audit_queries.dart';
 import 'package:kasir_app/domain/sync/cw_pairing.dart';
 import 'package:kasir_app/domain/sync/pairing.dart';
 import 'package:kasir_app/domain/sync/sync_errors.dart';
@@ -770,6 +771,115 @@ void main() {
         ['device_revoked'],
       ).first['c'],
       1,
+    );
+  });
+
+  test('hapus perangkat hanya setelah dicabut dan kode tetap terpakai', () async {
+    final db = openDomainDb();
+    addTearDown(db.close);
+    seedSyncVector(db);
+    final file = await createPairingInvitation(
+      db,
+      deviceCode: 'GDG6',
+      allowedRole: 'warehouse',
+      warehouseId: 'wh-01',
+      pairingPin: '1357',
+      pinService: const TestPinService(),
+      clock: clock,
+      ids: syncIds(440),
+      random: _fixedRandom(),
+    );
+    final deviceId = file.invitation.deviceId;
+
+    // Undangan yang belum pernah dipasangkan boleh langsung dihapus.
+    final deleted = deletePairingDevice(
+      db,
+      deviceId: deviceId,
+      clock: clock,
+      ids: syncIds(441),
+    );
+
+    expect(deleted.deviceCode, 'GDG6');
+    expect(deleted.deletedAt, '2026-12-23T05:00:00.000Z');
+    final row = db
+        .select(
+          'SELECT deleted_at, revoked_at FROM paired_devices WHERE id = ?',
+          [deviceId],
+        )
+        .single;
+    expect(row['deleted_at'], deleted.deletedAt);
+    expect(row['revoked_at'], isNull);
+    final audit = db
+        .select(
+          'SELECT entity_type, entity_id, details FROM audit_log '
+          'WHERE event_type = ?',
+          ['device_deleted'],
+        )
+        .single;
+    expect(audit['entity_type'], 'paired_device');
+    expect(audit['entity_id'], deviceId);
+    expect(audit['details'], 'device_code=GDG6');
+
+    // Perangkat terpasang wajib dicabut dulu sebelum dihapus.
+    final pairedInvite = await createPairingInvitation(
+      db,
+      deviceCode: 'GDG7',
+      allowedRole: 'warehouse',
+      warehouseId: 'wh-01',
+      pairingPin: '1357',
+      pinService: const TestPinService(),
+      clock: clock,
+      ids: syncIds(442),
+      random: _fixedRandom(),
+    );
+    final pairedId = pairedInvite.invitation.deviceId;
+    db.execute(
+      'UPDATE paired_devices SET sign_public_key = ?, paired_at = ? '
+      'WHERE id = ?',
+      ['a' * 64, '2026-12-23T05:00:00.000Z', pairedId],
+    );
+    expect(
+      () => deletePairingDevice(db, deviceId: pairedId, clock: clock),
+      throwsA(isA<SyncValidationException>()),
+    );
+    revokePairingDevice(
+      db,
+      deviceId: pairedId,
+      clock: clock,
+      ids: syncIds(443),
+    );
+    expect(
+      deletePairingDevice(db, deviceId: pairedId, clock: clock).deviceCode,
+      'GDG7',
+    );
+
+    // Hilang dari daftar Menu Audit dan tidak bisa dihapus/diputuskan lagi.
+    expect(
+      listAuditDevices(db).where((d) => d.id == deviceId),
+      isEmpty,
+    );
+    expect(
+      () => deletePairingDevice(db, deviceId: deviceId, clock: clock),
+      throwsA(isA<SyncValidationException>()),
+    );
+    expect(
+      () => revokePairingDevice(db, deviceId: deviceId, clock: clock),
+      throwsA(isA<SyncValidationException>()),
+    );
+    // Kode perangkat tetap dipesan untuk riwayat.
+    expect(
+      () => createPairingInvitation(
+        db,
+        deviceCode: 'GDG6',
+        allowedRole: 'warehouse',
+        warehouseId: 'wh-01',
+        pairingPin: '1357',
+        pinService: const TestPinService(),
+        clock: clock,
+        ids: syncIds(443),
+        random: _fixedRandom(),
+      ),
+      throwsA(isA<SyncValidationException>()),
     );
   });
 

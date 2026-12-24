@@ -4,11 +4,11 @@ Dokumen ini diturunkan langsung dari `docs/schema_v2.sql`. Jika salah satu
 berubah, keduanya wajib diubah dalam commit yang sama. Bila ada perbedaan,
 `docs/schema_v2.sql` adalah sumber utama yang dijalankan di tes.
 
-Status 23 Des 2026: migrator berhenti di **v005** (lapisan karantina Track
-Pemisahan 2 Aplikasi, ADR `0006`). Tabel v005 sudah dibuat dan diuji, dan
-mesin replay + audit ulang + rollback ada di `lib/domain/sync/` (Fase C);
-entry point/UI impor/closing belum ada (Fase D-E). Rilis
-`0.12.0-alpha+11` di perangkat tidak memuat kode pemanggil v005.
+Status 24 Des 2026: migrator berhenti di **v006** (hapus permanen staf &
+perangkat lewat `deleted_at`). v005 (lapisan karantina Track Pemisahan 2
+Aplikasi, ADR `0006`) sudah aktif: tabel, mesin replay + audit ulang +
+rollback, entry point/UI impor, dan Tutup Buku ada di `lib/domain/sync/` dan
+`lib/features/audit/`.
 
 ## Konvensi
 
@@ -111,13 +111,14 @@ yang sama, baris dengan `rowid` terkecil dipertahankan sedangkan sisanya
 | Kolom | Tipe | Null | Default | Constraint |
 |---|---|---|---|---|
 | `id` | `TEXT` | tidak | — | PK |
-| `name` | `TEXT` | tidak | — | `UNIQUE` |
+| `name` | `TEXT` | tidak | — | Unik hanya untuk baris hidup (`idx_staff_users_live_name`) |
 | `role` | `TEXT` | tidak | - | `CHECK (role IN ('owner','admin','warehouse','cashier'))` |
 | `pin_hash` | `TEXT` | tidak | — | Hash PIN per user |
 | `pin_salt` | `TEXT` | tidak | — | Salt PIN per user |
 | `failed_attempts` | `INTEGER` | tidak | `0` | `CHECK (failed_attempts >= 0)` |
 | `locked_until` | `TEXT` | ya | — | Waktu UTC batas kunci |
 | `is_active` | `INTEGER` | tidak | `1` | `CHECK (is_active IN (0,1))` |
+| `deleted_at` | `TEXT` | ya | — | Sekali isi (v006); wajib `is_active = 0` |
 | `created_at` | `TEXT` | tidak | — | — |
 | `updated_at` | `TEXT` | tidak | — | — |
 
@@ -127,6 +128,20 @@ dengan empat role: seluruh akun `admin` lama dipetakan menjadi `owner`
 (superset hak), `cashier` dipertahankan, dan akun seed bernama `Admin` diganti
 menjadi `Pemilik` hanya bila nama itu belum dipakai agar `UNIQUE (name)` tidak
 pernah dilanggar.
+
+Migrasi **v006** menambahkan `deleted_at` untuk hapus permanen dari daftar
+hidup tanpa membuang riwayat:
+
+- Baris staf tidak pernah dihapus fisik (`trg_staff_users_reject_delete`);
+  transaksi, struktur, dan audit lama tetap menunjuk UUID yang sama.
+- `deleted_at` hanya boleh diisi sekali (`NULL` -> nilai) dan baris yang sudah
+  terhapus wajib `is_active = 0`, sehingga staf terhapus tidak bisa masuk atau
+  diaktifkan lagi.
+- Nama staf hanya unik di antara baris hidup, jadi nama orang baru tidak
+  tertahan nama staf lama.
+- Staf yang sedang bertugas dan Pemilik aktif terakhir tidak boleh dihapus
+  (dijaga `StaffDirectoryService`).
+
 
 ### `warehouses`
 
@@ -323,7 +338,7 @@ transaction. Transfer tidak bisa dibatalkan; koreksi lewat transfer balik.
 `audit_log` bersifat append-only: trigger menolak `UPDATE` dan `DELETE`.
 Ini jejak audit aplikasi, **bukan** anti-tamper kriptografis.
 
-## Lapisan karantina v005 (ADR `0006`, belum aktif di rilis `0.12.0`)
+## Lapisan karantina v005 (ADR `0006`)
 
 Migrasi **v005** menambah 8 tabel karantina. Paket perangkat `C&W` hanya boleh
 menulis ke lapisan ini; `products`, `stock_movements`, dan `transactions`
@@ -344,6 +359,7 @@ ulang. Uang/qty tetap `INTEGER`, semua tabel `STRICT`, waktu `TEXT` UTC.
 | `pairing_secret` | `TEXT` | tidak | hex huruf kecil 64 karakter (32 byte) |
 | `paired_at` | `TEXT` | ya | — |
 | `revoked_at` | `TEXT` | ya | — |
+| `deleted_at` | `TEXT` | ya | Sekali isi (v006) |
 | `last_event_at` | `TEXT` | ya | — |
 | `created_at`, `updated_at` | `TEXT` | tidak | — |
 
@@ -351,9 +367,15 @@ ulang. Uang/qty tetap `INTEGER`, semua tabel `STRICT`, waktu `TEXT` UTC.
 lalu diisi **sekali** saat `PSRPAIR2` diimpor (`CHECK ((sign_public_key IS NULL)
 = (paired_at IS NULL))`). Trigger `trg_paired_devices_restrict_update` mengunci
 identitas perangkat: hanya pengisian kunci publik/`paired_at` dari `NULL`,
-`revoked_at` pertama, `last_event_at`, dan `updated_at` yang boleh berubah.
-`device_code` wajib berbeda dari `settings.device_code` perangkat `O&A`
-(validasi domain, bukan `CHECK` lintas tabel).
+`revoked_at` pertama, `deleted_at` pertama, `last_event_at`, dan `updated_at`
+yang boleh berubah. Baris tidak bisa dihapus fisik
+(`trg_paired_devices_reject_delete`). `device_code` tetap unik global, termasuk
+untuk baris yang sudah dihapus, sehingga kode lama tidak pernah dipakai ulang.
+`deleted_at` hanya boleh diisi bila perangkat sudah dicabut (`revoked_at`) atau
+belum pernah terpasang (`sign_public_key IS NULL`), supaya paket yang belum
+terkirim tidak hilang diam-diam. `device_code` wajib berbeda dari
+`settings.device_code` perangkat `O&A` (validasi domain, bukan `CHECK` lintas
+tabel).
 
 ### `batch_closings`
 
@@ -474,6 +496,7 @@ restore akan menggandakan stok bila registry hilang.
 | `idx_batch_closings_business_date` | `batch_closings` | `(business_date, status)` | v005 |
 | `idx_staging_events_status_business_date` | `staging_events` | `(status, business_date)` | v005 |
 | `idx_applied_events_device` | `applied_events` | `(device_id, applied_at)` | v005 |
+| `idx_staff_users_live_name` | `staff_users` | `(name)` | v006; unik parsial `WHERE deleted_at IS NULL` |
 
 Indeks otomatis tambahan dibuat SQLite untuk setiap `PRIMARY KEY` dan `UNIQUE`.
 
@@ -494,12 +517,15 @@ Indeks otomatis tambahan dibuat SQLite untuk setiap `PRIMARY KEY` dan `UNIQUE`.
 | `trg_stock_transfer_items_completed_reject_delete` | `stock_transfer_items` | `BEFORE DELETE` bila transfer `OLD.transfer_id` completed | Tolak hapus item |
 | `trg_audit_log_reject_update` | `audit_log` | `BEFORE UPDATE` | Tolak ubah log |
 | `trg_audit_log_reject_delete` | `audit_log` | `BEFORE DELETE` | Tolak hapus log |
-| `trg_paired_devices_restrict_update` | `paired_devices` | `BEFORE UPDATE` | Kunci identitas; hanya kunci publik/`paired_at` dari `NULL`, `revoked_at` pertama, `last_event_at`, `updated_at` |
+| `trg_paired_devices_restrict_update` | `paired_devices` | `BEFORE UPDATE` | Kunci identitas; hanya kunci publik/`paired_at` dari `NULL`, `revoked_at`/`deleted_at` pertama, `last_event_at`, `updated_at` |
 | `trg_staging_events_reject_delete` | `staging_events` | `BEFORE DELETE` | Tolak hapus baris karantina |
 | `trg_temp_entity_aliases_reject_update` | `temp_entity_aliases` | `BEFORE UPDATE` | Append-only |
 | `trg_temp_entity_aliases_reject_delete` | `temp_entity_aliases` | `BEFORE DELETE` | Append-only |
 | `trg_applied_events_reject_update` | `applied_events` | `BEFORE UPDATE` | Append-only |
 | `trg_applied_events_reject_delete` | `applied_events` | `BEFORE DELETE` | Append-only |
+| `trg_staff_users_reject_delete` | `staff_users` | `BEFORE DELETE` | Tolak hapus fisik; pakai `deleted_at` |
+| `trg_staff_users_deleted_at_once` | `staff_users` | `BEFORE UPDATE OF deleted_at` saat `OLD.deleted_at IS NOT NULL` | `deleted_at` satu arah |
+| `trg_paired_devices_reject_delete` | `paired_devices` | `BEFORE DELETE` | Tolak hapus fisik; pakai `deleted_at` |
 
 `trg_transactions_only_void` mengunci seluruh kolom historis dengan
 `NEW.<kolom> IS OLD.<kolom>`: `id`, `invoice_number`, `warehouse_id`,

@@ -19,6 +19,7 @@ import '../../domain/services/device_credential_guard.dart';
 import '../../domain/services/domain_errors.dart';
 import '../backup/backup_file_picker.dart';
 import '../pairing/device_invitation_dialog.dart';
+import '../pairing/delete_device_dialog.dart';
 import '../pairing/pairing_file_io.dart';
 import '../pairing/revoke_device_dialog.dart';
 import '../products/money_format.dart';
@@ -271,12 +272,55 @@ class _AuditScreenState extends State<AuditScreen> {
     }
   }
 
+  /// Menghapus perangkat dari daftar hidup setelah bukti kredensial.
+  Future<void> _deleteDevice(AuditDeviceRow device) async {
+    final paths = widget.paths;
+    final useCredential = await _guard.isSupported();
+    if (!useCredential && paths == null) {
+      _showMessage(
+        'Kata sandi admin tidak tersedia di layar ini. Buka Menu Audit dari '
+        'beranda utama untuk menghapus perangkat.',
+      );
+      return;
+    }
+    if (!mounted) {
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => DeleteDeviceDialog(
+        deviceCode: device.deviceCode,
+        roleLabel: _deviceRoleLabel(device.allowedRole),
+        useDeviceCredential: useCredential,
+        credentialGuard: _guard,
+        verifyPassword: (password) => AppBootstrap().verifyAdminPassword(
+          paths: paths!,
+          password: password,
+        ),
+      ),
+    );
+    if (confirmed != true || !mounted) {
+      return;
+    }
+    final deleted = await _controller.deleteDevice(device.id);
+    if (!mounted) {
+      return;
+    }
+    if (deleted != null) {
+      _showMessage(
+        'Perangkat ${deleted.deviceCode} sudah dihapus dari daftar. '
+        'Riwayat tetap tersimpan.',
+      );
+    } else if (_controller.error != null) {
+      _showMessage(_controller.error!);
+    }
+  }
+
   Future<void> _savePairingBytes(
     Uint8List bytes, {
     required String suggestedName,
     required String successPrefix,
-  }) async {
-    String? path;
+  }) async {    String? path;
     try {
       path = await _pairingIo.savePairingFile(
         suggestedName: suggestedName,
@@ -792,6 +836,16 @@ class _AuditScreenState extends State<AuditScreen> {
                   color: Theme.of(context).colorScheme.outline,
                 ),
               ),
+            ),
+            TextButton(
+              key: Key('audit-pair-delete-${device.deviceCode}'),
+              onPressed: _controller.busy
+                  ? null
+                  : () => _deleteDevice(device),
+              style: TextButton.styleFrom(
+                foregroundColor: Theme.of(context).colorScheme.error,
+              ),
+              child: const Text('Hapus'),
             ),
           ],
         ),

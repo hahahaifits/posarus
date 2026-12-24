@@ -15,6 +15,7 @@ import '../../core/utils/id_gen.dart';
 import 'app_bootstrap.dart';
 import 'domain_errors.dart';
 import 'session_guard.dart';
+import 'service_support.dart';
 import 'staff_pin_service.dart';
 import 'staff_roles.dart';
 
@@ -70,12 +71,15 @@ class StaffDirectoryService {
 
   /// Daftar staf. Aman dibaca sesi terbuka untuk pemilih staf.
   ///
-  /// [includeInactive] false hanya menampilkan staf yang masih aktif.
+  /// [includeInactive] false hanya menampilkan staf yang masih aktif. Staf yang
+  /// sudah dihapus (`deleted_at` terisi) tidak pernah ikut: barisnya hanya untuk
+  /// riwayat transaksi/audit.
   List<StaffSummary> listStaff({bool includeInactive = true}) {
     final rows = _db.select(
       'SELECT id, name, role, is_active, pin_hash, pin_salt, '
       'failed_attempts, locked_until FROM staff_users '
-      '${includeInactive ? '' : 'WHERE is_active = 1 '}'
+      'WHERE deleted_at IS NULL '
+      '${includeInactive ? '' : 'AND is_active = 1 '}'
       'ORDER BY is_active DESC, name, id',
     );
     return [for (final row in rows) _summaryFromRow(row)];
@@ -203,10 +207,68 @@ class StaffDirectoryService {
     }
   }
 
+  /// Menghapus staf dari daftar hidup (soft delete, satu arah).
+  ///
+  /// Baris `staff_users` **tidak** dibuang: transaksi, audit, dan struk lama
+  /// tetap menunjuk UUID yang sama, sedangkan `deleted_at` membuat staf tidak
+  /// bisa login, tidak muncul di Kelola Staf/pemilih staf, dan namanya boleh
+  /// dipakai staf baru. UUID yang sudah dihapus tidak pernah diaktifkan lagi.
+  ///
+  /// Aturan: staf yang sedang bertugas dan Pemilik aktif terakhir tidak boleh
+  /// dihapus. PIN ikut dinonaktifkan lewat `is_active = 0`.
+  Future<void> deleteStaff(String staffId) async {
+    requireCapability(session, Capability.manageStaff);
+    final staff = _readStaff(staffId);
+    if (session.activeStaffId == staffId) {
+      throw const StaffDirectoryException(
+        'Staf yang sedang bertugas tidak bisa dihapus. Ganti staf lebih dulu.',
+      );
+    }
+    if (staff.role == StaffRole.owner && staff.isActive) {
+      _ensureAnotherActiveOwner(staffId);
+    }
+    final now = _nowIso();
+    _db.execute('BEGIN IMMEDIATE');
+    try {
+      final live = _db.select(
+        'SELECT 1 FROM staff_users WHERE id = ? AND deleted_at IS NULL',
+        [staffId],
+      );
+      if (live.isEmpty) {
+        throw const StaffDirectoryException(
+          'Staf sudah dihapus. Muat ulang daftar staf.',
+        );
+      }
+      _db.execute(
+        'UPDATE staff_users SET is_active = 0, deleted_at = ?, updated_at = ? '
+        'WHERE id = ?',
+        [now, now, staffId],
+      );
+      insertAuditLog(
+        _db,
+        ids: _ids,
+        eventType: 'staff_deleted',
+        entityType: 'staff_user',
+        entityId: staffId,
+        actorId: session.activeStaffId,
+        approvedBy: null,
+        details: 'name=${staff.name} role=${staff.role.token}',
+        createdAt: now,
+      );
+      _db.execute('COMMIT');
+    } catch (_) {
+      if (_db.autocommit == false) {
+        _db.execute('ROLLBACK');
+      }
+      rethrow;
+    }
+  }
+
   StaffSummary _readSummary(String staffId) {
     final rows = _db.select(
       'SELECT id, name, role, is_active, pin_hash, pin_salt, '
-      'failed_attempts, locked_until FROM staff_users WHERE id = ?',
+      'failed_attempts, locked_until FROM staff_users '
+      'WHERE id = ? AND deleted_at IS NULL',
       [staffId],
     );
     if (rows.isEmpty) {
@@ -219,7 +281,8 @@ class StaffDirectoryService {
 
   _StaffRow _readStaff(String staffId) {
     final rows = _db.select(
-      'SELECT id, name, role, is_active FROM staff_users WHERE id = ?',
+      'SELECT id, name, role, is_active FROM staff_users '
+      'WHERE id = ? AND deleted_at IS NULL',
       [staffId],
     );
     if (rows.isEmpty) {
@@ -245,7 +308,7 @@ class StaffDirectoryService {
   void _ensureAnotherActiveOwner(String excludedStaffId) {
     final rows = _db.select(
       "SELECT COUNT(*) AS total FROM staff_users WHERE role = 'owner' "
-      'AND is_active = 1 AND id <> ?',
+      'AND is_active = 1 AND deleted_at IS NULL AND id <> ?',
       [excludedStaffId],
     );
     final total = rows.first['total'] as int;
