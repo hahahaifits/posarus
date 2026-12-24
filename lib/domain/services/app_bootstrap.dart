@@ -278,6 +278,7 @@ final class AppSession {
     required this.storeName,
     required this.storeTimezone,
     required this.adminStaffId,
+    this.landingStaffId,
     this.receiptTemplate = const ReceiptTemplate(),
     this.receiptIdentity = const StoreReceiptIdentity(),
     this._activeStaffId,
@@ -296,6 +297,13 @@ final class AppSession {
 
   /// ID staf admin (owner/admin) pemegang sesi, bila ada.
   final String? adminStaffId;
+
+  /// Staf yang dipakai untuk langsung masuk ke beranda setelah kata sandi
+  /// admin benar: **Admin** diprioritaskan, lalu **Pemilik**.
+  ///
+  /// Terpisah dari [adminStaffId] (yang memprioritaskan Pemilik untuk jejak
+  /// persetujuan) supaya login harian mendarat di beranda Admin.
+  final String? landingStaffId;
 
   /// Template struk dari `settings` (warna aksen, judul, urutan baris).
   ReceiptTemplate receiptTemplate;
@@ -1212,6 +1220,7 @@ class AppBootstrap {
         footer: _readSetting(db, 'receipt_footer') ?? '',
       );
       final adminStaffId = _readAdminStaffId(db);
+      final landingStaffId = _readLandingStaffId(db);
       // Satu staf aktif langsung dipilih otomatis; dua atau lebih dibiarkan
       // null sampai pengguna memilih staf (deny by default).
       final activeStaff = _readSingleActiveStaff(db);
@@ -1221,6 +1230,7 @@ class AppBootstrap {
         storeName: storeName,
         storeTimezone: storeTimezone,
         adminStaffId: adminStaffId,
+        landingStaffId: landingStaffId,
         receiptTemplate: receiptTemplate,
         receiptIdentity: receiptIdentity,
         activeStaffId: activeStaff?.id,
@@ -1454,6 +1464,23 @@ class AppBootstrap {
       "SELECT id FROM staff_users WHERE role IN ('owner', 'admin') "
       'AND is_active = 1 AND deleted_at IS NULL '
       "ORDER BY CASE role WHEN 'owner' THEN 0 ELSE 1 END, created_at, id "
+      'LIMIT 1',
+    );
+    if (rows.isEmpty) {
+      return null;
+    }
+    return rows.first['id'] as String;
+  }
+
+  /// Staf tujuan login otomatis O&A: Admin lebih dulu, lalu Pemilik.
+  ///
+  /// Dengan begitu login harian membuka beranda Admin, bukan beranda Pemilik
+  /// yang memuat ringkasan keuangan.
+  String? _readLandingStaffId(Database db) {
+    final rows = db.select(
+      "SELECT id FROM staff_users WHERE role IN ('admin', 'owner') "
+      'AND is_active = 1 AND deleted_at IS NULL '
+      "ORDER BY CASE role WHEN 'admin' THEN 0 ELSE 1 END, created_at, id "
       'LIMIT 1',
     );
     if (rows.isEmpty) {

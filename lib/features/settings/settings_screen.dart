@@ -139,7 +139,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   );
   ReceiptMetaOrder _metaOrder = ReceiptMetaOrder.invoiceFirst;
   final _pin = TextEditingController();
-  final _cwSession = TextEditingController();
   String _timezone = kDefaultStoreTimezone;
   bool _initialized = false;
   PinDotFieldStatus _pinStatus = PinDotFieldStatus.idle;
@@ -187,7 +186,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _footer.dispose();
     _receiptTitle.dispose();
     _pin.dispose();
-    _cwSession.dispose();
     super.dispose();
   }
 
@@ -215,27 +213,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       );
       _metaOrder = profile.receiptTemplate.metaOrder;
       _timezone = profile.storeTimezone;
-      _cwSession.text = '${_controller.cwSessionMinutes}';
     }
-  }
-
-  Future<void> _saveCwSession() async {
-    FocusScope.of(context).unfocus();
-    final minutes = int.tryParse(_cwSession.text.trim());
-    if (minutes == null || minutes < 1 || minutes > 720) {
-      _showSnack('Batas sesi kasir/Gudang harus 1-720 menit.', error: true);
-      return;
-    }
-    final saved = await _controller.saveCwSessionTimeout(minutes);
-    if (!saved) {
-      final message = _controller.error;
-      _showSnack(
-        message ?? 'Batas sesi kasir/Gudang gagal disimpan.',
-        error: true,
-      );
-      return;
-    }
-    _showSnack('Batas sesi kasir/Gudang sudah disimpan.');
   }
 
   Future<void> _saveStore() async {
@@ -598,7 +576,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Widget _buildBody(BuildContext context) {
     final theme = Theme.of(context);
-    final wide = MediaQuery.sizeOf(context).width >= 900;
     final role = widget.session.activeStaffRole;
     final canManageProfile = role?.can(Capability.manageStoreProfile) ?? false;
     final canChangePassword =
@@ -607,74 +584,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final canChangeOwnPin = role?.can(Capability.changeOwnPin) ?? false;
     final canViewDiagnostics = role?.can(Capability.viewDiagnostics) ?? false;
     final canQuickUnlock = role?.can(Capability.quickUnlock) ?? false;
+    final canSecurity =
+        canChangePassword ||
+        canChangeOwnPin ||
+        (widget.loadDeviceVaultStatus != null && canQuickUnlock);
 
-    final leftColumn = <Widget>[
-      if (canManageProfile) ...[
-        _profileCard(context),
-        const SizedBox(height: 12),
-        _receiptCard(context),
-        const SizedBox(height: 12),
-        _receiptStyleCard(context),
-        const SizedBox(height: 12),
-        _cwDeviceCard(context),
-      ],
+    final pinStatus = _controller.pinStatus;
+    final sections = <_SettingsSection>[
+      if (canManageProfile) _SettingsSection.identity,
+      if (canSecurity) _SettingsSection.security,
+      if (canManageStaff) _SettingsSection.staff,
+      if (canViewDiagnostics) _SettingsSection.diagnostics,
     ];
-    final rightColumn = <Widget>[
-      if (canChangePassword || canChangeOwnPin) _securityCard(context),
-      if (widget.loadDeviceVaultStatus != null && canQuickUnlock) ...[
-        if (canChangePassword || canChangeOwnPin) const SizedBox(height: 12),
-        _fastUnlockCard(context),
-      ],
-      if (canManageStaff) ...[
-        if (canChangePassword ||
-            canChangeOwnPin ||
-            (widget.loadDeviceVaultStatus != null && canQuickUnlock))
-          const SizedBox(height: 12),
-        _staffCard(context),
-      ],
-      if (canViewDiagnostics) ...[
-        if (canChangePassword ||
-            canChangeOwnPin ||
-            canManageStaff ||
-            (widget.loadDeviceVaultStatus != null && canQuickUnlock))
-          const SizedBox(height: 12),
-        _diagnosticsCard(context),
-      ],
-    ];
-    final noSections = leftColumn.isEmpty && rightColumn.isEmpty;
     return Center(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 960),
+        constraints: const BoxConstraints(maxWidth: 900),
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            if (_controller.busy) ...[
-              const LinearProgressIndicator(),
-              const SizedBox(height: 4),
-              Text(
-                kSaveSettingsText,
-                textAlign: TextAlign.center,
-                style: theme.textTheme.bodySmall,
-              ),
-              const SizedBox(height: 12),
-            ],
-            if (_controller.error != null) ...[
-              RepaintBoundary(
-                child: Card(
-                  elevation: 0,
-                  color: theme.colorScheme.errorContainer,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Text(_controller.error!),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-            ],
-            if (noSections)
+            ..._noticeWidgets(theme),
+            if (sections.isEmpty)
               Card(
                 key: const Key('settings-denied'),
                 child: Padding(
@@ -687,29 +616,149 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ),
               )
-            else if (wide)
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(child: Column(children: leftColumn)),
-                  if (leftColumn.isNotEmpty && rightColumn.isNotEmpty)
-                    const SizedBox(width: 16),
-                  Expanded(child: Column(children: rightColumn)),
-                ],
-              )
-            else ...[
-              ...leftColumn,
-              if (leftColumn.isNotEmpty && rightColumn.isNotEmpty)
-                const SizedBox(height: 12),
-              ...rightColumn,
+            else
+              for (final section in sections)
+                _sectionCard(
+                  key: Key('settings-section-${section.name}'),
+                  icon: switch (section) {
+                    _SettingsSection.identity => Icons.storefront_outlined,
+                    _SettingsSection.security => Icons.shield_outlined,
+                    _SettingsSection.staff => Icons.people_outline,
+                    _SettingsSection.diagnostics => Icons.info_outline,
+                  },
+                  title: switch (section) {
+                    _SettingsSection.identity => 'Identitas & Struk',
+                    _SettingsSection.security => 'Keamanan & Akses',
+                    _SettingsSection.staff => 'Kelola Staf',
+                    _SettingsSection.diagnostics => 'Diagnostik & Info Sistem',
+                  },
+                  status: switch (section) {
+                    _SettingsSection.identity =>
+                      _controller.profile?.storeName ??
+                          widget.session.storeName,
+                    _SettingsSection.security =>
+                      pinStatus == null
+                          ? 'Status PIN belum dibaca'
+                          : _pinStatusText(pinStatus),
+                    _SettingsSection.staff => 'Kelola staf toko',
+                    _SettingsSection.diagnostics =>
+                      'Versi ${widget.appVersion}',
+                  },
+                  onTap: () => _openSection(section),
+                ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Baris status bersama (sibuk/galat) untuk layar utama dan sub-halaman.
+  List<Widget> _noticeWidgets(ThemeData theme) {
+    return [
+      if (_controller.busy) ...[
+        const LinearProgressIndicator(),
+        const SizedBox(height: 4),
+        Text(
+          kSaveSettingsText,
+          textAlign: TextAlign.center,
+          style: theme.textTheme.bodySmall,
+        ),
+        const SizedBox(height: 12),
+      ],
+      if (_controller.error != null) ...[
+        RepaintBoundary(
+          child: Card(
+            elevation: 0,
+            color: theme.colorScheme.errorContainer,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Text(_controller.error!),
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+      ],
+    ];
+  }
+
+  /// Kartu navigasi ringkas: ikon, judul, dan status aktual.
+  Widget _sectionCard({
+    required Key key,
+    required IconData icon,
+    required String title,
+    required String status,
+    required VoidCallback onTap,
+  }) {
+    final theme = Theme.of(context);
+    return Card(
+      elevation: 0,
+      margin: const EdgeInsets.only(bottom: 8),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: theme.colorScheme.outlineVariant),
+      ),
+      child: ListTile(
+        key: key,
+        leading: Icon(icon),
+        title: Text(title),
+        subtitle: Text(status),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: onTap,
+      ),
+    );
+  }
+
+  Future<void> _openSection(_SettingsSection section) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => _SettingsSectionPage(
+          section: section,
+          bodyBuilder: (context) => _sectionBody(context, section),
+        ),
+      ),
+    );
+  }
+
+  Widget _sectionBody(BuildContext context, _SettingsSection section) {
+    final theme = Theme.of(context);
+    final role = widget.session.activeStaffRole;
+    final canChangePassword =
+        role?.can(Capability.changeStorePassword) ?? false;
+    final canChangeOwnPin = role?.can(Capability.changeOwnPin) ?? false;
+    final canQuickUnlock = role?.can(Capability.quickUnlock) ?? false;
+    return ListenableBuilder(
+      listenable: _controller,
+      builder: (context, _) => ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          ..._noticeWidgets(theme),
+          ...switch (section) {
+            _SettingsSection.identity => [
+              _profileCard(context),
+              const SizedBox(height: 12),
+              _receiptCard(context),
+              const SizedBox(height: 12),
+              _receiptStyleCard(context),
             ],
-            if (canViewDiagnostics) ...[
+            _SettingsSection.security => [
+              if (canChangePassword || canChangeOwnPin) _securityCard(context),
+              if (widget.loadDeviceVaultStatus != null && canQuickUnlock) ...[
+                if (canChangePassword || canChangeOwnPin)
+                  const SizedBox(height: 12),
+                _fastUnlockCard(context),
+              ],
+            ],
+            _SettingsSection.staff => [_staffCard(context)],
+            _SettingsSection.diagnostics => [
+              _diagnosticsCard(context),
               const SizedBox(height: 12),
               _systemInfoCard(context),
             ],
-            const SizedBox(height: 16),
-          ],
-        ),
+          },
+        ],
       ),
     );
   }
@@ -888,8 +937,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             selected: {_metaOrder},
             onSelectionChanged: _controller.busy
                 ? null
-                : (selection) =>
-                      setState(() => _metaOrder = selection.first),
+                : (selection) => setState(() => _metaOrder = selection.first),
           ),
           const SizedBox(height: 16),
           Text('Baris header', style: theme.textTheme.bodySmall),
@@ -1046,45 +1094,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
           icon: const Icon(Icons.close, size: 18),
         ),
       ],
-    );
-  }
-
-  /// Batas sesi perangkat `C&W`; nilai ini ikut ke undangan pairing baru.
-  Widget _cwDeviceCard(BuildContext context) {
-    final theme = Theme.of(context);
-    return _card(
-      context,
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text('Perangkat Kasir/Gudang', style: theme.textTheme.titleMedium),
-          const SizedBox(height: 6),
-          Text(
-            'Batas sesi dipakai aplikasi Kasir/Gudang setelah petugas masuk. '
-            'Nilai ini dibawa undangan pairing berikutnya; perangkat yang sudah '
-            'terpasang memakai nilai saat dipasangkan.',
-            style: theme.textTheme.bodySmall,
-          ),
-          const SizedBox(height: 10),
-          TextField(
-            key: const Key('settings-cw-session'),
-            controller: _cwSession,
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(
-              labelText: 'Batas sesi (menit)',
-              hintText: '1-720',
-              border: OutlineInputBorder(),
-            ),
-          ),
-          const SizedBox(height: 12),
-          FilledButton.icon(
-            key: const Key('settings-save-cw-session'),
-            onPressed: _controller.busy ? null : _saveCwSession,
-            icon: const Icon(Icons.timer),
-            label: const Text('Simpan Batas Sesi'),
-          ),
-        ],
-      ),
     );
   }
 
@@ -1852,6 +1861,41 @@ class _PinPasswordDialogState extends State<_PinPasswordDialog> {
           child: const Text('Simpan'),
         ),
       ],
+    );
+  }
+}
+
+/// Sub-halaman Pengaturan.
+enum _SettingsSection { identity, security, staff, diagnostics }
+
+/// Kerangka sub-halaman: judul + isi dari layar induk.
+class _SettingsSectionPage extends StatelessWidget {
+  const _SettingsSectionPage({
+    required this.section,
+    required this.bodyBuilder,
+  });
+
+  final _SettingsSection section;
+  final WidgetBuilder bodyBuilder;
+
+  @override
+  Widget build(BuildContext context) {
+    final title = switch (section) {
+      _SettingsSection.identity => 'Identitas & Struk',
+      _SettingsSection.security => 'Keamanan & Akses',
+      _SettingsSection.staff => 'Kelola Staf',
+      _SettingsSection.diagnostics => 'Diagnostik & Info Sistem',
+    };
+    return Scaffold(
+      appBar: AppBar(title: Text(title)),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 900),
+            child: Builder(builder: bodyBuilder),
+          ),
+        ),
+      ),
     );
   }
 }

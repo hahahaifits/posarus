@@ -186,10 +186,22 @@ class _CwGateState extends State<CwGate> {
     }
   }
 
-  Future<void> _openTemp({String? password}) async {
+  /// Membuka berkas temp peran terpilih.
+  ///
+  /// [verifyDevice] `true` hanya untuk penekanan tombol oleh pengguna: pindah
+  /// peran (Kasir <-> Gudang) wajib membuktikan kehadiran lewat kunci layar/
+  /// biometrik perangkat. Buka otomatis peran terakhir saat aplikasi dibuka
+  /// tidak boleh memunculkan prompt apa pun.
+  Future<void> _openTemp({String? password, bool verifyDevice = false}) async {
     final environment = _environment;
     final role = _role;
     if (environment == null || role == null || _busy) {
+      return;
+    }
+    if (verifyDevice && !await _confirmDeviceCredential()) {
+      return;
+    }
+    if (!mounted) {
       return;
     }
     setState(() {
@@ -203,7 +215,8 @@ class _CwGateState extends State<CwGate> {
         temp.close();
         return;
       }
-      final service = widget.deviceServiceFactory?.call(environment, temp) ??
+      final service =
+          widget.deviceServiceFactory?.call(environment, temp) ??
           CwDeviceService(
             temp: temp,
             signingStore: environment.signingStore,
@@ -251,6 +264,36 @@ class _CwGateState extends State<CwGate> {
         'Kata sandi perangkat salah atau berkas rusak.',
         messageKey: const Key('cw-unlock-error'),
       );
+    }
+  }
+
+  /// Konfirmasi kunci layar/biometrik sebelum membuka berkas saat pindah peran.
+  ///
+  /// Windows tidak punya Keystore: kata sandi perangkat di layar buka berkas
+  /// sudah menjadi bukti, jadi tidak ada prompt tambahan.
+  Future<bool> _confirmDeviceCredential() async {
+    try {
+      if (!await _guard.isSupported()) {
+        return true;
+      }
+      await _guard.confirm();
+      return true;
+    } on DeviceCredentialException catch (error) {
+      if (mounted) {
+        await _showErrorPopup(
+          error.message,
+          messageKey: const Key('cw-unlock-credential-error'),
+        );
+      }
+      return false;
+    } on Object {
+      if (mounted) {
+        await _showErrorPopup(
+          'Verifikasi perangkat gagal. Coba lagi.',
+          messageKey: const Key('cw-unlock-credential-error'),
+        );
+      }
+      return false;
     }
   }
 
@@ -401,9 +444,7 @@ class _CwGateState extends State<CwGate> {
       _notice = null;
     });
     try {
-      final bytes = await service.exportResponse(
-        pairingPin: pairingPin.trim(),
-      );
+      final bytes = await service.exportResponse(pairingPin: pairingPin.trim());
       final device = service.device();
       if (!mounted || device == null) {
         return;
@@ -492,7 +533,10 @@ class _CwGateState extends State<CwGate> {
     String? failure;
     try {
       final check = await service.verifyPin(staffId: staffId, pin: pin);
-      final staff = service.staff().where((row) => row.id == staffId).firstOrNull;
+      final staff = service
+          .staff()
+          .where((row) => row.id == staffId)
+          .firstOrNull;
       if (!mounted) {
         return;
       }
@@ -528,10 +572,7 @@ class _CwGateState extends State<CwGate> {
       _pinErrorTick++;
     });
     if (failure != null) {
-      await _showErrorPopup(
-        failure,
-        messageKey: const Key('cw-login-error'),
-      );
+      await _showErrorPopup(failure, messageKey: const Key('cw-login-error'));
     }
   }
 
@@ -798,7 +839,8 @@ class _CwGateState extends State<CwGate> {
           needsPassword: _needsPassword,
           isNewFile: _isNewFile,
           busy: _busy,
-          onUnlock: _openTemp,
+          onUnlock: ({String? password}) =>
+              _openTemp(password: password, verifyDevice: true),
           onBack: () => setState(() => _stage = _CwStage.role),
         );
       case _CwStage.pairing:
@@ -958,15 +1000,11 @@ class _UnlockScreenState extends State<_UnlockScreen> {
     final password = _password.text;
     if (widget.isNewFile) {
       if (password.length < 8) {
-        setState(
-          () => _formError = 'Kata sandi perangkat minimal 8 karakter.',
-        );
+        setState(() => _formError = 'Kata sandi perangkat minimal 8 karakter.');
         return;
       }
       if (password != _confirm.text) {
-        setState(
-          () => _formError = 'Ulangi kata sandi perangkat dengan sama.',
-        );
+        setState(() => _formError = 'Ulangi kata sandi perangkat dengan sama.');
         return;
       }
     } else if (password.isEmpty) {
@@ -1126,7 +1164,9 @@ class _PairingScreenState extends State<_PairingScreen> {
     final alreadyPaired = existing != null;
     return Scaffold(
       appBar: AppBar(
-        title: Text(alreadyPaired ? 'Sinkronisasi Perangkat' : 'Pasangkan Perangkat'),
+        title: Text(
+          alreadyPaired ? 'Sinkronisasi Perangkat' : 'Pasangkan Perangkat',
+        ),
         leading: IconButton(
           key: const Key('cw-pair-back'),
           onPressed: widget.onBack,
@@ -1303,9 +1343,7 @@ class _PairingScreenState extends State<_PairingScreen> {
                                         : '${_roleLabel(row.role)} • PIN siap',
                                   ),
                                   trailing: TextButton(
-                                    key: Key(
-                                      'cw-pair-staff-delete-${row.id}',
-                                    ),
+                                    key: Key('cw-pair-staff-delete-${row.id}'),
                                     onPressed: widget.busy
                                         ? null
                                         : () => widget.onDeleteStaff(row),
@@ -1386,10 +1424,7 @@ class _LoginScreen extends StatefulWidget {
   final int pinErrorTick;
   final String? notice;
   final Future<void> Function(String staffId, String pin) onLogin;
-  final Future<void> Function({
-    required String staffId,
-    required String pin,
-  })
+  final Future<void> Function({required String staffId, required String pin})
   onCreatePin;
   final VoidCallback onSync;
   final VoidCallback onBack;
@@ -1864,10 +1899,7 @@ class _ErrorScreen extends StatelessWidget {
             children: [
               Text(message, textAlign: TextAlign.center),
               const SizedBox(height: 12),
-              FilledButton(
-                onPressed: onRetry,
-                child: const Text('Coba lagi'),
-              ),
+              FilledButton(onPressed: onRetry, child: const Text('Coba lagi')),
             ],
           ),
         ),

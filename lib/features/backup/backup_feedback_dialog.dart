@@ -1,21 +1,22 @@
-/// Popup umpan balik cadangan: awan beranimasi + panah naik, lalu centang
-/// hijau saat berhasil atau awan merah + silang saat gagal.
+/// Popup umpan balik cadangan dengan indikator Material sederhana.
 ///
-/// Popup tidak menutup aplikasi dan tidak hilang sendiri; pengguna menutupnya
-/// lewat tombol **Tutup** setelah membaca ringkasan.
+/// Tahap berjalan memakai `CircularProgressIndicator`, berhasil memakai ikon
+/// `Icons.cloud_done_rounded` di dalam lencana bulat, dan gagal memakai
+/// `Icons.cloud_off_rounded` merah. Tidak ada gambar awan hasil `CustomPaint`
+/// maupun animasi melayang.
 library;
 
 import 'package:material_ui/material_ui.dart';
 
 /// Tahap popup umpan balik cadangan.
 enum BackupFeedbackStage {
-  /// Sedang bekerja: awan netral + panah naik berulang.
+  /// Sedang bekerja.
   running,
 
-  /// Berhasil: awan hijau + centang.
+  /// Berhasil.
   success,
 
-  /// Gagal: awan merah + silang.
+  /// Gagal.
   failure,
 }
 
@@ -32,7 +33,7 @@ class BackupFeedbackController extends ChangeNotifier {
 
   BackupFeedbackStage get stage => _stage;
 
-  /// Pesan utama yang tampil di bawah animasi.
+  /// Pesan utama yang tampil di bawah indikator.
   String get message => _message ?? runningMessage;
 
   /// Rincian tambahan (mis. nama berkas cadangan).
@@ -85,25 +86,17 @@ class BackupFeedbackDialog extends StatelessWidget {
           canPop: !running,
           child: AlertDialog(
             key: const Key('backup-feedback-dialog'),
-            title: Text(
-              switch (stage) {
-                BackupFeedbackStage.running => 'Membuat Cadangan',
-                BackupFeedbackStage.success => 'Cadangan Berhasil',
-                BackupFeedbackStage.failure => 'Cadangan Gagal',
-              },
-              key: const Key('backup-feedback-title'),
-            ),
+            title: Text(switch (stage) {
+              BackupFeedbackStage.running => 'Membuat Cadangan',
+              BackupFeedbackStage.success => 'Cadangan Berhasil',
+              BackupFeedbackStage.failure => 'Cadangan Gagal',
+            }, key: const Key('backup-feedback-title')),
             content: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Center(
-                    child: BackupCloudIndicator(
-                      key: const Key('backup-feedback-cloud'),
-                      stage: stage,
-                    ),
-                  ),
+                  Center(child: BackupStatusBadge(stage: stage)),
                   const SizedBox(height: 12),
                   Text(
                     controller.message,
@@ -112,10 +105,7 @@ class BackupFeedbackDialog extends StatelessWidget {
                   ),
                   for (final detail in controller.details) ...[
                     const SizedBox(height: 6),
-                    SelectableText(
-                      detail,
-                      style: theme.textTheme.bodySmall,
-                    ),
+                    SelectableText(detail, style: theme.textTheme.bodySmall),
                   ],
                 ],
               ),
@@ -141,147 +131,51 @@ class BackupFeedbackDialog extends StatelessWidget {
   }
 }
 
-/// Awan beranimasi: panah naik berulang, centang hijau, atau silang merah.
-class BackupCloudIndicator extends StatefulWidget {
-  const BackupCloudIndicator({super.key, required this.stage});
+/// Lencana bulat: spinner saat bekerja, centang hijau, atau awan merah.
+class BackupStatusBadge extends StatelessWidget {
+  const BackupStatusBadge({super.key, required this.stage});
 
   final BackupFeedbackStage stage;
 
   @override
-  State<BackupCloudIndicator> createState() => _BackupCloudIndicatorState();
-}
-
-class _BackupCloudIndicatorState extends State<BackupCloudIndicator>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _loop = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1400),
-  );
-
-  @override
-  void initState() {
-    super.initState();
-    if (widget.stage == BackupFeedbackStage.running) {
-      _loop.repeat();
-    }
-  }
-
-  @override
-  void didUpdateWidget(covariant BackupCloudIndicator oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.stage == BackupFeedbackStage.running) {
-      if (!_loop.isAnimating) {
-        _loop.repeat();
-      }
-    } else if (_loop.isAnimating) {
-      _loop.stop();
-      _loop.value = 0;
-    }
-  }
-
-  @override
-  void dispose() {
-    _loop.dispose();
-    super.dispose();
-  }
-
-  Color _cloudColor(ColorScheme scheme) => switch (widget.stage) {
-    BackupFeedbackStage.running => scheme.primary,
-    BackupFeedbackStage.success => const Color(0xFF2E7D32),
-    BackupFeedbackStage.failure => scheme.error,
-  };
-
-  @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final color = _cloudColor(scheme);
-    return SizedBox(
-      width: 168,
-      height: 132,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          Positioned(
-            bottom: 0,
-            left: 0,
-            right: 0,
-            height: 96,
-            child: CustomPaint(painter: _CloudPainter(color)),
-          ),
-          if (widget.stage == BackupFeedbackStage.running)
-            Positioned(
-              top: 6,
-              child: AnimatedBuilder(
-                animation: _loop,
-                builder: (context, child) {
-                  final t = Curves.easeInOut.transform(_loop.value);
-                  return Transform.translate(
-                    offset: Offset(0, -14 * t),
-                    child: Opacity(opacity: 0.35 + 0.65 * (1 - t), child: child),
-                  );
-                },
-                child: Icon(
-                  Icons.arrow_upward_rounded,
-                  size: 34,
-                  color: color,
-                ),
-              ),
-          ),
-          Positioned(
-            bottom: 26,
-            child: Icon(
-              switch (widget.stage) {
-                BackupFeedbackStage.running => Icons.cloud_upload_outlined,
-                BackupFeedbackStage.success => Icons.check_rounded,
-                BackupFeedbackStage.failure => Icons.close_rounded,
-              },
-              key: Key(
-                switch (widget.stage) {
-                  BackupFeedbackStage.running => 'backup-cloud-arrow',
-                  BackupFeedbackStage.success => 'backup-cloud-check',
-                  BackupFeedbackStage.failure => 'backup-cloud-cross',
-                },
-              ),
-              size: 40,
-              color: widget.stage == BackupFeedbackStage.running
-                  ? color
-                  : Colors.white,
-            ),
-          ),
-        ],
+    final (background, foreground) = switch (stage) {
+      BackupFeedbackStage.running => (
+        scheme.primaryContainer,
+        scheme.onPrimaryContainer,
       ),
+      BackupFeedbackStage.success => (
+        const Color(0xFFDDF3E0),
+        const Color(0xFF2E7D32),
+      ),
+      BackupFeedbackStage.failure => (scheme.errorContainer, scheme.error),
+    };
+    return Container(
+      width: 72,
+      height: 72,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(color: background, shape: BoxShape.circle),
+      child: switch (stage) {
+        BackupFeedbackStage.running => const SizedBox(
+          key: Key('backup-cloud-busy'),
+          width: 28,
+          height: 28,
+          child: CircularProgressIndicator(strokeWidth: 3),
+        ),
+        BackupFeedbackStage.success => Icon(
+          Icons.cloud_done_rounded,
+          key: const Key('backup-cloud-check'),
+          size: 36,
+          color: foreground,
+        ),
+        BackupFeedbackStage.failure => Icon(
+          Icons.cloud_off_rounded,
+          key: const Key('backup-cloud-cross'),
+          size: 36,
+          color: foreground,
+        ),
+      },
     );
   }
-}
-
-class _CloudPainter extends CustomPainter {
-  const _CloudPainter(this.color);
-
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()..color = color.withValues(alpha: 0.20);
-    final edge = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 3;
-    final w = size.width;
-    final h = size.height;
-    final base = RRect.fromRectAndRadius(
-      Rect.fromLTWH(w * 0.06, h * 0.46, w * 0.88, h * 0.44),
-      Radius.circular(h * 0.22),
-    );
-    final path = Path()
-      ..addRRect(base)
-      ..addOval(Rect.fromCircle(center: Offset(w * 0.30, h * 0.52), radius: h * 0.22))
-      ..addOval(Rect.fromCircle(center: Offset(w * 0.52, h * 0.34), radius: h * 0.26))
-      ..addOval(Rect.fromCircle(center: Offset(w * 0.74, h * 0.52), radius: h * 0.19));
-    canvas.drawPath(path, paint);
-    canvas.drawPath(path, edge);
-  }
-
-  @override
-  bool shouldRepaint(covariant _CloudPainter oldDelegate) =>
-      oldDelegate.color != color;
 }
