@@ -44,7 +44,7 @@ Legenda: ✅ selesai | ▶ sedang dikerjakan | ⏭ berikutnya | ⬜ nanti | ⛔ 
 | `0.11.0-alpha+10` | Skema v003 (nomor HP pelanggan) + struk WhatsApp | ✅ di branch, uji fisik ✅ | 563/563; `bd78bb2` + branch `feat/wa-receipt`; APK arm64 30.923.301 byte (`versionCode` 2010) |
 | `0.12.0-alpha+11` | RBAC 4 peran, 4 beranda, Kelola Staf + pemisahan Pengaturan/Cadangan | ✅ di branch, uji fisik menunggu | 613/613; `feat/rbac-role-home`; APK arm64 31.055.433 byte (`versionCode` 2011) |
 | `0.16.0-alpha+16` | Bagian 8.5 struk PNG + berbagi WhatsApp; POS/katalog `C&W`; hapus lunak staf/perangkat (v006) | ✅ di branch, uji fisik menunggu | 755/756 (flake lama `auth_meta`); `2a4fc35` + `984f7d1` + `5dda1eb` + `39d6552` (versi); APK arm64 owner 31.672.609 byte, cw 29.627.657 byte (`versionCode` 2016) |
-| `1.0.0+17` | Bagian 8.6 polish pra-1.0 (7 butir) + kustomisasi struk + Bantuan | ✅ di branch, uji fisik menunggu | 772/773 (flake lama `auth_meta`: timeout KDF 30 dtk, lolos sendiri); detail build menyusul |
+| `1.0.0+17` | Bagian 8.6 polish pra-1.0 (7 butir) + kustomisasi struk + Bantuan | ✅ di branch, uji fisik menunggu | 772/773 (flake lama `auth_meta`: timeout KDF 30 dtk, lolos sendiri); `9e500cf`; APK arm64 owner 31.655.942 byte, cw 29.610.178 byte (`versionCode` 2017) |
 
 ## Bagian 0: Scaffold proyek, folder, dependensi ✅
 - Proyek Flutter `kasir_app`: folder `docs/ spike/ lib/core lib/domain lib/features test/`.
@@ -1777,6 +1777,11 @@ Status: **selesai di branch `feat/finishing-pre-v1.0` pada versi
   **`1.0.0+17`** (keluar dari alpha setelah butir polish dan kustomisasi
   struk selesai). `pubspec.yaml`, `kAppVersion`, README, dan tes info sistem
   disinkronkan.
+- **Build 24 Des 2026 (working tree `1.0.0+17`):** Windows `owner`/`cw` dan
+  Android arm64 `owner`/`cw` berhasil; `ProductVersion`/`FileVersion`
+  `1.0.0+17`; APK `versionName 1.0.0`, `versionCode 2017`; APK owner
+  31.655.942 byte, cw 29.610.178 byte. Artefak:
+  `D:\Posarus-dist\1.0.0+17\`.
 
 ## Backlog Lanjutan (di luar alur aktif Bagian 0–8)
 
