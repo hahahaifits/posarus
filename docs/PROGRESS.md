@@ -1015,21 +1015,24 @@ Versi rilis ini `0.12.0-alpha+11` (`versionName='0.12.0-alpha'`,
   perangkat (belum diuji fisik). Build rilis `0.12.0-alpha+11` (APK
   `--split-per-abi` + Windows) sudah dibuat di repo.
 
-## ⬜ Track Pemisahan 2 Aplikasi (`feat/q-Version`) — O&A + C&W (Fase A–F selesai di repo, sisa uji fisik) (23 Des 2026)
+## ⬜ Track Pemisahan 2 Aplikasi (`feat/q-Version`) — O&A + C&W (Fase A–F ✅, pairing + pemutusan teruji fisik; sisa layar POS `C&W` + uji alur amplop) (23 Des 2026)
 
 Status: **⬜ Fase A (dokumen) + Fase B (skema v005 + lapisan kripto + tes) +
 Fase C (mesin replay + audit ulang + rollback) + Fase D (berkas temp `C&W` +
 POS offline + staf lokal) + Fase E (Menu Audit `O&A` + impor amplop + Batch
 Closing + sinkron balik katalog) + Fase F (pairing Ed25519 `PSRPAIR1/2`,
-dua entry point, layar pairing/PIN `C&W`, dialog undangan `O&A`) selesai di
-repo. Build debug sudah dibuat: dua APK Android (`app-owner-debug.apk`,
-`app-cw-debug.apk`) dan Windows satu aplikasi `posarus.exe` di
-`build/windows/x64/owner` + `build/windows/x64/cw`. Sisa Fase F: uji fisik
-Infinix Hot 40i.** Track ini
-**terpisah dari Bagian 0–10** dan **tidak memakai nomor Bagian**: Bagian 9 tetap
-dipesan `Pasca-v1.0` untuk Sistem hutang/kasbon. `0.12.0-alpha+11` tetap **▶**
-sampai uji fisik Infinix Hot 40i + merge selesai; track ini tidak membuka atau
-menutup tanda itu.
+dua entry point, layar pairing/PIN `C&W`, dialog undangan `O&A`, putuskan
+perangkat + hapus petugas lokal) selesai di repo dan diuji fisik di Windows
+(build rilis) serta Android Infinix Hot 40i. Rilis berjalan:
+`0.13.0-alpha+12` -> `0.14.0-alpha+13` -> `0.14.1-alpha+14` ->
+**`0.15.0-alpha+15`** (`e7ddc93`). Sisa track: layar POS/katalog `C&W`
+(backlog butir 5) dan uji alur amplop penuh (jual -> kirim -> impor `O&A` ->
+closing).** Track ini
+**terpisah dari Bagian 0–10** dan **tidak memakai nomor Bagian**.
+`0.12.0-alpha+11` tetap **▶** sampai uji lapangan menyeluruh sebelum v1.0;
+kodenya sudah masuk `main` lewat merge 24 Des 2026. **Keputusan pemilik
+24 Des 2026:** Bagian 9 (Sistem hutang/kasbon) **dibatalkan**; Bagian 8.5
+(cetak struk) dikerjakan sebelum v1.0; Bagian 10+ (cloud sync) setelah v1.0.
 
 Keputusan pemilik 23 Des 2026: dokumen terkunci boleh direvisi lewat ADR
 `0006-dual-app-sync.md`. Topologi: 1 DB Utama (`O&A`) + 2 berkas DB temp
@@ -1521,7 +1524,8 @@ admin saat closing.
   (staf + data lokal tidak dihapus). Catatan: perbaikan ini menyentuh
   `lib/core/db/temp/temp_database.dart` (`deleteTemporarySetting`) dan
   `lib/domain/sync/cw_pairing.dart` (`clearCwPairingIdentity`).
-- **Belum di-commit:** pekerjaan ini menunggu persetujuan pemilik.
+- **Commit:** `e7ddc93` (24 Des 2026) — memuat temuan seed di atas; build rilis
+  Windows (owner + `C&W`) dan Android arm64 dibuat dari commit ini.
 - **Versi (keputusan pemilik 24 Des 2026):** `0.14.1-alpha+14` ->
   **`0.15.0-alpha+15`** karena alur pengguna bertambah (fitur baru), sekaligus
   memuat perbaikan simpan berkas pairing Android yang belum dirilis.
@@ -2080,16 +2084,14 @@ paket baru, tanpa `MethodChannel`/NDK kustom, dan tanpa menyentuh
   gelombang revisi UI/UX di bawah.
 
 ### Pasca-v1.0
-- **Bagian 8.5:** Cetak struk thermal fisik (ESC/POS Bluetooth Android / USB
-  Windows) dipisah agar driver printer tidak menahan rilis v1.0.
-- **Bagian 9:** Sistem hutang/kasbon terkontrol (`customer_debt_ledger`
-  append-only, split payment, void lintas dua ledger, wajib no. HP + PIN admin
-  untuk pelanggan baru / di atas limit / write-off, catatan di `audit_log`) lewat
-  migrasi bernomor lanjutan (sekalian putuskan penyesuaian FK
-  `transactions.customer_id` yang sebelumnya tercatat di Temuan).
-- **Bagian 10+ (Fase Premium / Managed Service):** Cloud Sync Zero-Knowledge
-  (termasuk remote approval kasbon terenkripsi E2E), AI siap pakai, dan QRIS
-  Mode 2 (Payment Gateway + webhook auto-confirm).
+- **Bagian 8.5 (dipindah ke SEBELUM v1.0, keputusan pemilik 24 Des 2026):**
+  Cetak struk: gambar struk JPG/PNG (template yang bisa diperjelas nanti) untuk
+  dibagikan ke WhatsApp di Android; ESC/POS Bluetooth/USB menyusul bila perlu.
+- **Bagian 9 — DIBATALKAN (keputusan pemilik 24 Des 2026):** Sistem
+  hutang/kasbon tidak dikerjakan.
+- **Bagian 10+ (Fase Premium / Managed Service), setelah v1.0 rilis:** Cloud Sync
+  Zero-Knowledge, AI siap pakai, dan QRIS Mode 2 (Payment Gateway + webhook
+  auto-confirm).
 
 ### Keputusan pemilik pasca-spike Buka Cepat (22 Des 2026) — sudah ditindaklanjuti
 - **Blocker build Windows (✅ teratasi 22 Des 2026):** `flutter_secure_storage_windows 4.2.2` membuat
