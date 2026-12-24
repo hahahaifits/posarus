@@ -1025,7 +1025,7 @@ dua entry point, layar pairing/PIN `C&W`, dialog undangan `O&A`, putuskan
 perangkat + hapus petugas lokal) selesai di repo dan diuji fisik di Windows
 (build rilis) serta Android Infinix Hot 40i. Rilis berjalan:
 `0.13.0-alpha+12` -> `0.14.0-alpha+13` -> `0.14.1-alpha+14` ->
-**`0.15.0-alpha+15`** (`e7ddc93`). Sisa track: layar POS/katalog `C&W`
+**`0.15.0-alpha+15`** (`b788458`). Sisa track: layar POS/katalog `C&W`
 (backlog butir 5) dan uji alur amplop penuh (jual -> kirim -> impor `O&A` ->
 closing).** Track ini
 **terpisah dari Bagian 0–10** dan **tidak memakai nomor Bagian**.
@@ -1524,7 +1524,7 @@ admin saat closing.
   (staf + data lokal tidak dihapus). Catatan: perbaikan ini menyentuh
   `lib/core/db/temp/temp_database.dart` (`deleteTemporarySetting`) dan
   `lib/domain/sync/cw_pairing.dart` (`clearCwPairingIdentity`).
-- **Commit:** `e7ddc93` (24 Des 2026) — memuat temuan seed di atas; build rilis
+- **Commit:** `b788458` (24 Des 2026) — memuat temuan seed di atas; build rilis
   Windows (owner + `C&W`) dan Android arm64 dibuat dari commit ini.
 - **Versi (keputusan pemilik 24 Des 2026):** `0.14.1-alpha+14` ->
   **`0.15.0-alpha+15`** karena alur pengguna bertambah (fitur baru), sekaligus
