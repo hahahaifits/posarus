@@ -24,6 +24,15 @@ const String kDeviceVaultEnabledKey = 'posarus.device_vault.enabled.v1';
 /// Kunci penyimpanan aman untuk entri DEK per-instalasi.
 const String kDeviceVaultEntryKey = 'posarus.device_vault.entry.v1';
 
+/// Kunci metadata non-rahasia untuk fingerprint `auth_meta.json` yang sedang
+/// diikat oleh entri DEK.
+///
+/// Disimpan di namespace metadata (tanpa biometrik) agar login kata sandi dapat
+/// memutuskan apakah entri lama masih cocok **tanpa** membuka entri (yang akan
+/// memunculkan prompt biometrik). Nilainya hanya SHA-256 isi `auth_meta.json`,
+/// bukan DEK dan bukan rahasia toko.
+const String kDeviceVaultBindingKey = 'posarus.device_vault.binding.v1';
+
 /// Versi format entri vault.
 const int kDeviceVaultRecordVersion = 1;
 
@@ -210,6 +219,13 @@ abstract interface class DeviceKeyVault {
   /// True bila ada entri DEK tersimpan.
   Future<bool> hasEntry();
 
+  /// Fingerprint pengikat entri yang tersimpan, atau `null` bila tidak ada.
+  ///
+  /// Dibaca dari metadata non-rahasia sehingga tidak memunculkan prompt
+  /// biometrik. Dipakai untuk melewati penulisan ulang DEK saat login kata
+  /// sandi bila entri lama masih terikat ke `auth_meta.json` yang sama.
+  Future<String?> storedBinding();
+
   /// Menyimpan [dek] yang diikat ke [binding].
   Future<void> store({required String binding, required List<int> dek});
 
@@ -249,6 +265,9 @@ class DisabledDeviceKeyVault implements DeviceKeyVault {
 
   @override
   Future<bool> hasEntry() async => false;
+
+  @override
+  Future<String?> storedBinding() async => null;
 
   @override
   Future<void> store({required String binding, required List<int> dek}) async {

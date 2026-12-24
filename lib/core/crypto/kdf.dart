@@ -16,6 +16,15 @@ const String kPbkdf2HmacSha256 = 'pbkdf2-hmac-sha256';
 /// Kontrak default jumlah iterasi (lihat `docs/architecture.md`).
 const int kPbkdf2DefaultIterations = 600000;
 
+/// Iterasi PBKDF2 PIN lokal perangkat `C&W` (ADR `0006` §10, Q4).
+///
+/// **Dikunci pemilik 23 Des 2026.** Bukti ukur release di Infinix Hot 40i
+/// `X6528B` (Android 13/SDK 33, 5 putaran): 25.000 = 949 ms, 50.000 = 1.900 ms
+/// (mentok batas atas pita 2.000 ms), 100.000 = 3.803 ms (gagal pita).
+/// Konstanta ini hanya untuk PIN ganti shift di berkas temp `C&W`; kunci utama
+/// DB Utama tetap [kPbkdf2DefaultIterations].
+const int kCwPinPbkdf2Iterations = 25000;
+
 /// Panjang salt KDF minimal dalam byte.
 const int kKdfSaltLengthBytes = 16;
 

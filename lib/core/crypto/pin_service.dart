@@ -105,12 +105,19 @@ class PinService {
   }
 
   /// Membuat record PIN baru dengan salt acak.
-  Future<PinRecord> createPin(String pin) async {
+  ///
+  /// [iterations] baku 600.000 untuk akun DB Utama; berkas temp `C&W` memakai
+  /// [kCwPinPbkdf2Iterations] (25.000) lewat layanan staf lokal.
+  Future<PinRecord> createPin(
+    String pin, {
+    int iterations = kPbkdf2DefaultIterations,
+  }) async {
     requireValidPinFormat(pin);
     final salt = generateKdfSalt(length: kPinSaltLengthBytes);
     final hash = await deriveKeyFromPasswordInBackground(
       password: pin,
       salt: salt,
+      iterations: iterations,
       outputLength: kPinHashLengthBytes,
     );
     try {
@@ -127,6 +134,7 @@ class PinService {
     required String pin,
     required PinRecord record,
     DateTime? now,
+    int iterations = kPbkdf2DefaultIterations,
   }) async {
     if (!isValidPinFormat(pin)) {
       return false;
@@ -137,6 +145,7 @@ class PinService {
     final candidate = await deriveKeyFromPasswordInBackground(
       password: pin,
       salt: record.salt,
+      iterations: iterations,
       outputLength: kPinHashLengthBytes,
     );
     try {

@@ -9,6 +9,8 @@ import 'package:kasir_app/domain/backup/backup_service.dart';
 import 'package:kasir_app/domain/backup/restore_service.dart';
 import 'package:kasir_app/domain/services/app_bootstrap.dart';
 import 'package:kasir_app/domain/services/diagnostic_log_service.dart';
+import 'package:kasir_app/domain/services/staff_directory_service.dart';
+import 'package:kasir_app/domain/services/staff_roles.dart';
 import 'package:kasir_app/domain/services/store_backup_service.dart';
 import 'package:kasir_app/domain/services/store_settings_service.dart';
 import 'package:kasir_app/features/backup/backup_export_saver.dart';
@@ -65,6 +67,7 @@ class _FakeStoreBackupService extends StoreBackupService {
     String? adminPassword,
     String? recoveryKey,
     AppDataPaths? paths,
+    AppSession? session,
   }) async {
     lastPackagePath = packagePath;
     final error = prepareError;
@@ -608,5 +611,49 @@ void main() {
       expect(idleButton.onPressed, isNotNull);
       expect(find.textContaining('posarus_salinan.enc'), findsOneWidget);
     });
+  });
+
+  testWidgets('Admin tanpa Pulihkan/Retensi, tetap Buat/Ekspor/Jadwal', (
+    WidgetTester tester,
+  ) async {
+    useTallViewport(tester);
+    final admin = await StaffDirectoryService(session: setup.session)
+        .createStaff(name: 'Rina', role: StaffRole.admin);
+    setup.session.activateStaff(staffId: admin.id);
+
+    await tester.pumpWidget(screen());
+    await tester.pumpAndSettle();
+
+    expect(find.text('Pulihkan Cadangan'), findsNothing);
+    expect(find.byKey(const Key('backup-pick-file')), findsNothing);
+    expect(find.byKey(const Key('backup-manual-path')), findsNothing);
+    expect(find.byKey(const Key('backup-restore-source.enc')), findsNothing);
+    expect(find.byKey(const Key('retention-mode')), findsNothing);
+    expect(find.byKey(const Key('retention-save')), findsNothing);
+    expect(find.byKey(const Key('retention-run')), findsNothing);
+
+    expect(find.text('Buat Cadangan Sekarang'), findsOneWidget);
+    expect(find.byKey(const Key('backup-export-source.enc')), findsOneWidget);
+    expect(find.byKey(const Key('auto-backup-save')), findsOneWidget);
+    expect(find.text('Berkas Cadangan'), findsOneWidget);
+  });
+
+  testWidgets('dialog retensi memakai label Pemilik', (
+    WidgetTester tester,
+  ) async {
+    useTallViewport(tester);
+    await tester.pumpWidget(screen());
+    await tester.pumpAndSettle();
+
+    final save = find.byKey(const Key('retention-save'));
+    await tester.ensureVisible(save);
+    await tester.pumpAndSettle();
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Konfirmasi Pemilik'), findsOneWidget);
+    expect(find.text('Saya Pemilik, Lanjutkan'), findsOneWidget);
+    expect(find.textContaining('PIN admin belum diatur'), findsNothing);
+    expect(find.textContaining('Sebagai admin'), findsNothing);
   });
 }

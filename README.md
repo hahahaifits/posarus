@@ -1,15 +1,16 @@
 # Posarus
 
-![Version](https://img.shields.io/badge/version-0.11.0--alpha%2B10-darkgreen)
+![Version](https://img.shields.io/badge/version-0.15.0--alpha%2B15-darkgreen)
 ![Stage](https://img.shields.io/badge/stage-alpha-maroon)
 ![Platform](https://img.shields.io/badge/platform-Android%20%7C%20Windows-lightgrey)
 ![Framework](https://img.shields.io/badge/built%20with-Flutter-02569B)
 
-**Posarus** is an offline-first, encrypted point-of-sale and inventory app for small shops. Its name pairs **“POS”** with a subtle nod to *arus*—Indonesian for a current or flow—evoking the everyday rhythm of retail and a more independent, privacy-conscious approach to shop tools.
+**Posarus** is an offline-first, encrypted point-of-sale and inventory app for small shops. Its name pairs **â€œPOSâ€** with a subtle nod to *arus*â€”Indonesian for a current or flowâ€”evoking the everyday rhythm of retail and a more independent, privacy-conscious approach to shop tools.
 
 Built with Flutter for **Android and Windows**, Posarus keeps shop data on the device in an encrypted database. Core point-of-sale features do not require an account, server, or internet connection.
 
-> **Current version:** `0.11.0-alpha+10`  
+> **Current version:** `0.15.0-alpha+15`
+>
 > Posarus is currently in the **alpha** stage, so features and interfaces may change.
 
 ---
@@ -24,14 +25,15 @@ Built with Flutter for **Android and Windows**, Posarus keeps shop data on the d
 - **Reports:** monitor sales and stock. Gross profit calculations include only items with known costs; total revenue is still shown in full.
 - **Backup and restore:** create and restore encrypted `.enc` backup files on Android and Windows.
 - **Automatic backups:** configure backup schedules and retention with admin authorization.
-- **Store settings:** manage store settings and staff PINs.
+- **Store settings:** manage store settings, staff PINs, staff directory, and the cashier/warehouse session limit.
+- **Two app roles:** the `O&A` app (owner/admin, main database) and the `C&W` app (cashier/warehouse, separate temporary databases) are paired offline with signed invitation/response files.
 - **Diagnostics:** export sanitized diagnostic logs to help investigate issues.
 
 ---
 
 ## Core Principles
 
-- **Local data:** shop data stays on the device. This version does not provide cloud synchronization or multi-device support.
+- **Local data:** shop data stays on the device. Devices pair offline by exchanging signed files; there is no cloud synchronization, and cashier/warehouse devices never open the main database.
 - **Integer-based money and quantities:** rupiah values and stock quantities are not stored as fractional numbers.
 - **Ledger-based inventory:** every stock change is recorded as a new movement. The movement history is append-only; corrections are recorded as new movements rather than edits or deletions.
 - **Atomic transactions:** each business event, such as a sale or restock, is written in a single database transaction.
@@ -46,10 +48,11 @@ Built with Flutter for **Android and Windows**, Posarus keeps shop data on the d
 - The database key is randomly generated and wrapped using key material derived from the admin password. The password is not stored as plain text.
 - The recovery key is shown during store setup. Keep it somewhere safe outside the app; a lost recovery key cannot be recovered.
 - Staff PINs are used for app-level authorization and audit records. **A staff PIN is not an additional layer of database encryption.**
+- The pairing PIN (created with an invitation) is separate from each staff member's personal login PIN. The `C&W` device rejects a personal PIN that matches the pairing PIN; the pairing PIN is only for importing/exporting pairing files.
 - Backups use a consistent database snapshot, packaged as an encrypted `.enc` file. Do not copy the raw database file as a substitute for using the backup feature.
 - Restore validates the backup before replacing the active database. The app also creates a safety backup of the existing database before replacement.
 
-> **Security note:** Encryption protects the database file while the app is closed. While the database is in use, its data is present in the process memory. Protection against malware or rooted devices is outside the app’s security guarantees.
+> **Security note:** Encryption protects the database file while the app is closed. While the database is in use, its data is present in the process memory. Protection against malware or rooted devices is outside the appâ€™s security guarantees.
 
 ---
 
@@ -70,13 +73,13 @@ Built with Flutter for **Android and Windows**, Posarus keeps shop data on the d
 
 ```text
 lib/
-├── core/
-│   ├── crypto/       # KDF, encryption, key slots, and recovery keys
-│   └── db/           # Connections, SQL, migrations, and database audits
-├── domain/
-│   ├── backup/       # Snapshots, backup packages, and restore
-│   └── services/     # Costing and transaction domain services
-└── features/         # UI organized by feature
+â”œâ”€â”€ core/
+â”‚   â”œâ”€â”€ crypto/       # KDF, encryption, key slots, and recovery keys
+â”‚   â””â”€â”€ db/           # Connections, SQL, migrations, and database audits
+â”œâ”€â”€ domain/
+â”‚   â”œâ”€â”€ backup/       # Snapshots, backup packages, and restore
+â”‚   â””â”€â”€ services/     # Costing and transaction domain services
+â””â”€â”€ features/         # UI organized by feature
 ```
 
 The UI calls domain services; features do not access the database directly. Write SQL belongs in the database layer, while report read queries belong in the query layer defined by the architecture. For details about layers, dependency boundaries, the schema, and technical rules, see:
@@ -122,9 +125,21 @@ flutter test --timeout 120s
 ### Build Debug Versions
 
 ```bash
-flutter build apk --debug
-flutter build windows --debug
+# Aplikasi O&A (Pemilik/Admin, DB Utama) - flavor baku.
+flutter build apk --debug --flavor owner -t lib/main_owner.dart
+flutter build windows --debug -t lib/main_owner.dart
+
+# Aplikasi C&W (Kasir/Gudang, berkas temp).
+flutter build apk --debug --flavor cw -t lib/main_cw.dart
+flutter build windows --debug --flavor cw -t lib/main_cw.dart
 ```
+
+> Android memakai dua `applicationId` terpisah (flavor `owner`/`cw`), sehingga
+> kedua aplikasi bisa terpasang berdampingan. Tanpa `--flavor`, pubspec
+> `default-flavor: owner` membuat Flutter membangun aplikasi O&A.
+>
+> Windows tetap satu aplikasi (`posarus.exe`); flavor hanya memisahkan scheme +
+> root build (`build/windows/x64/owner` dan `build/windows/x64/cw`).
 
 > Android release builds require the appropriate signing configuration.
 

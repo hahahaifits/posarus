@@ -55,10 +55,12 @@ void main() {
       expect(settings['last_invoice_seq'], '0');
 
       final admin = db.select(
-        "SELECT id, role, pin_hash, pin_salt FROM staff_users WHERE role = 'admin'",
+        "SELECT id, name, role, pin_hash, pin_salt FROM staff_users "
+        "WHERE role = 'owner'",
       );
       expect(admin.length, 1);
       expect(admin.first['id'], result.adminStaffId);
+      expect(admin.first['name'], 'Pemilik');
       expect(admin.first['pin_hash'], '');
       expect(admin.first['pin_salt'], '');
 

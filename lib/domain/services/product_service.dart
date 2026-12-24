@@ -16,6 +16,8 @@ import 'app_bootstrap.dart';
 import 'domain_errors.dart';
 import 'post_adjustment.dart';
 import 'service_support.dart';
+import 'session_guard.dart';
+import 'staff_roles.dart';
 
 /// Kesalahan master produk dengan pesan ramah untuk UI.
 class ProductServiceException extends DomainException {
@@ -98,10 +100,10 @@ class ProductService {
   Database get _db => session.database;
 
   String get _actorId {
-    final id = session.adminStaffId;
+    final id = session.effectiveStaffId;
     if (id == null) {
       throw const ProductServiceException(
-        'Admin aktif tidak ditemukan. Masuk ulang sebagai admin.',
+        'Staf yang bertugas tidak ditemukan. Pilih staf lalu coba lagi.',
       );
     }
     return id;
@@ -111,21 +113,33 @@ class ProductService {
   List<ProductCatalogRow> listProducts({
     String search = '',
     bool includeInactive = true,
-  }) =>
-      listProductCatalog(_db, search: search, includeInactive: includeInactive);
+  }) {
+    requireCapability(session, Capability.manageProducts);
+    return listProductCatalog(
+      _db,
+      search: search,
+      includeInactive: includeInactive,
+    );
+  }
 
   /// Satu produk atau `null`.
-  ProductCatalogRow? findProduct(String productId) =>
-      readProductCatalog(_db, productId);
+  ProductCatalogRow? findProduct(String productId) {
+    requireCapability(session, Capability.manageProducts);
+    return readProductCatalog(_db, productId);
+  }
 
   /// Gudang default untuk stok awal.
-  String? get defaultWarehouseIdValue => defaultWarehouseId(_db);
+  String? get defaultWarehouseIdValue {
+    requireCapability(session, Capability.manageProducts);
+    return defaultWarehouseId(_db);
+  }
 
   /// Membuat produk + satuan, lalu mencatat stok awal bila diisi.
   ///
   /// Seluruh penulisan (termasuk mutasi `opening` dan audit) berjalan dalam
   /// satu transaksi: bila stok awal gagal, produk/satuan/audit ikut batal.
   ProductCatalogRow createProduct(CreateProductRequest request) {
+    requireCapability(session, Capability.manageProducts);
     final name = _normalizeName(request.name);
     final category = _normalizeOptional(request.category);
     final units = _normalizeUnits(request.units);
@@ -216,6 +230,7 @@ class ProductService {
     String productId,
     UpdateProductRequest request,
   ) {
+    requireCapability(session, Capability.manageProducts);
     final existing = readProductCatalog(_db, productId);
     if (existing == null) {
       throw const ProductNotFoundException();
@@ -317,6 +332,7 @@ class ProductService {
 
   /// Menonaktifkan atau mengaktifkan produk.
   void setProductActive(String productId, bool active) {
+    requireCapability(session, Capability.manageProducts);
     final existing = readProductCatalog(_db, productId);
     if (existing == null) {
       throw const ProductNotFoundException();
@@ -343,6 +359,7 @@ class ProductService {
 
   /// Menghapus produk permanen hanya bila belum dirujuk buku besar/dokumen.
   void deleteProduct(String productId) {
+    requireCapability(session, Capability.deleteProductPermanently);
     final existing = readProductCatalog(_db, productId);
     if (existing == null) {
       throw const ProductNotFoundException();

@@ -109,7 +109,27 @@ PostSaleResult postSale(
   PostSaleRequest request, {
   Clock? clock,
   UuidV7Generator? ids,
+}) => db.inTransaction(
+  () => postSaleInTransaction(db, request, clock: clock, ids: ids),
+);
+
+/// Inti [postSale] tanpa membuka transaksi baru.
+///
+/// Wajib dipanggil di dalam transaksi milik pemanggil (mis. replay Batch
+/// Closing) agar seluruh batch commit/rollback bersama. Melempar
+/// [StateError] bila dipanggil di luar transaksi supaya tidak ada tulisan
+/// setengah jadi.
+PostSaleResult postSaleInTransaction(
+  Database db,
+  PostSaleRequest request, {
+  Clock? clock,
+  UuidV7Generator? ids,
 }) {
+  if (db.autocommit) {
+    throw StateError(
+      'postSaleInTransaction wajib dipanggil di dalam transaksi.',
+    );
+  }
   if (!isUuidV7(request.transactionId)) {
     throw const DomainValidationException('transactionId harus UUIDv7.');
   }
@@ -128,174 +148,172 @@ PostSaleResult postSale(
   final customerId = _normalizeOptional(request.customerId);
   final explicitInvoice = _normalizeOptional(request.invoiceNumber);
 
-  return db.inTransaction(() {
-    final existing = db.select('SELECT * FROM transactions WHERE id = ?', [
-      request.transactionId,
-    ]);
-    if (existing.isNotEmpty) {
-      final row = existing.first;
-      if (!_sameSalePayload(
-        db,
-        row,
-        request,
-        customerId: customerId,
-        explicitInvoice: explicitInvoice,
-      )) {
-        throw const IdempotencyConflictException();
-      }
-      return PostSaleResult(
-        transactionId: row['id'] as String,
-        invoiceNumber: row['invoice_number'] as String,
-        totalAmount: row['total_amount'] as int,
-        paidAmount: row['paid_amount'] as int,
-        changeAmount: row['change_amount'] as int,
-        stockShortage: _readStoredStockShortage(db, request.transactionId),
-        reusedExisting: true,
-      );
+  final existing = db.select('SELECT * FROM transactions WHERE id = ?', [
+    request.transactionId,
+  ]);
+  if (existing.isNotEmpty) {
+    final row = existing.first;
+    if (!_sameSalePayload(
+      db,
+      row,
+      request,
+      customerId: customerId,
+      explicitInvoice: explicitInvoice,
+    )) {
+      throw const IdempotencyConflictException();
     }
+    return PostSaleResult(
+      transactionId: row['id'] as String,
+      invoiceNumber: row['invoice_number'] as String,
+      totalAmount: row['total_amount'] as int,
+      paidAmount: row['paid_amount'] as int,
+      changeAmount: row['change_amount'] as int,
+      stockShortage: _readStoredStockShortage(db, request.transactionId),
+      reusedExisting: true,
+    );
+  }
 
-    final expectation = _resolveSale(db, request.lines);
-    if (request.paidAmount < 0) {
-      throw const DomainValidationException('paidAmount tidak boleh negatif.');
-    }
-    if (request.paidAmount < expectation.total) {
-      throw const DomainValidationException(
-        'paidAmount lebih kecil dari total_amount.',
-      );
-    }
-    final changeAmount = subtractInt64(request.paidAmount, expectation.total);
-    final invoiceNumber =
-        explicitInvoice ??
-        _nextInvoiceNumber(db, effectiveClock.nowUtc(), idGen);
-    if (explicitInvoice != null) {
-      _syncInvoiceSequence(db, explicitInvoice, effectiveClock.nowUtc(), idGen);
-    }
+  final expectation = _resolveSale(db, request.lines);
+  if (request.paidAmount < 0) {
+    throw const DomainValidationException('paidAmount tidak boleh negatif.');
+  }
+  if (request.paidAmount < expectation.total) {
+    throw const DomainValidationException(
+      'paidAmount lebih kecil dari total_amount.',
+    );
+  }
+  final changeAmount = subtractInt64(request.paidAmount, expectation.total);
+  final invoiceNumber =
+      explicitInvoice ??
+      _nextInvoiceNumber(db, effectiveClock.nowUtc(), idGen);
+  if (explicitInvoice != null) {
+    _syncInvoiceSequence(db, explicitInvoice, effectiveClock.nowUtc(), idGen);
+  }
 
-    try {
-      db.execute(
-        'INSERT INTO transactions (id, invoice_number, warehouse_id, customer_id, '
-        'staff_id, status, payment_method, total_amount, paid_amount, '
-        'change_amount, approved_by, voided_at, void_reason, created_at, '
-        'updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [
-          request.transactionId,
-          invoiceNumber,
-          request.warehouseId,
-          customerId,
-          request.staffId,
-          'completed',
-          request.paymentMethod,
-          expectation.total,
-          request.paidAmount,
-          changeAmount,
-          null,
-          null,
-          null,
-          createdAt,
-          createdAt,
-        ],
-      );
-    } on SqliteException catch (error) {
-      if (_isInvoiceUniqueViolation(error)) {
-        throw const InvoiceConflictException();
-      }
-      rethrow;
+  try {
+    db.execute(
+      'INSERT INTO transactions (id, invoice_number, warehouse_id, customer_id, '
+      'staff_id, status, payment_method, total_amount, paid_amount, '
+      'change_amount, approved_by, voided_at, void_reason, created_at, '
+      'updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [
+        request.transactionId,
+        invoiceNumber,
+        request.warehouseId,
+        customerId,
+        request.staffId,
+        'completed',
+        request.paymentMethod,
+        expectation.total,
+        request.paidAmount,
+        changeAmount,
+        null,
+        null,
+        null,
+        createdAt,
+        createdAt,
+      ],
+    );
+  } on SqliteException catch (error) {
+    if (_isInvoiceUniqueViolation(error)) {
+      throw const InvoiceConflictException();
     }
+    rethrow;
+  }
 
-    var stockShortage = false;
-    for (final line in expectation.lines) {
-      final product = readProduct(db, line.productId);
-      if (product.isActive != 1) {
-        throw const DomainValidationException('Produk tidak aktif.');
-      }
-      final warehouseQty = _warehouseQuantity(
-        db,
-        productId: line.productId,
-        warehouseId: request.warehouseId,
-      );
-      if (request.rejectIfInsufficientStock && warehouseQty < line.qtyBase) {
-        throw const InsufficientStockException();
-      }
-      final projectedWarehouseQty = subtractInt64(warehouseQty, line.qtyBase);
-      final cost = applySaleCost(
-        qtyStok: product.stockQty,
-        stockValue: product.stockValue,
-        qtyJual: line.qtyBase,
-        lastCost: product.lastCost,
-        costKnown: product.costKnown,
-      );
-
-      db.execute(
-        'INSERT INTO transaction_items (id, transaction_id, product_id, '
-        'product_unit_id, qty, conversion_factor, qty_base, unit_price, '
-        'line_total, value_applied, created_at) '
-        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [
-          idGen.nextId(),
-          request.transactionId,
-          line.productId,
-          line.productUnitId,
-          line.qty,
-          line.conversionFactor,
-          line.qtyBase,
-          line.unitPrice,
-          line.lineTotal,
-          cost.valueApplied,
-          createdAt,
-        ],
-      );
-      insertMovement(
-        db,
-        ids: idGen,
-        productId: line.productId,
-        warehouseId: request.warehouseId,
-        movementType: 'sale',
-        qtyDelta: negateInt64(line.qtyBase),
-        valueDelta: negateInt64(cost.valueApplied),
-        refType: 'transaction',
-        refId: request.transactionId,
-        createdBy: request.staffId,
-        createdAt: createdAt,
-      );
-      updateProductCache(
-        db,
-        productId: line.productId,
-        stockQty: cost.qty,
-        stockValue: cost.stockValue,
-        costKnown: product.costKnown,
-        lastCost: product.lastCost,
-        updatedAt: createdAt,
-      );
-      if (projectedWarehouseQty < 0) stockShortage = true;
+  var stockShortage = false;
+  for (final line in expectation.lines) {
+    final product = readProduct(db, line.productId);
+    if (product.isActive != 1) {
+      throw const DomainValidationException('Produk tidak aktif.');
     }
+    final warehouseQty = _warehouseQuantity(
+      db,
+      productId: line.productId,
+      warehouseId: request.warehouseId,
+    );
+    if (request.rejectIfInsufficientStock && warehouseQty < line.qtyBase) {
+      throw const InsufficientStockException();
+    }
+    final projectedWarehouseQty = subtractInt64(warehouseQty, line.qtyBase);
+    final cost = applySaleCost(
+      qtyStok: product.stockQty,
+      stockValue: product.stockValue,
+      qtyJual: line.qtyBase,
+      lastCost: product.lastCost,
+      costKnown: product.costKnown,
+    );
 
-    insertAuditLog(
+    db.execute(
+      'INSERT INTO transaction_items (id, transaction_id, product_id, '
+      'product_unit_id, qty, conversion_factor, qty_base, unit_price, '
+      'line_total, value_applied, created_at) '
+      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [
+        idGen.nextId(),
+        request.transactionId,
+        line.productId,
+        line.productUnitId,
+        line.qty,
+        line.conversionFactor,
+        line.qtyBase,
+        line.unitPrice,
+        line.lineTotal,
+        cost.valueApplied,
+        createdAt,
+      ],
+    );
+    insertMovement(
       db,
       ids: idGen,
-      eventType: 'sale',
-      entityType: 'transaction',
-      entityId: request.transactionId,
-      actorId: request.staffId,
-      approvedBy: null,
-      details: canonicalJson({
-        'invoice_number': invoiceNumber,
-        'total_amount': expectation.total,
-        'payment_method': request.paymentMethod,
-        'stock_shortage': stockShortage,
-      }),
+      productId: line.productId,
+      warehouseId: request.warehouseId,
+      movementType: 'sale',
+      qtyDelta: negateInt64(line.qtyBase),
+      valueDelta: negateInt64(cost.valueApplied),
+      refType: 'transaction',
+      refId: request.transactionId,
+      createdBy: request.staffId,
       createdAt: createdAt,
     );
-
-    return PostSaleResult(
-      transactionId: request.transactionId,
-      invoiceNumber: invoiceNumber,
-      totalAmount: expectation.total,
-      paidAmount: request.paidAmount,
-      changeAmount: changeAmount,
-      stockShortage: stockShortage,
-      reusedExisting: false,
+    updateProductCache(
+      db,
+      productId: line.productId,
+      stockQty: cost.qty,
+      stockValue: cost.stockValue,
+      costKnown: product.costKnown,
+      lastCost: product.lastCost,
+      updatedAt: createdAt,
     );
-  });
+    if (projectedWarehouseQty < 0) stockShortage = true;
+  }
+
+  insertAuditLog(
+    db,
+    ids: idGen,
+    eventType: 'sale',
+    entityType: 'transaction',
+    entityId: request.transactionId,
+    actorId: request.staffId,
+    approvedBy: null,
+    details: canonicalJson({
+      'invoice_number': invoiceNumber,
+      'total_amount': expectation.total,
+      'payment_method': request.paymentMethod,
+      'stock_shortage': stockShortage,
+    }),
+    createdAt: createdAt,
+  );
+
+  return PostSaleResult(
+    transactionId: request.transactionId,
+    invoiceNumber: invoiceNumber,
+    totalAmount: expectation.total,
+    paidAmount: request.paidAmount,
+    changeAmount: changeAmount,
+    stockShortage: stockShortage,
+    reusedExisting: false,
+  );
 }
 
 bool _sameSalePayload(

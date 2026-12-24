@@ -19,7 +19,7 @@ bagian yang bisa diuji di level domain/DB dijalankan lebih dulu lewat
 - Tes yang gagal tidak boleh meninggalkan file sementara. Pembersihan wajib
   dilakukan di `finally`.
 
-## Ringkasan lima kriteria
+## Ringkasan kriteria
 
 | ID | Kriteria | Level minimum |
 |---|---|---|
@@ -28,6 +28,15 @@ bagian yang bisa diuji di level domain/DB dijalankan lebih dulu lewat
 | AT-03 | Dua kasir/pergantian user + otorisasi void | service + DB + UI |
 | AT-04 | Restore dari `.enc`, termasuk input rusak | backup/restore + DB |
 | AT-05 | Role & PIN staf, backoff, batas jujur | crypto + service + UI |
+| AT-06 | RBAC 4 peran: kapabilitas di lapisan layanan + deny by default | service + DB + UI |
+| AT-07 | Pairing perangkat + izin peran + pencabutan (ADR `0006`) | crypto + domain/sync + DB |
+| AT-08 | Dedup impor ganda + urutan replay = nilai (vektor terkunci) | domain/sync + DB |
+| AT-09 | Batch Closing atomik + rollback saat audit gagal | domain/sync + DB |
+
+> AT-07/AT-08/AT-09 adalah target **Track Pemisahan 2 Aplikasi** (ADR `0006`),
+> bukan Bagian 8 lama. Fase A (dokumen), Fase B (skema v005 + kripto), dan Fase
+> C (mesin replay + audit ulang) selesai; AT-08/AT-09 sudah terbukti di
+> `test/domain/sync/`, sedangkan AT-07 menunggu entry point Fase D-E.
 
 ---
 
@@ -294,6 +303,201 @@ terukur. Batas keamanan dijelaskan jujur: PIN bukan enkripsi.
 
 ---
 
+## AT-06 — RBAC 4 peran (Pemilik/Admin/Gudang/Kasir)
+
+**Tujuan.** Setiap peran hanya bisa melakukan aksi yang ada di matriks
+kapabilitas, ditegakkan di lapisan layanan (bukan hanya UI), dan sesi tanpa
+staf aktif menolak semua operasi terjaga.
+
+**Prakondisi.**
+
+- Toko dengan staf `owner` (pemegang kata sandi), `admin`, `warehouse`,
+  `cashier`, semuanya aktif.
+- Kata sandi/PIN cepat untuk tes (iterasi KDF rendah), PIN owner/admin terisi.
+- Satu produk dengan stok awal dan satu gudang default.
+
+**Langkah.**
+
+1. Sesi baru dibuka dengan kata sandi. Dengan lebih dari satu staf aktif,
+   `activeStaffId`/`activeStaffRole` wajib `null`; panggil operasi terjaga
+   (produk, stok, laporan, POS) dan pastikan `DomainAuthorizationException`
+   tanpa perubahan baris.
+2. Pilih staf `cashier`; checkout berhasil dan `transactions.staff_id` =
+   kasir. Coba kelola produk/stok, laporan, cadangan, pengaturan, dan kelola
+   staf: semuanya ditolak. Daftar staf tetap boleh dibaca.
+3. Dari sesi kasir, ajukan void: PIN salah ditolak tanpa perubahan; PIN
+   owner/admin pemegang sesi diterima, `transactions.approved_by` dan
+   `audit_log.approved_by` = staf pemegang sesi (bukan kasir).
+4. Pilih staf `warehouse`; buat produk, restok, koreksi, transfer, dan baca
+   nilai persediaan berhasil. Checkout POS, void, laporan omzet, cadangan,
+   pengaturan, dan staf ditolak.
+5. Pilih staf `admin`; jual, kelola produk (tanpa hapus permanen), stok,
+   laporan, buat/ekspor/jadwalkan cadangan, profil toko, dan ganti PIN sendiri
+   berhasil. Pulihkan/pratinjau restore, retensi/hapus cadangan, ganti kata
+   sandi toko, hapus produk permanen, kelola staf, dan reset PIN staf lain
+   ditolak.
+6. Pilih staf `owner`; ulangi aksi yang ditolak Admin dan pastikan berhasil
+   (restore penuh boleh diuji terpisah memakai AT-04).
+7. Coba turunkan peran/nonaktifkan satu-satunya Pemilik aktif; wajib ditolak.
+   Coba nonaktifkan staf yang sedang bertugas; wajib ditolak.
+8. Periksa `audit_log.actor_id` untuk produk/restok/checkout memakai staf
+   aktif; jejak approval void memakai pemegang sesi.
+
+**Hasil wajib.**
+
+- Setiap aksi di luar matriks melempar `DomainAuthorizationException` sebelum
+  menulis apa pun (`snapshotDomain` tidak berubah).
+- `actor_id` penulisan = staf aktif; `approved_by` void = owner/admin pemegang
+  sesi.
+- Sesi tanpa staf aktif tidak bisa menjual/mengubah data, tetapi pemilih staf
+  masih dapat membaca daftar nama.
+- Minimal satu `owner` aktif selalu tersisa; `staff_users` tidak pernah kosong
+  dari Pemilik aktif.
+- `integrity_check = ok`; `foreign_key_check` kosong.
+
+---
+
+## AT-07 — Pairing perangkat, izin peran, dan pencabutan
+
+**Tujuan.** Hanya perangkat yang dipasangkan `O&A` boleh menyumbang peristiwa,
+jenis peristiwa wajib sesuai peran, dan pencabutan menolak paket berikutnya
+tanpa menghapus data sah.
+
+**Prakondisi.**
+
+- DB Utama dengan Pemilik/Admin, dua `paired_devices`: `KSR1`
+  (`allowed_role = 'cashier'`, gudang toko) dan `GDG1` (`allowed_role =
+  'warehouse'`, gudang utama).
+- Kunci Ed25519 masing-masing perangkat terpasang; `pairing_secret` diketahui
+  kedua sisi.
+- Paket `PSREV01` valid dari masing-masing perangkat, plus salinan yang
+  dipalsukan (signature salah, `device_code` lain, payload diubah).
+
+**Langkah.**
+
+1. Impor paket `KSR1` valid; hitung `staging_events` dan `applied_events`.
+2. Impor paket `KSR1` yang menyelipkan `purchase`/`adjustment`; impor paket
+   `GDG1` yang menyelipkan `sale`; impor `void_sale` tanpa referensi penjualan.
+3. Impor paket dengan signature salah, `device_code` tidak terdaftar, dan
+   `pairing_secret` lain.
+4. Set `paired_devices.revoked_at = R`; impor paket berisi event
+   `created_at <= R` dan paket berisi event `created_at > R`.
+5. Impor paket dengan `|created_at - received_at| > 15 menit`.
+
+**Hasil wajib.**
+
+- Paket valid: event masuk karantina dengan `device_id`/`allowed_role` benar;
+  **tidak ada** baris di `products`, `stock_movements`, `transactions`.
+- Event di luar peran: **ditolak seluruh paket** (bukan sebagian) atau masuk
+  `quarantined` dengan alasan `role_violation`; buku besar tidak berubah.
+- Signature salah / perangkat tidak dikenal / secret salah: error terdefinisi,
+  nol baris baru di `staging_*`.
+- Paket dengan `created_at <= revoked_at`: diterima. Setelah `revoked_at`:
+  `quarantined` alasan `device_revoked`, nol baris buku besar.
+- `clock_skew`: `quarantined`, tidak ikut batch sampai admin menyetujui.
+- `integrity_check = ok`; `foreign_key_check` kosong di semua jalur gagal.
+
+---
+
+## AT-08 — Dedup impor ganda dan urutan replay (vektor terkunci)
+
+**Tujuan.** Impor berkas yang sama dua kali tidak menggandakan apa pun, dan
+nilai persediaan/harga pokok ditentukan oleh **urutan waktu kejadian**, bukan
+urutan berkas tiba.
+
+**Prakondisi (vektor terkunci pemilik, 23 Des 2026).**
+
+- Konteks tanggal 23 Des 2026 (`+07:00`), gudang `wh-01`, `ADM`, `GDG` (Budi),
+  `KSR` (Siti), katalog `v10 -> v11`.
+- Indomie Goreng awal: 20 pcs, `stock_value = 60000`; satuan `pcs`
+  (`conversion_factor = 1`, harga jual 3500), `dus` (`conversion_factor = 40`,
+  harga jual 136000).
+- `02:00Z` `GDG` beli 1 dus, nota 124000.
+- `03:15Z` `GDG` barang baru Kopi Kapal Api 3 renceng, faktor **salah ketik 12**
+  lalu dikoreksi admin menjadi **10**, nota 200000.
+- `04:00Z` `KSR` jual 25 pcs (`total 87500`, bayar 100000, kembali 12500).
+- Paket `KSR` tiba lebih dulu dan diimpor **2 kali**.
+
+**Langkah.**
+
+1. Impor paket `KSR` dua kali, lalu paket `GDG`, lalu jalankan Batch Closing.
+2. Ulangi skenario yang sama dengan berkas `GDG` tiba lebih dulu; hasil wajib
+   **identik**.
+3. Regresi urutan salah: jalankan replay dengan urutan `04:00Z` lebih dulu dari
+   `02:00Z` **hanya** sebagai pembanding negatif (tidak boleh dipakai
+   produksi).
+4. Query hasil:
+
+   ```sql
+   SELECT p.qty_base ..., p.stock_value, la.last_cost FROM ...
+   SELECT SUM(qty_delta), SUM(value_delta) FROM stock_movements
+    WHERE product_id = :indomie;
+   SELECT COUNT(*) FROM applied_events WHERE event_id = 'ev-ksr-01';
+   ```
+
+**Hasil wajib.**
+
+- Indomie (`02:00Z` -> `04:00Z`): **35 pcs**, modal `divRoundHalfUp(184000 *
+  25, 60) = 76667`, `stock_value = 107333`, laba kotor `10833`.
+- Kopi Kapal Api: **30 bks**, `stock_value = 200000` persis (bukan
+  `6667 * 30 = 200010`), `last_cost = 6667`.
+- Total persediaan toko: **307333**.
+- Impor ganda: `COUNT(staging_events WHERE event_id = 'ev-ksr-01') = 1`,
+  `COUNT(applied_events ...) = 1`, dan tidak ada mutasi/transaksi ganda.
+- Urutan berkas tiba tidak memengaruhi hasil: kedua urutan menghasilkan angka
+  yang sama.
+- Pembanding negatif (urutan salah `04:00Z` -> `02:00Z`): `stock_value =
+  108500`, laba `27500` (selisih `1167` dan `16667` dari hasil wajib). Ini
+  membuktikan urutan replay adalah kebenaran nilai, bukan kosmetik.
+- Koreksi faktor `12 -> 10` diterapkan **sebelum** replay, sehingga
+  `qty_base = 3 * 10 = 30`, bukan 36.
+- `integrity_check = ok`; `foreign_key_check` kosong.
+
+---
+
+## AT-09 — Batch Closing atomik dan rollback saat audit gagal
+
+**Tujuan.** Proses Batch Closing menulis master + buku besar + audit dalam satu
+DB transaction; satu cek gagal = seluruh batch rollback tanpa jejak setengah
+jadi.
+
+**Prakondisi.**
+
+- Karantina berisi: satu `purchase` barang baru yang belum dikonfirmasi, satu
+  `sale` sah, satu `void_sale`, satu event `quarantined` (alasan valid).
+- `batch_closings` baris `open` dengan `business_date` yang sama.
+
+**Langkah.**
+
+1. Tutup buku dengan seluruh keputusan admin (konfirmasi barang baru, setujui
+   penjualan, setujui void).
+2. Setelah `COMMIT`, query: jumlah `products`, `stock_movements`,
+   `transactions`, `audit_log`, `applied_events`, `applied_events.replay_seq`,
+   `staging_events.status`, `batch_closings.status`.
+3. Ulangi dengan injeksi kegagalan berturut-turut: (a) barcode duplikat,
+   (b) `SUM(qty_delta)`/`SUM(value_delta)` tidak cocok dengan cache,
+   (c) `qty <= 0` tetapi `stock_value <> 0`, (d) `paid != total + change`.
+4. Bandingkan keadaan logis kanonik sebelum dan sesudah setiap kegagalan.
+5. Tolak satu event (karantina) lalu pastikan alasannya tidak hilang.
+
+**Hasil wajib.**
+
+- Sukses: `batch_closings.status = 'applied'` dengan `approved_by` +
+  `applied_at`; `staging_events.status = 'applied'`; `applied_events` berisi
+  seluruh `event_id` dengan `replay_seq` unik dan berurutan; `audit_log`
+  mencatat aktor penyetuju; master produk baru memakai ID sementara yang
+  dikonfirmasi; `catalog_version` naik 1.
+- Kegagalan pada langkah 3: **rollback seluruh batch**; nol baris baru di
+  `products`/`stock_movements`/`transactions`/`applied_events`;
+  `staging_events.status` kembali seperti sebelum closing; keadaan logis
+  kanonik identik dengan baseline.
+- Penolakan/karantina: baris tetap ada dengan `reject_reason` non-kosong dan
+  `audit_log`; tidak ada `DELETE` baris karantina.
+- `integrity_check = ok`; `foreign_key_check` kosong setelah sukses maupun
+  gagal.
+
+---
+
 ## AT-DB — Kontrak DB imutabilitas (tanpa UI)
 
 **Tujuan.** Membuktikan trigger skema menegakkan kontrak dokumen & log, terpisah
@@ -328,3 +532,7 @@ Setelah seluruh kasus: `COUNT` baris dokumen tidak berubah dan
 | AT-03 | status void + approver | cermin tepat | = SUM | sale/void/denied | ok |
 | AT-04 | data = sumber | = sumber | = SUM | tidak berubah saat gagal | ok |
 | AT-05 | role & approver | void hanya dengan admin | = SUM | approver tercatat | ok |
+| AT-06 | staf aktif = actor | aksi di luar matriks ditolak | = SUM | actor/approver per peran | ok |
+| AT-07 | karantina per peran | nol sampai closing | tidak berubah saat gagal | role/revoked/clock_skew | ok |
+| AT-08 | 1 event = 1 baris | 107333 / 200000 / 307333 | = SUM | urutan + dedup tercatat | ok |
+| AT-09 | master + buku besar 1 transaksi | replay_seq unik | = SUM | actor penyetuju closing | ok |

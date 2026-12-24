@@ -2,7 +2,10 @@
 library;
 
 import 'dart:math';
+import 'dart:typed_data';
 
+import 'package:kasir_app/core/crypto/kdf.dart';
+import 'package:kasir_app/core/crypto/pin_service.dart';
 import 'package:kasir_app/core/db/migrations/migrator.dart';
 import 'package:kasir_app/core/utils/clock.dart';
 import 'package:kasir_app/core/utils/id_gen.dart';
@@ -130,7 +133,7 @@ void seedDomain(Database db) {
   db.execute(
     'INSERT INTO staff_users (id, name, role, pin_hash, pin_salt, '
     'failed_attempts, locked_until, is_active, created_at, updated_at) '
-    "VALUES ('s1', 'Admin', 'admin', 'h', 's', 0, NULL, 1, ?, ?)",
+    "VALUES ('s1', 'Admin', 'owner', 'h', 's', 0, NULL, 1, ?, ?)",
     [t, t],
   );
   db.execute(
@@ -208,4 +211,49 @@ int countMovements(
           .select('SELECT COUNT(*) AS c FROM stock_movements $where', args)
           .first['c']
       as int;
+}
+
+/// PIN palsu tanpa PBKDF2 untuk tes: hash menyimpan digit PIN apa adanya,
+/// jadi verifikasi berjalan sinkron dan cepat.
+class TestPinService extends PinService {
+  const TestPinService();
+
+  static Uint8List _encoded(String pin) {
+    final out = Uint8List(kPinHashLengthBytes);
+    for (var i = 0; i < pin.length && i < out.length; i++) {
+      out[i] = pin.codeUnitAt(i);
+    }
+    return out;
+  }
+
+  @override
+  Future<PinRecord> createPin(
+    String pin, {
+    int iterations = kPbkdf2DefaultIterations,
+  }) async {
+    requireValidPinFormat(pin);
+    return PinRecord(
+      salt: List<int>.filled(kPinSaltLengthBytes, 7),
+      hash: _encoded(pin),
+    );
+  }
+
+  @override
+  Future<bool> verifyPin({
+    required String pin,
+    required PinRecord record,
+    DateTime? now,
+    int iterations = kPbkdf2DefaultIterations,
+  }) async {
+    if (!isValidPinFormat(pin)) {
+      return false;
+    }
+    final candidate = _encoded(pin);
+    for (var i = 0; i < candidate.length; i++) {
+      if (candidate[i] != record.hash[i]) {
+        return false;
+      }
+    }
+    return true;
+  }
 }

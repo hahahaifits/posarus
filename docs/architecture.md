@@ -6,8 +6,11 @@ keputusan teknis proyek. `docs/spec.md` tidak dipakai.
 
 ## 1. Prinsip
 
-- Local-first dan 100% offline. Tidak ada server, akun cloud, atau sinkronisasi
-  pada rilis ini.
+- Local-first dan offline-strict. Buku besar toko hidup hanya di aplikasi
+  `O&A` (Pemilik/Admin); aplikasi `C&W` (Kasir/Gudang) memegang katalog +
+  antrean peristiwa. Keduanya tanpa server dan tanpa akun cloud. Sinkronisasi
+  antre-peristiwa memakai berkas fisik pada fase 1 (ADR `0006`), lalu LAN
+  lokal, lalu cloud pada fase terpisah yang butuh izin jaringan + ADR baru.
 - Flutter untuk Android dan Windows. Tanpa kode native kustom milik proyek
   (tanpa C++, Kotlin, CMake, NDK). Satu-satunya pemakaian `MethodChannel` di
   Dart adalah channel resmi plugin `flutter_secure_storage` untuk probe
@@ -24,6 +27,7 @@ keputusan teknis proyek. `docs/spec.md` tidak dipakai.
 lib/
   core/
     crypto/        # KDF, HKDF, AES-256-GCM, key slot, recovery key, PIN,
+                   # Ed25519 tanda tangan perangkat + amplop PSREV01,
                    # abstraksi DeviceKeyVault (murni Dart)
     db/            # SATU-SATUNYA tempat SQL tulis; open/pragma/migrasi/audit
     errors.dart
@@ -31,9 +35,13 @@ lib/
   domain/
     backup/        # snapshot, paket .enc, manifest, restore
     queries/       # query baca khusus (lihat §4)
+    sync/          # amplop PSREV01, tanda tangan perangkat, replay +
+                   # audit ulang Batch Closing (ADR 0006, Fase C/D)
     services/      # costing + post_sale/post_purchase/post_void/...
                    # + adapter vault perangkat & state tawaran Buka Cepat
   features/        # UI per fitur; TIDAK boleh impor core/db
+  main_owner.dart  # entry point aplikasi O&A (Pemilik/Admin), DB Utama
+  main_cw.dart     # entry point aplikasi C&W (Kasir/Gudang), 2 berkas temp DB
 docs/
   architecture.md  # file ini
   rules.md
@@ -55,9 +63,11 @@ Folder `lib/domain/queries/` **didefinisikan** sebagai lapisan query baca
 ```text
 features/  ──>  domain/services/  ──>  core/db/
     │                                    ▲
-    └────────>  domain/backup/  ─────────┘
+    ├────────>  domain/backup/  ─────────┤
+    │                                    │
+    └────────>  domain/sync/  ───────────┘
                      │
-                     └────────>  core/crypto/  ──>  (tanpa UI, tanpa DB)
+                     └────────>  core/crypto/  (Ed25519, HKDF, AES-256-GCM)
 
 features/  ──>  domain/services/  ──>  core/crypto/  (DeviceKeyVault)
 features/  ──>  domain/queries/  ──>  core/db/
@@ -73,6 +83,9 @@ Aturan arah:
 - `core/db/` tidak bergantung pada `domain/` atau `features/`.
 - `domain/services/` memakai `core/db/` dan fungsi murni `costing.dart`.
 - `domain/backup/` memakai `core/crypto/` dan `core/db/`.
+- `domain/sync/` memakai `core/crypto/` (tanda tangan Ed25519 + amplop
+  `PSREV01`) dan `core/db/` (tulis karantina). Replay wajib memakai
+  `costing.dart`; aturan pembulatan tidak boleh diduplikasi.
 - `features/` hanya boleh memakai `domain/services/`, `domain/backup/`, dan
   `domain/queries/`. `features/` **dilarang** mengimpor `core/db/` langsung.
 - Semua SQL tulis berada di `core/db/`. SQL baca laporan boleh di
@@ -94,6 +107,16 @@ Skema lengkap ada di `docs/schema_v2.sql`; ringkasannya di
    nilai persediaan.
 3. **Dokumen** — `transactions`, `transaction_items`, `stock_transfers`,
    `stock_transfer_items`, `audit_log`.
+4. **Karantina (Track Pemisahan 2 Aplikasi, ADR `0006`)** — `staging_events` +
+   `staging_event_lines`, `staging_products` + `staging_product_units`,
+   `temp_entity_aliases`, `applied_events`, `paired_devices`,
+   `batch_closings`. Paket `C&W` hanya boleh menulis ke lapisan ini. Buku besar
+   dan master resmi ditulis oleh prosedur Batch Closing dalam **satu** DB
+   transaction, setelah audit ulang. DDL v005 sudah masuk migrator (Fase B),
+   mesin replay/audit/rollback ada di `lib/domain/sync/` (Fase C), berkas temp
+   + POS offline `C&W` ada sejak Fase D, Menu Audit/Tutup Buku `O&A` sejak Fase
+   E, dan pairing perangkat + dua entry point (`main_owner.dart`, `main_cw.dart`)
+   sejak Fase F. Sisa Fase F: `flutter build` dua aplikasi + uji fisik.
 
 Cache turunan:
 
@@ -120,6 +143,29 @@ menjalankan audit ini sebelum snapshot.
 Setiap fungsi `post_*` menerima koneksi/transaksi yang sudah dibuka oleh
 pemanggil. Fungsi tidak membuka koneksi sendiri dan tidak memanggil UI.
 
+### 5.1 Peran dan kapabilitas (RBAC)
+
+- `staff_users.role` memakai token `owner`, `admin`, `warehouse`, `cashier`
+  (label UI: Pemilik, Admin, Gudang, Kasir). Sumber kebenaran matriks ada di
+  `lib/domain/services/staff_roles.dart`.
+- `AppSession` menyimpan `activeStaffId`/`activeStaffName`/`activeStaffRole`.
+  Bila tepat satu staf aktif, sesi langsung memilihnya; bila dua atau lebih,
+  staf aktif `null` sampai pengguna memilih. `adminStaffId` tetap menandai
+  pemegang DEK (kata sandi/recovery/Buka Cepat) dan dipakai untuk aksi yang
+  diotorisasi PIN owner/admin, seperti persetujuan void.
+- `requireCapability(session, capability)` di
+  `lib/domain/services/session_guard.dart` menolak dengan
+  `DomainAuthorizationException` bila belum ada staf aktif atau peran tidak
+  berwenang (deny by default). Guard dipanggil di `PosService`,
+  `ProductService`, `StockService`, `ReportsService`, `StoreSettingsService`,
+  `StoreBackupService`, `StaffDirectoryService`, dan `AuditService`.
+- `StaffDirectoryService` mengelola staf/peran/PIN khusus Pemilik, menjaga
+  minimal satu Pemilik aktif, dan mencegah staf menonaktifkan dirinya sendiri
+  saat bertugas.
+- DEK tetap hanya di RAM dan tidak pernah diturunkan dari PIN staf. PIN adalah
+  otorisasi UI + jejak audit. Rincian keputusan di
+  `docs/adr/0005-rbac-4-beranda.md`.
+
 ## 6. Arsitektur kripto
 
 ### 6.1 Primitif dan file metadata
@@ -139,7 +185,7 @@ pemanggil. Fungsi tidak membuka koneksi sendiri dan tidak memanggil UI.
 
 ### 6.2 Key slot
 
-`auth_meta.json` mendukung dua slot:
+`auth_meta.json` mendukung dua slot pada format v1:
 
 - `admin` — dibuka dengan password admin.
 - `recovery` — dibuka dengan recovery key acak yang ditampilkan sekali saat
@@ -148,6 +194,15 @@ pemanggil. Fungsi tidak membuka koneksi sendiri dan tidak memanggil UI.
 Kedua slot membungkus DEK yang sama. Menghapus/mengganti salah satu slot tidak
 mengubah data. Verifikasi password = proses unwrap slot `admin`; tag GCM gagal
 berarti password salah. Tidak ada `password_hash` Bcrypt terpisah.
+
+**Format v2 (ADR `0006`, Fase B):** `schema_version: 2` berisi **daftar slot**
+(satu slot per akun pembuka DEK: Pemilik, Admin) + slot `recovery`. Semua slot
+membungkus DEK yang sama dengan parameter KDF/HKDF/AES-GCM yang identik.
+Batas jujur: Admin memegang slot pembuka DEK yang sama, sehingga pembatasan
+fitur khusus Pemilik tetap RBAC + `audit_log`, bukan batas kriptografis.
+`PRAGMA rekey` dipisah dari ganti kredensial: ganti kata sandi hanya membungkus
+ulang slot akun itu, sedangkan rekey adalah aksi eksplisit Pemilik
+("Putar Kunci Data") yang membungkus ulang semua slot.
 
 ### 6.3 `PRAGMA rekey` dan pencabutan backup lama
 
@@ -310,6 +365,9 @@ dan cloud sync.
   `foreign_keys`, lalu `PRAGMA foreign_key_check`.
 - Migrasi dan perubahan skema harus memperbarui `docs/schema_v2.sql` dan
   `docs/schema_v2.md` dalam commit yang sama.
+- Berkas temp `C&W` (`cashier.db`, `warehouse.db`) punya jalur skema sendiri di
+  `lib/core/db/temp/` dengan `PRAGMA user_version` terpisah; `docs/schema_v2.sql`
+  tetap sumber utama **DB Utama** saja.
 
 ## 10. Fitur/modul yang ditunda
 
@@ -321,7 +379,10 @@ Ditunda sampai keputusan baru; jangan dikerjakan diam-diam:
 - Windows Hello dan Buka Cepat di luar Android. `os_keystore` **sudah
   diimplementasikan** sebagai Opsi C terbatas Android (`DeviceKeyVault`, lihat
   §6.5), bukan lagi slot `auth_meta.json`.
-- Sinkronisasi server dan multi-perangkat.
+- Cloud sync (fase lanjut ADR `0006`): butuh izin `INTERNET` + notifikasi
+  otomatis, sehingga wajib ADR baru + revisi `threat_model.md` saat itu.
+- Mode LAN lokal antar-perangkat (fase 2 ADR `0006`), setelah transport berkas
+  terbukti di tes.
 - Utang/piutang, retur, dan UI `customers` (tabelnya sudah ada).
 - `catalog_templates`.
 - Argon2id dan distribusi Play Store.
@@ -339,3 +400,17 @@ Ditunda sampai keputusan baru; jangan dikerjakan diam-diam:
   sehingga login selalu memakai PBKDF2 600.000.
 - Perlindungan terhadap malware/perangkat yang sudah di-root di luar lingkup
   aplikasi.
+- Aplikasi `C&W` tidak pernah memegang DEK DB Utama, `stock_value`/`last_cost`,
+  laba, laporan omzet, cadangan `.enc`, atau Pengaturan toko. Nilai persediaan
+  hanya ada di perangkat `O&A`.
+- Satu perangkat `C&W` boleh memegang dua berkas temp DB (kasir dan gudang)
+  dengan akun terpisah; berkas kasir tidak pernah memuat harga beli/modal.
+  Pemisahan ini adalah batas berkas + akun, bukan batas kriptografis terhadap
+  pemegang perangkat.
+- Pencabutan perangkat (`paired_devices.revoked_at`) hanya menolak impor paket
+  berikutnya; tanpa jaringan ia tidak menghentikan perangkat yang sudah diputus.
+- Selama Admin memegang slot pembuka DEK DB Utama yang sama, pembatasan fitur
+  khusus Pemilik adalah RBAC + `audit_log`, bukan batas kriptografis.
+- Kasir dapat membatalkan penjualan hari itu dengan PIN sendiri (ADR `0006`
+  §8); kontrolnya adalah jejak audit + konfirmasi admin saat closing, bukan
+  pencegahan seketika.

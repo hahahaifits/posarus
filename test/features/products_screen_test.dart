@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kasir_app/domain/services/app_bootstrap.dart';
 import 'package:kasir_app/domain/services/product_service.dart';
+import 'package:kasir_app/domain/services/staff_directory_service.dart';
+import 'package:kasir_app/domain/services/staff_roles.dart';
 import 'package:kasir_app/features/products/products_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -101,5 +103,88 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.textContaining('Barcode sudah dipakai'), findsOneWidget);
+  });
+
+  Future<String> createDeletableProduct() async {
+    ProductService(session: setup.session).createProduct(
+      const CreateProductRequest(
+        name: 'Produk Hapus',
+        units: [
+          ProductUnitInput(
+            name: 'pcs',
+            conversionFactor: 1,
+            isBaseUnit: true,
+            sellPrice: 5000,
+          ),
+        ],
+      ),
+    );
+    return ProductService(session: setup.session)
+        .listProducts()
+        .firstWhere((row) => row.name == 'Produk Hapus')
+        .id;
+  }
+
+  testWidgets('Admin tidak melihat hapus produk permanen', (
+    WidgetTester tester,
+  ) async {
+    useTallViewport(tester);
+    await createDeletableProduct();
+    final directory = StaffDirectoryService(session: setup.session);
+    final admin = await directory.createStaff(
+      name: 'Rina',
+      role: StaffRole.admin,
+    );
+    setup.session.activateStaff(staffId: admin.id);
+
+    await tester.pumpWidget(
+      MaterialApp(home: ProductsScreen(session: setup.session)),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Produk Hapus'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('product-name')), findsOneWidget);
+    expect(find.byKey(const Key('delete-product')), findsNothing);
+    expect(find.text('Hapus Produk'), findsNothing);
+  });
+
+  testWidgets('Gudang tidak melihat hapus produk permanen', (
+    WidgetTester tester,
+  ) async {
+    useTallViewport(tester);
+    await createDeletableProduct();
+    final directory = StaffDirectoryService(session: setup.session);
+    final gudang = await directory.createStaff(
+      name: 'Gudang Pagi',
+      role: StaffRole.warehouse,
+    );
+    setup.session.activateStaff(staffId: gudang.id);
+
+    await tester.pumpWidget(
+      MaterialApp(home: ProductsScreen(session: setup.session)),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Produk Hapus'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('delete-product')), findsNothing);
+  });
+
+  testWidgets('Pemilik tetap melihat hapus produk permanen', (
+    WidgetTester tester,
+  ) async {
+    useTallViewport(tester);
+    await createDeletableProduct();
+
+    await tester.pumpWidget(
+      MaterialApp(home: ProductsScreen(session: setup.session)),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Produk Hapus'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('delete-product')), findsOneWidget);
+    expect(find.text('Hapus Produk'), findsOneWidget);
   });
 }

@@ -100,6 +100,43 @@ void main() {
   });
 
   test(
+    'login kata sandi tidak menulis ulang entri vault bila binding cocok',
+    () async {
+      await bootstrap.setDeviceVaultEnabled(enabled: true);
+      setup.session.lock();
+
+      final first = await bootstrap.unlockWithPassword(
+        paths: paths,
+        password: 'password-uji-123',
+      );
+      expect(vault.storeCount, 1);
+      expect(await vault.hasEntry(), isTrue);
+      first.lock();
+
+      // Login kata sandi berikutnya dengan entri + fingerprint yang sama:
+      // tidak ada prompt/penulisan ulang.
+      final second = await bootstrap.unlockWithPassword(
+        paths: paths,
+        password: 'password-uji-123',
+      );
+      expect(vault.storeCount, 1);
+      expect(await vault.hasEntry(), isTrue);
+      expect(await vault.storedBinding(), vault.binding);
+      second.lock();
+
+      // Fingerprint berbeda (mis. auth_meta berubah dari luar alur): entri
+      // lama tidak cocok, jadi DEK ditulis ulang.
+      vault.binding = 'c' * 64;
+      final third = await bootstrap.unlockWithPassword(
+        paths: paths,
+        password: 'password-uji-123',
+      );
+      expect(vault.storeCount, 2);
+      third.lock();
+    },
+  );
+
+  test(
     'fingerprint tidak cocok menghapus entri lalu kembali ke password',
     () async {
       await bootstrap.setDeviceVaultEnabled(enabled: true);

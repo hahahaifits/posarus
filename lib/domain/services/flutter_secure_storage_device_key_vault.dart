@@ -63,19 +63,22 @@ const AndroidOptions kDeviceVaultMetadataAndroidOptions = AndroidOptions(
   storageNamespace: kDeviceVaultMetadataNamespace,
 );
 
-/// Opsi Android khusus **memeriksa/menghapus** entri lama tanpa prompt.
+/// Opsi Android khusus **memeriksa/menghapus** entri lama.
 ///
-/// Namespace dan algoritma kuncinya sama dengan [kDeviceVaultAndroidOptions]
-/// (jadi tidak memicu migrasi algoritma), tetapi `enforceBiometrics: false`.
-/// Di plugin 11.2.0 `initializeStorageCipher()` hanya memanggil
-/// `authenticateUser()` bila `requireBiometricsPerOperation` mati; dengan
-/// `requireBiometricsPerOperation: true` inisialisasi cukup mengecek
-/// ketersediaan lalu `delete()`/`containsKey()` berjalan tanpa menyentuh data
-/// terenkripsi. Opsi ini **tidak pernah** dipakai untuk `store`/`read`, jadi
-/// penegakan biometrik pada DEK tidak berubah.
+/// Nilainya **identik** dengan [kDeviceVaultAndroidOptions], termasuk
+/// `enforceBiometrics` dan `requireBiometricsPerOperation` penuh. Plugin
+/// 11.2.0 menyimpan satu instance `FlutterSecureStorage` per
+/// namespace+key-prefix, lalu `initialize()` **early-return** setelah instance
+/// itu punya `preferences != null` dan tidak pernah memperbarui `config`-nya.
+/// Artinya opsi dari operasi pertama pada namespace itu menang untuk seluruh
+/// proses. Bila `clear()` memakai `enforceBiometrics: false`, `store()`/`read()`
+/// berikutnya ikut melemah. Karena `containsKey()`/`delete()` hanya membaca
+/// daftar kunci SharedPreferences (tidak mendekripsi nilai), opsi penuh tetap
+/// **tidak** memunculkan `BiometricPrompt` di sini. Penjaga penanda presence
+/// menjaga instalasi baru agar namespace biometrik tidak disentuh sama sekali.
 const AndroidOptions kDeviceVaultClearAndroidOptions = AndroidOptions.biometric(
   resetOnError: true,
-  enforceBiometrics: false,
+  enforceBiometrics: true,
   requireBiometricsPerOperation: true,
   requireBiometricConfirmation: true,
   biometricType: AndroidBiometricType.biometricOrDeviceCredential,
@@ -334,13 +337,14 @@ class FlutterSecureStorageDeviceKeyVault implements DeviceKeyVault {
       // di tengah jalan, sisa upaya tetap bisa dibersihkan pada percobaan
       // berikutnya tanpa memicu `BiometricPrompt`.
       await _writePresenceMarker();
+      await _writeBindingMarker(binding);
       await _storage.write(
         key: kDeviceVaultEntryKey,
         value: record.toJsonString(),
         aOptions: kDeviceVaultAndroidOptions,
       );
     } on Object catch (error) {
-      await _clearPresenceMarker();
+      await _clearMarkers();
       if (_isUserCancelled(error)) {
         throw const DeviceVaultCancelledException(
           'Permintaan biometrik dibatalkan.',
@@ -361,8 +365,17 @@ class FlutterSecureStorageDeviceKeyVault implements DeviceKeyVault {
     aOptions: kDeviceVaultMetadataAndroidOptions,
   );
 
-  /// Menghapus penanda; kegagalan diabaikan karena hanya penanda optimasi.
-  Future<void> _clearPresenceMarker() async {
+  /// Menyimpan fingerprint pengikat di metadata agar login berikutnya bisa
+  /// membandingkannya tanpa membuka entri DEK.
+  Future<void> _writeBindingMarker(String binding) => _metadataStorage.write(
+    key: kDeviceVaultBindingKey,
+    value: binding,
+    aOptions: kDeviceVaultMetadataAndroidOptions,
+  );
+
+  /// Menghapus penanda presence dan fingerprint; kegagalan diabaikan karena
+  /// keduanya hanya metadata optimasi.
+  Future<void> _clearMarkers() async {
     try {
       await _metadataStorage.delete(
         key: kDeviceVaultPresenceKey,
@@ -371,6 +384,32 @@ class FlutterSecureStorageDeviceKeyVault implements DeviceKeyVault {
     } on Object {
       // Best effort: penanda yang tersisa hanya membuat `clear()` berikutnya
       // memeriksa namespace biometrik (tetap tanpa prompt).
+    }
+    try {
+      await _metadataStorage.delete(
+        key: kDeviceVaultBindingKey,
+        aOptions: kDeviceVaultMetadataAndroidOptions,
+      );
+    } on Object {
+      // Best effort: fingerprint basi tidak dipakai karena `hasEntry()` tetap
+      // diperiksa lebih dulu oleh pemanggil.
+    }
+  }
+
+  @override
+  Future<String?> storedBinding() async {
+    if (!await isSupported()) {
+      return null;
+    }
+    try {
+      return await _metadataStorage.read(
+        key: kDeviceVaultBindingKey,
+        aOptions: kDeviceVaultMetadataAndroidOptions,
+      );
+    } on Object {
+      // Metadata optimasi yang gagal dibaca membuat pemanggil menulis ulang
+      // entri; itu aman dan tidak membuka data rahasia.
+      return null;
     }
   }
 
@@ -430,8 +469,11 @@ class FlutterSecureStorageDeviceKeyVault implements DeviceKeyVault {
       if (!wasStored) {
         return;
       }
-      // Pemeriksaan entri memakai opsi non-enforcing dengan namespace dan
-      // algoritma yang sama, sehingga plugin tidak meminta autentikasi.
+      // Pemeriksaan/penghapusan memakai opsi **penuh** (identik dengan operasi
+      // normal) karena plugin menyimpan konfigurasi dari operasi pertama per
+      // namespace. `containsKey`/`delete` tidak mendekripsi nilai, jadi tidak
+      // memunculkan `BiometricPrompt`, tetapi konfigurasi namespace tidak
+      // pernah melemah untuk `store()`/`read()` berikutnya.
       final exists = await _storage.containsKey(
         key: kDeviceVaultEntryKey,
         aOptions: kDeviceVaultClearAndroidOptions,
@@ -442,7 +484,7 @@ class FlutterSecureStorageDeviceKeyVault implements DeviceKeyVault {
           aOptions: kDeviceVaultClearAndroidOptions,
         );
       }
-      await _clearPresenceMarker();
+      await _clearMarkers();
     } on Object {
       // Pembersihan best effort: entri yang gagal dihapus tidak boleh
       // membuat login kata sandi admin ikut gagal. Entri tidak akan dipakai

@@ -143,7 +143,7 @@ void main() {
     await tester.tap(find.text('Lanjut'));
     await tester.pumpAndSettle();
 
-    expect(find.text('PIN Admin'), findsOneWidget);
+    expect(find.text('PIN Pemilik'), findsOneWidget);
     await tester.enterText(find.byType(TextField).last, '1234');
     await tester.tap(find.text('Setujui'));
     await tester.pumpAndSettle();

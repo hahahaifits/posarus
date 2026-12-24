@@ -230,6 +230,7 @@ class BackupController extends ChangeNotifier {
     adminPassword: adminPassword,
     recoveryKey: recoveryKey,
     paths: paths,
+    session: session,
   );
 
   /// Menjalankan restore (sesi akan ditutup).

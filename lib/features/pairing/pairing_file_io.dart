@@ -1,0 +1,263 @@
+/// Baca/tulis berkas pasangan perangkat `PSRPAIR1`/`PSRPAIR2`.
+///
+/// Abstraksi [PairingFileIo] dipisahkan dari plugin `file_selector` supaya
+/// widget test tidak memanggil channel platform asli. Batas ukuran berkas sama
+/// dengan `lib/core/crypto/pairing_envelope.dart` (256 KiB).
+library;
+
+import 'dart:io';
+
+import 'package:file_selector/file_selector.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_file_dialog/flutter_file_dialog.dart';
+
+import '../../core/crypto/pairing_envelope.dart';
+
+/// Ekstensi berkas pasangan perangkat.
+const String kPairingFileExtension = '.pair';
+
+/// Pesan penolakan berkas pasangan yang terlalu besar.
+const String kPairingFileTooLargeMessage =
+    'Ukuran berkas pasangan melebihi 256 KiB. Pilih berkas lain.';
+
+/// Pesan kegagalan baca berkas pasangan.
+const String kPairingFileReadFailedMessage =
+    'Berkas pasangan tidak dapat dibaca. Coba lagi.';
+
+/// Pesan kegagalan simpan berkas pasangan.
+const String kPairingFileWriteFailedMessage =
+    'Berkas pasangan tidak dapat disimpan. Coba lokasi lain.';
+
+/// Kesalahan berkas pasangan dengan pesan ramah untuk UI.
+class PairingFileIoException implements Exception {
+  const PairingFileIoException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+/// Berkas undangan yang sudah dibaca ke memori.
+final class PickedPairingFile {
+  const PickedPairingFile({required this.name, required this.bytes});
+
+  /// Nama berkas untuk ditampilkan (bukan path sementara).
+  final String name;
+
+  /// Isi berkas; pemanggil wajib menyalin bila perlu.
+  final Uint8List bytes;
+}
+
+/// Sumber berkas pasangan yang dapat diganti palsu di widget test.
+abstract class PairingFileIo {
+  /// Membuka dialog berkas untuk undangan/balasan.
+  ///
+  /// Mengembalikan `null` bila pengguna membatalkan dialog.
+  Future<PickedPairingFile?> pickPairingFile();
+
+  /// Membuka dialog simpan dan menulis [bytes] ke lokasi pilihan pengguna.
+  ///
+  /// Mengembalikan path yang ditampilkan ke pengguna, atau `null` bila batal.
+  Future<String?> savePairingFile({
+    required String suggestedName,
+    required Uint8List bytes,
+  });
+}
+
+/// Implementasi nyata memakai `file_selector` (SAF Android / dialog Windows).
+class PlatformPairingFileIo implements PairingFileIo {
+  PlatformPairingFileIo({
+    this.platform,
+    Future<XFile?> Function(List<XTypeGroup> acceptedTypeGroups)? openFile,
+    Future<FileSaveLocation?> Function({
+      String? suggestedName,
+      String? confirmButtonText,
+      List<XTypeGroup>? acceptedTypeGroups,
+      String? initialDirectory,
+    })?
+    saveLocation,
+    Future<String?> Function(SaveFileDialogParams params)? androidSaveFile,
+  }) : _openFile = openFile ?? _openWithPlugin,
+       _saveLocation = saveLocation ?? _saveWithPlugin,
+       _androidSaveFile = androidSaveFile ?? _saveWithAndroidDialog;
+
+  final TargetPlatform? platform;
+
+  final Future<XFile?> Function(List<XTypeGroup> acceptedTypeGroups) _openFile;
+
+  final Future<FileSaveLocation?> Function({
+    String? suggestedName,
+    String? confirmButtonText,
+    List<XTypeGroup>? acceptedTypeGroups,
+    String? initialDirectory,
+  })
+  _saveLocation;
+
+  /// Android memakai `flutter_file_dialog` karena `getSaveLocation`
+  /// mengembalikan URI `content://` yang tidak bisa ditulis `dart:io`.
+  final Future<String?> Function(SaveFileDialogParams params) _androidSaveFile;
+
+  static Future<XFile?> _openWithPlugin(List<XTypeGroup> groups) =>
+      openFile(acceptedTypeGroups: groups);
+
+  static Future<FileSaveLocation?> _saveWithPlugin({
+    String? suggestedName,
+    String? confirmButtonText,
+    List<XTypeGroup>? acceptedTypeGroups,
+    String? initialDirectory,
+  }) => getSaveLocation(
+    suggestedName: suggestedName,
+    confirmButtonText: confirmButtonText,
+    acceptedTypeGroups: acceptedTypeGroups ?? const <XTypeGroup>[],
+    initialDirectory: initialDirectory,
+  );
+
+  static Future<String?> _saveWithAndroidDialog(
+    SaveFileDialogParams params,
+  ) => FlutterFileDialog.saveFile(params: params);
+
+  @override
+  Future<PickedPairingFile?> pickPairingFile() async {
+    final XFile? selected;
+    try {
+      selected = await _openFile(<XTypeGroup>[
+        pairingFileTypeGroup(platform ?? defaultTargetPlatform),
+      ]);
+    } on Object {
+      throw const PairingFileIoException(kPairingFileReadFailedMessage);
+    }
+    if (selected == null) {
+      return null;
+    }
+    final Uint8List bytes;
+    try {
+      bytes = await selected.readAsBytes();
+    } on Object {
+      throw const PairingFileIoException(kPairingFileReadFailedMessage);
+    }
+    if (bytes.length > kPairingMaxFileBytes) {
+      throw const PairingFileIoException(kPairingFileTooLargeMessage);
+    }
+    if (bytes.isEmpty) {
+      throw const PairingFileIoException(kPairingFileReadFailedMessage);
+    }
+    return PickedPairingFile(
+      name: pairingPickedDisplayName(selected.name, fallback: selected.path),
+      bytes: bytes,
+    );
+  }
+
+  @override
+  Future<String?> savePairingFile({
+    required String suggestedName,
+    required Uint8List bytes,
+  }) async {
+    if ((platform ?? defaultTargetPlatform) == TargetPlatform.android) {
+      final String? saved;
+      try {
+        saved = await _androidSaveFile(
+          SaveFileDialogParams(
+            data: bytes,
+            fileName: suggestedName,
+            mimeTypesFilter: const <String>['application/octet-stream'],
+          ),
+        );
+      } on Object {
+        throw const PairingFileIoException(kPairingFileWriteFailedMessage);
+      }
+      if (saved == null) {
+        return null;
+      }
+      return pairingSavedLocation(saved, fallback: suggestedName);
+    }
+    final FileSaveLocation? location;
+    try {
+      location = await _saveLocation(
+        suggestedName: suggestedName,
+        confirmButtonText: 'Simpan berkas',
+        acceptedTypeGroups: <XTypeGroup>[
+          pairingFileTypeGroup(platform ?? defaultTargetPlatform),
+        ],
+      );
+    } on Object {
+      throw const PairingFileIoException(kPairingFileWriteFailedMessage);
+    }
+    if (location == null) {
+      return null;
+    }
+    try {
+      final file = File(location.path);
+      await file.writeAsBytes(bytes, flush: true);
+      return location.path;
+    } on FileSystemException {
+      throw const PairingFileIoException(kPairingFileWriteFailedMessage);
+    } on Object {
+      throw const PairingFileIoException(kPairingFileWriteFailedMessage);
+    }
+  }
+}
+
+/// Filter berkas pasangan sesuai platform.
+@visibleForTesting
+XTypeGroup pairingFileTypeGroup(TargetPlatform platform) {
+  if (platform == TargetPlatform.android) {
+    return const XTypeGroup(
+      label: 'Berkas pasangan Posarus',
+      mimeTypes: <String>['*/*'],
+    );
+  }
+  return const XTypeGroup(
+    label: 'Berkas pasangan Posarus',
+    extensions: <String>['pair'],
+  );
+}
+
+/// Nama berkas yang layak ditampilkan; Android SAF memberi URI, bukan nama.
+@visibleForTesting
+String pairingPickedDisplayName(String name, {String fallback = ''}) {
+  final trimmed = name.trim();
+  if (trimmed.isEmpty) {
+    return fallback;
+  }
+  return trimmed.split(RegExp(r'[\\/]')).last;
+}
+
+/// Lokasi ramah dari hasil dialog simpan Android.
+///
+/// `flutter_file_dialog` mengembalikan URI seperti
+/// `/document/primary:Download/posarus-balasan-TEST.pair`; yang ditampilkan
+/// cukup bagian setelah `primary:`. Bila bentuknya tidak dikenal, nama berkas
+/// saran dipakai supaya UI tidak menampilkan URI mentah.
+@visibleForTesting
+String pairingSavedLocation(String returned, {required String fallback}) {
+  final trimmed = returned.trim();
+  if (trimmed.isEmpty) {
+    return fallback;
+  }
+  var value = trimmed;
+  final cut = value.indexOf(RegExp(r'[?#]'));
+  if (cut >= 0) {
+    value = value.substring(0, cut);
+  }
+  final primary = value.indexOf('primary:');
+  if (primary >= 0) {
+    value = value.substring(primary + 'primary:'.length);
+  } else if (value.contains('://')) {
+    return fallback;
+  }
+  if (value.contains('%')) {
+    try {
+      value = Uri.decodeComponent(value);
+    } on Object {
+      // Biarkan teks apa adanya bila bukan percent-encoding yang sah.
+    }
+  }
+  final segments = value.split(RegExp(r'[\\/]'));
+  final name = segments.isEmpty ? '' : segments.last.trim();
+  if (name.isEmpty || name.contains(':')) {
+    return fallback;
+  }
+  final folder = segments.length > 1 ? segments[segments.length - 2].trim() : '';
+  return folder.isEmpty || folder.contains(':') ? name : '$folder/$name';
+}
