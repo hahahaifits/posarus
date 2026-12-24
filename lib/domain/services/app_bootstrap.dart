@@ -37,7 +37,7 @@ import 'staff_roles.dart';
 
 /// Versi aplikasi yang ditampilkan di Pengaturan dan ditulis ke manifest
 /// cadangan/diagnostik. Ubah bersama `version:` di `pubspec.yaml`.
-const String kAppVersion = '1.0.0';
+const String kAppVersion = '1.1.0';
 
 /// Nama file metadata kunci.
 const String kAuthMetaFileName = 'auth_meta.json';
