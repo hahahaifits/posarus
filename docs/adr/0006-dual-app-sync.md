@@ -92,6 +92,19 @@ kasir/gudang hanya memegang katalog + antrean peristiwa.
      `pairing_secret` di `local_settings` (SQLCipher, DEK perangkat) karena
      perangkat harus menyegel `PSREV01` saat masih offline; DB Utama tetap
      pemilik otoritatif dan salinan temp tidak pernah dikirim ke perangkat lain.
+- **Kunci tanda tangan instalasi `O&A` (25 Des 2026).** `O&A` membuat satu
+  pasangan kunci Ed25519 per instalasi (seed 32 byte di
+  `flutter_secure_storage` dengan kunci penyimpanan sendiri, terpisah dari
+  seed perangkat `C&W`) dan menampilkan sidik jarinya di Pengaturan -> Info
+  Sistem. Undangan `PSRPAIR1` membawa `owner_sign_public_key` (64 hex huruf
+  kecil, **opsional**; undangan lama tanpa field tetap terbaca dan
+  `format_version` tetap `1`). `C&W` menyimpannya di
+  `local_settings.owner_sign_public_key` saat pairing, dan menghapusnya bila
+  undangan baru tidak membawanya. Paket katalog balik ditandatangani kunci
+  instalasi ini; `C&W` tanpa kunci tersimpan menolak impor katalog dan harus
+  dipasangkan ulang. Restore/instal ulang `O&A` membuat kunci baru, jadi
+  setiap `C&W` wajib dipasangkan ulang: itu **rotasi kunci terencana**, bukan
+  bug.
 - `device_code` wajib unik antar-`paired_devices` **dan** terhadap
   `settings.device_code` perangkat `O&A` (validasi domain, bukan `CHECK` lintas
   tabel).
@@ -196,6 +209,20 @@ Paket `C&W` **tidak pernah** menulis langsung ke `products`, `product_units`,
   koreksi admin diterapkan (mis. faktor `12` -> `10` mengubah `qty_base`).
 - Registry ringan `sent_events(event_id, closing_id, sent_at)` **tanpa uang**
   tetap disimpan di perangkat untuk idempotensi kirim ulang.
+
+**Implementasi paket katalog balik (25 Des 2026).** Paket kembali memakai
+amplop `PSREV01` yang sama, **tanpa perubahan header atau `format_version`**:
+field `device_id`/`device_code`/`allowed_role`/`warehouse_id` diisi identitas
+perangkat `C&W` **penerima**, isi dienkripsi dengan `pairing_secret` perangkat
+itu, dan tanda tangan memakai kunci instalasi `O&A` (§2). Karena itu `C&W`
+menolak paket yang ditujukan ke perangkat/peran lain, dan verifikasi tanda
+tangan memakai `owner_sign_public_key` yang tersimpan saat pairing. Paket yang
+membawa `catalog_version` lebih lama dari berkas temp ditolak agar katalog
+tidak mundur. `sent_events` ditulis idempoten (PK `event_id`) sehingga impor
+ulang berkas yang sama tidak bentrok; antrean `pending_events` baru dipangkas
+setelah katalog benar-benar diterapkan. Nama berkas yang disarankan:
+`posarus-katalog-<device_code>-<business_date>.enc`; jenis berkas tetap
+ditentukan header, bukan ekstensi.
 
 ### 8. Void dua langkah (Q5)
 

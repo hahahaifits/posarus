@@ -10,6 +10,7 @@ import 'dart:typed_data';
 
 import 'package:sqlite3/sqlite3.dart';
 
+import '../../core/crypto/device_signing.dart';
 import '../../core/crypto/pairing_envelope.dart';
 import '../../core/crypto/pin_service.dart';
 import '../../core/errors.dart';
@@ -18,11 +19,13 @@ import '../../core/utils/id_gen.dart';
 import '../queries/audit_queries.dart';
 import '../queries/product_queries.dart';
 import '../sync/batch_closing.dart';
+import '../sync/catalog_sync.dart';
 import '../sync/pairing.dart';
 import '../sync/sync_errors.dart';
 import '../sync/sync_import.dart';
 import 'app_bootstrap.dart';
 import 'domain_errors.dart';
+import 'owner_signing_service.dart';
 import 'session_guard.dart';
 import 'staff_roles.dart';
 
@@ -147,6 +150,7 @@ final class DeviceInvitationSummary {
     required this.fileBytes,
     required this.staffNames,
     required this.sessionTimeoutMinutes,
+    required this.ownerSignPublicKeyHex,
   });
 
   final String deviceId;
@@ -164,6 +168,9 @@ final class DeviceInvitationSummary {
 
   /// Batas sesi `C&W` yang dibawa undangan (menit).
   final int sessionTimeoutMinutes;
+
+  /// Kunci publik Ed25519 instalasi `O&A` yang dibawa undangan.
+  final String? ownerSignPublicKeyHex;
 }
 
 /// Hasil impor berkas balasan `PSRPAIR2` (versi UI).
@@ -214,12 +221,57 @@ final class DeviceDeletionSummary {
   final String deletedAt;
 }
 
+/// Satu hari kerja `applied` yang siap dikirim balik ke perangkat (versi UI).
+final class CatalogReturnDaySummary {
+  const CatalogReturnDaySummary({
+    required this.closingId,
+    required this.businessDate,
+    required this.appliedAt,
+    required this.eventCount,
+  });
+
+  final String closingId;
+  final String businessDate;
+  final String appliedAt;
+
+  /// Jumlah peristiwa perangkat itu yang diterapkan di batch ini.
+  final int eventCount;
+}
+
+/// Paket katalog balik `O&A -> C&W` (versi UI).
+final class CatalogPacketSummary {
+  const CatalogPacketSummary({
+    required this.deviceCode,
+    required this.businessDate,
+    required this.eventCount,
+    required this.fileBytes,
+    required this.fileName,
+  });
+
+  /// Kode perangkat tujuan.
+  final String deviceCode;
+
+  /// Hari kerja batch yang dikirim.
+  final String businessDate;
+
+  /// Jumlah peristiwa perangkat itu yang diterima batch ini.
+  final int eventCount;
+
+  /// Amplop `PSREV01` bertanda tangan kunci instalasi `O&A`.
+  final Uint8List fileBytes;
+
+  /// Nama berkas saran (`.enc`).
+  final String fileName;
+}
+
 class AuditService {
   AuditService({
     required this.session,
     this.clock,
     this.pinService = const PinService(),
-  });
+    OwnerSigningService? ownerSigning,
+    this.appVersion = kAppVersion,
+  }) : ownerSigning = ownerSigning ?? OwnerSigningService();
 
   final AppSession session;
 
@@ -228,6 +280,12 @@ class AuditService {
 
   /// Pembuat verifier PIN pairing; tes memakai varian cepat.
   final PinService pinService;
+
+  /// Identitas tanda tangan instalasi `O&A` (dapat diinjeksi di tes).
+  final OwnerSigningService ownerSigning;
+
+  /// Versi aplikasi yang dicatat di paket katalog balik.
+  final String appVersion;
 
   Database get _db => session.database;
 
@@ -298,6 +356,12 @@ class AuditService {
     String? deviceLabel,
   }) async {
     requireCapability(session, Capability.auditBatchClosing);
+    final OwnerSigningIdentity owner;
+    try {
+      owner = await ownerSigning.ensureIdentity();
+    } on CoreException catch (error) {
+      throw AuditServiceException(error.message);
+    }
     try {
       final file = await createPairingInvitation(
         _db,
@@ -307,6 +371,7 @@ class AuditService {
         pairingPin: pairingPin,
         staffId: staffId,
         deviceLabel: deviceLabel,
+        ownerSignPublicKeyHex: owner.publicKeyHex,
         clock: clock,
         pinService: pinService,
       );
@@ -328,12 +393,19 @@ class AuditService {
     String? staffId,
   }) async {
     requireCapability(session, Capability.auditBatchClosing);
+    final OwnerSigningIdentity owner;
+    try {
+      owner = await ownerSigning.ensureIdentity();
+    } on CoreException catch (error) {
+      throw AuditServiceException(error.message);
+    }
     try {
       final file = await exportPairingInvitation(
         _db,
         deviceId: deviceId,
         pairingPin: pairingPin,
         staffId: staffId,
+        ownerSignPublicKeyHex: owner.publicKeyHex,
         clock: clock,
         pinService: pinService,
       );
@@ -393,6 +465,66 @@ class AuditService {
     }
   }
 
+  /// Hari kerja `applied` yang bisa dikirim balik ke perangkat [deviceId].
+  List<CatalogReturnDaySummary> catalogReturnDays(String deviceId) {
+    requireCapability(session, Capability.auditBatchClosing);
+    try {
+      return [
+        for (final day in listCatalogReturnDays(_db, deviceId: deviceId))
+          CatalogReturnDaySummary(
+            closingId: day.closingId,
+            businessDate: day.businessDate,
+            appliedAt: day.appliedAt,
+            eventCount: day.eventCount,
+          ),
+      ];
+    } on SyncException catch (error) {
+      throw AuditServiceException(error.message);
+    }
+  }
+
+  /// Menyegel paket katalog balik bertanda tangan kunci instalasi `O&A`.
+  ///
+  /// Amplop dienkripsi dengan `pairing_secret` perangkat tujuan (kunci yang
+  /// sama seperti paket `C&W -> O&A`), tetapi tanda tangan berasal dari
+  /// identitas instalasi `O&A` yang kunci publiknya sudah dibawa undangan.
+  Future<CatalogPacketSummary> exportCatalogPacket({
+    required String closingId,
+    required String deviceId,
+  }) async {
+    requireCapability(session, Capability.auditBatchClosing);
+    final DeviceSigningKey key;
+    try {
+      key = await ownerSigning.ensureKey();
+    } on CoreException catch (error) {
+      throw AuditServiceException(error.message);
+    }
+    try {
+      final packet = await sealCatalogPacketForDevice(
+        _db,
+        closingId: closingId,
+        deviceId: deviceId,
+        ownerKey: key,
+        appVersion: appVersion,
+        clock: clock,
+      );
+      return CatalogPacketSummary(
+        deviceCode: packet.deviceCode,
+        businessDate: packet.businessDate,
+        eventCount: packet.eventCount,
+        fileBytes: packet.bytes,
+        fileName:
+            'posarus-katalog-${packet.deviceCode}-${packet.businessDate}.enc',
+      );
+    } on SyncException catch (error) {
+      throw AuditServiceException(error.message);
+    } on CoreException catch (error) {
+      throw AuditServiceException(error.message);
+    } finally {
+      key.destroy();
+    }
+  }
+
   DeviceInvitationSummary _summaryFrom(PairingInvitationFile file) {
     final invitation = file.invitation;
     final staffNames = [
@@ -410,6 +542,7 @@ class AuditService {
       fileBytes: file.fileBytes,
       staffNames: staffNames,
       sessionTimeoutMinutes: timeout,
+      ownerSignPublicKeyHex: invitation.ownerSignPublicKeyHex,
     );
   }
 

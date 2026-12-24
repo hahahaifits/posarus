@@ -5,11 +5,13 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kasir_app/core/crypto/device_signing.dart';
 import 'package:kasir_app/core/crypto/hex_codec.dart';
+import 'package:kasir_app/core/crypto/signing_key_store.dart';
 import 'package:kasir_app/core/utils/clock.dart';
 import 'package:kasir_app/domain/services/app_bootstrap.dart';
 import 'package:kasir_app/domain/services/audit_service.dart';
 import 'package:kasir_app/domain/services/cw_pos_service.dart';
 import 'package:kasir_app/domain/services/domain_errors.dart';
+import 'package:kasir_app/domain/services/owner_signing_service.dart';
 import 'package:kasir_app/domain/sync/batch_closing.dart';
 import 'package:kasir_app/domain/sync/pairing.dart';
 import 'package:kasir_app/domain/sync/sync_export.dart';
@@ -17,6 +19,24 @@ import 'package:kasir_app/domain/sync/sync_export.dart';
 import '_support.dart';
 import 'cw_support.dart';
 import '../features/_support.dart';
+
+/// Penyimpanan seed tanda tangan di memori (tanpa plugin penyimpanan aman).
+class _MemorySigningStore implements DeviceSigningKeyStore {
+  String? seedHex;
+
+  @override
+  Future<String?> readSeedHex() async => seedHex;
+
+  @override
+  Future<void> writeSeed(List<int> seed) async {
+    seedHex = bytesToHex(seed);
+  }
+
+  @override
+  Future<void> clear() async {
+    seedHex = null;
+  }
+}
 
 void main() {
   late Directory directory;
@@ -31,7 +51,11 @@ void main() {
     paths = testPaths(directory);
     setup = await fastSetup(paths);
     session = setup.session;
-    service = AuditService(session: session, clock: clock);
+    service = AuditService(
+      session: session,
+      clock: clock,
+      ownerSigning: OwnerSigningService(store: _MemorySigningStore()),
+    );
   });
 
   tearDown(() {

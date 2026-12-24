@@ -6,21 +6,28 @@
 library;
 
 import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/crypto/sync_envelope.dart' show kSyncMaxEnvelopeBytes;
 import '../../domain/services/cw_device_service.dart';
 import '../../domain/services/cw_environment.dart';
 import '../../domain/services/cw_local_staff_service.dart';
 import '../../domain/services/cw_pos_facade.dart';
 import '../../domain/services/cw_temp_db_service.dart';
 import '../../domain/services/device_credential_guard.dart';
+import '../backup/backup_file_picker.dart';
 import '../common/pin_dot_field.dart';
 import '../pairing/pairing_file_io.dart';
 import 'cw_pos_screen.dart';
 import 'cw_sensitive_dialogs.dart';
 import 'cw_warehouse_screen.dart';
+
+/// Pesan penolakan berkas paket katalog yang terlalu besar.
+const String kCatalogPacketTooLargeMessage =
+    'Ukuran berkas paket katalog melebihi batas 64 MiB. Pilih berkas lain.';
 
 /// Aplikasi `C&W`.
 class CwApp extends StatelessWidget {
@@ -29,6 +36,7 @@ class CwApp extends StatelessWidget {
     this.environmentLoader,
     this.opener,
     this.pairingIo,
+    this.packetPicker,
     this.deviceServiceFactory,
     this.tempExists,
     this.credentialGuard,
@@ -37,6 +45,9 @@ class CwApp extends StatelessWidget {
   final Future<CwEnvironment> Function()? environmentLoader;
   final CwTempOpener? opener;
   final PairingFileIo? pairingIo;
+
+  /// Pemilih berkas paket katalog `.enc`; tes boleh memakai tiruan.
+  final BackupFilePicker? packetPicker;
   final CwDeviceService Function(CwEnvironment environment, CwTempDb temp)?
   deviceServiceFactory;
 
@@ -59,6 +70,7 @@ class CwApp extends StatelessWidget {
         environmentLoader: environmentLoader ?? loadDefaultCwEnvironment,
         opener: opener ?? openCwTemp,
         pairingIo: pairingIo,
+        packetPicker: packetPicker,
         deviceServiceFactory: deviceServiceFactory,
         tempExists: tempExists,
         credentialGuard: credentialGuard,
@@ -76,6 +88,7 @@ class CwGate extends StatefulWidget {
     required this.environmentLoader,
     required this.opener,
     this.pairingIo,
+    this.packetPicker,
     this.deviceServiceFactory,
     this.tempExists,
     this.credentialGuard,
@@ -84,6 +97,9 @@ class CwGate extends StatefulWidget {
   final Future<CwEnvironment> Function() environmentLoader;
   final CwTempOpener opener;
   final PairingFileIo? pairingIo;
+
+  /// Pemilih berkas paket katalog `.enc`; tes boleh memakai tiruan.
+  final BackupFilePicker? packetPicker;
   final CwDeviceService Function(CwEnvironment environment, CwTempDb temp)?
   deviceServiceFactory;
 
@@ -298,6 +314,13 @@ class _CwGateState extends State<CwGate> {
   }
 
   PairingFileIo get _pairingIo => widget.pairingIo ?? PlatformPairingFileIo();
+
+  BackupFilePicker get _catalogPicker =>
+      widget.packetPicker ??
+      PlatformBackupFilePicker(
+        maxBytes: kSyncMaxEnvelopeBytes,
+        tooLargeMessage: kCatalogPacketTooLargeMessage,
+      );
 
   /// Menampilkan galat sebagai popup agar tidak terlewat di dasar layar.
   Future<void> _showErrorPopup(
@@ -592,6 +615,79 @@ class _CwGateState extends State<CwGate> {
         : '';
     return 'Paket data ${packet.deviceCode} ${packet.businessDate} '
         '(${packet.eventCount} transaksi) tersimpan: $path$tail';
+  }
+
+  /// Mengimpor paket katalog balik `O&A -> C&W` dari berkas `.enc`.
+  ///
+  /// Berkas sementara pemilih berkas wajib dihapus pada semua jalur keluar.
+  Future<void> _importCatalog() async {
+    final service = _service;
+    if (service == null || _busy) {
+      return;
+    }
+    StagedBackupFile? staged;
+    try {
+      staged = await _catalogPicker.pickBackupFile();
+    } on BackupFilePickerException catch (error) {
+      if (mounted) {
+        await _showErrorPopup(
+          error.message,
+          messageKey: const Key('cw-catalog-error'),
+        );
+      }
+      return;
+    }
+    if (staged == null) {
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+      _notice = null;
+    });
+    try {
+      final bytes = await File(staged.path).readAsBytes();
+      final applied = await service.importCatalogPacket(
+        Uint8List.fromList(bytes),
+      );
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _busy = false;
+        _error = null;
+        _notice =
+            'Katalog ${applied.businessDate} diterapkan '
+            '(v${applied.catalogVersion}): ${applied.productCount} produk, '
+            '${applied.purgedEvents} antrean dipangkas.';
+      });
+    } on CwDeviceServiceException catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _busy = false;
+        _error = null;
+      });
+      await _showErrorPopup(
+        error.message,
+        messageKey: const Key('cw-catalog-error'),
+      );
+    } on FileSystemException {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _busy = false;
+        _error = null;
+      });
+      await _showErrorPopup(
+        'Berkas paket katalog tidak dapat dibaca.',
+        messageKey: const Key('cw-catalog-error'),
+      );
+    } finally {
+      await staged.delete();
+    }
   }
 
   Future<void> _login(String staffId, String pin) async {
@@ -952,9 +1048,11 @@ class _CwGateState extends State<CwGate> {
           catalogVersion: _service?.catalogVersion() ?? '0',
           sessionMinutes: _service?.sessionPolicy().timeoutMinutes ?? 15,
           pendingCount: _service?.pendingCount() ?? 0,
+          catalogReady: _service?.canImportCatalog ?? false,
           notice: _notice,
           onOpen: _openPos,
           onExportPacket: _exportPacket,
+          onImportCatalog: _importCatalog,
           onSync: () => _openPairing(returnStage: _CwStage.home),
           onSwitchStaff: _switchStaff,
           onLock: _lock,
@@ -1848,9 +1946,11 @@ class _HomeScreen extends StatelessWidget {
     required this.catalogVersion,
     required this.sessionMinutes,
     required this.pendingCount,
+    required this.catalogReady,
     required this.notice,
     required this.onOpen,
     required this.onExportPacket,
+    required this.onImportCatalog,
     required this.onSync,
     required this.onSwitchStaff,
     required this.onLock,
@@ -1862,9 +1962,13 @@ class _HomeScreen extends StatelessWidget {
   final String catalogVersion;
   final int sessionMinutes;
   final int pendingCount;
+
+  /// True bila undangan membawa kunci publik `O&A` untuk verifikasi katalog.
+  final bool catalogReady;
   final String? notice;
   final VoidCallback onOpen;
   final VoidCallback onExportPacket;
+  final VoidCallback onImportCatalog;
   final VoidCallback onSync;
   final VoidCallback onSwitchStaff;
   final VoidCallback onLock;
@@ -1952,6 +2056,24 @@ class _HomeScreen extends StatelessWidget {
                     ),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: onExportPacket,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Card(
+                  child: ListTile(
+                    key: const Key('cw-home-import-catalog'),
+                    leading: const Icon(Icons.download_for_offline_outlined),
+                    title: const Text('Terima Katalog dari O&A'),
+                    subtitle: Text(
+                      catalogReady
+                          ? 'Impor berkas katalog .enc dari Menu Audit O&A. '
+                                'Katalog diperbarui dan antrean yang sudah '
+                                'diterima dipangkas.'
+                          : 'Undangan perangkat ini belum memuat kunci O&A. '
+                                'Pasangkan ulang lewat Sinkronisasi Data.',
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: onImportCatalog,
                   ),
                 ),
                 const SizedBox(height: 12),

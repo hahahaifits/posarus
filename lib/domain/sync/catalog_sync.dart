@@ -14,6 +14,7 @@ import 'dart:typed_data';
 import 'package:sqlite3/sqlite3.dart';
 
 import '../../core/crypto/device_signing.dart';
+import '../../core/crypto/hex_codec.dart';
 import '../../core/crypto/sync_envelope.dart';
 import '../../core/db/database.dart';
 import '../../core/db/temp/temp_database.dart';
@@ -298,6 +299,225 @@ Future<Uint8List> sealCatalogPacket(
   );
 }
 
+/// Satu hari kerja `applied` yang punya peristiwa dari perangkat tertentu.
+final class CatalogReturnDay {
+  const CatalogReturnDay({
+    required this.closingId,
+    required this.businessDate,
+    required this.appliedAt,
+    required this.eventCount,
+  });
+
+  final String closingId;
+  final String businessDate;
+  final String appliedAt;
+
+  /// Jumlah peristiwa perangkat itu yang diterapkan di batch ini.
+  final int eventCount;
+}
+
+/// Paket katalog balik siap diantar ke satu perangkat `C&W`.
+final class CatalogPacket {
+  const CatalogPacket({
+    required this.bytes,
+    required this.deviceId,
+    required this.deviceCode,
+    required this.allowedRole,
+    required this.businessDate,
+    required this.eventCount,
+  });
+
+  /// Amplop `PSREV01` bertanda tangan kunci instalasi `O&A`.
+  final Uint8List bytes;
+  final String deviceId;
+  final String deviceCode;
+  final String allowedRole;
+  final String businessDate;
+  final int eventCount;
+}
+
+/// Hari kerja `applied` yang bisa dikirim balik ke [deviceId].
+///
+/// Hanya batch dengan peristiwa perangkat itu yang muncul; urut dari hari kerja
+/// terlama supaya antrean perangkat bisa dipangkas berurutan.
+List<CatalogReturnDay> listCatalogReturnDays(
+  Database db, {
+  required String deviceId,
+}) {
+  final rows = db.select(
+    'SELECT c.id AS closing_id, c.business_date, c.applied_at, '
+    'COUNT(a.event_id) AS event_count '
+    'FROM batch_closings c '
+    'JOIN applied_events a ON a.closing_id = c.id AND a.device_id = ? '
+    "WHERE c.status = 'applied' "
+    'GROUP BY c.id, c.business_date, c.applied_at '
+    'ORDER BY c.business_date, c.id',
+    [deviceId],
+  );
+  return [
+    for (final row in rows)
+      CatalogReturnDay(
+        closingId: row['closing_id'] as String,
+        businessDate: row['business_date'] as String,
+        appliedAt: row['applied_at'] as String,
+        eventCount: row['event_count'] as int,
+      ),
+  ];
+}
+
+/// Menyegel paket katalog balik untuk satu perangkat dari batch `applied`.
+///
+/// `sent_events` hanya memuat peristiwa perangkat tujuan sehingga perangkat
+/// memangkas antreannya sendiri. Amplop memakai `pairing_secret` perangkat itu
+/// (kunci simetris yang sama) tetapi ditandatangani kunci instalasi `O&A`; tanpa
+/// kunci itu perangkat menolak paket sebagai [SyncSignatureException].
+Future<CatalogPacket> sealCatalogPacketForDevice(
+  Database db, {
+  required String closingId,
+  required String deviceId,
+  required DeviceSigningKey ownerKey,
+  required String appVersion,
+  Clock? clock,
+}) async {
+  final closings = db.select(
+    'SELECT business_date FROM batch_closings WHERE id = ? AND status = ?',
+    [closingId, 'applied'],
+  );
+  if (closings.isEmpty) {
+    throw const SyncValidationException(
+      'Tutup Buku hari itu belum diterapkan. Proses batch dulu di Menu Audit.',
+    );
+  }
+  final businessDate = closings.first['business_date'] as String;
+  final devices = db.select(
+    'SELECT device_code, allowed_role, warehouse_id, pairing_secret, '
+    'sign_public_key, revoked_at, deleted_at FROM paired_devices WHERE id = ?',
+    [deviceId],
+  );
+  if (devices.isEmpty) {
+    throw const SyncValidationException(
+      'Perangkat tidak ditemukan. Muat ulang Menu Audit.',
+    );
+  }
+  final device = devices.first;
+  if (device['deleted_at'] != null || device['revoked_at'] != null) {
+    throw const SyncValidationException(
+      'Perangkat sudah dicabut/dihapus. Buat undangan baru.',
+    );
+  }
+  if (device['sign_public_key'] == null) {
+    throw const SyncValidationException(
+      'Perangkat belum memasang kunci publik. Impor balasan pairing dulu.',
+    );
+  }
+  final eventRows = db.select(
+    'SELECT event_id FROM applied_events '
+    'WHERE closing_id = ? AND device_id = ? ORDER BY replay_seq, event_id',
+    [closingId, deviceId],
+  );
+  if (eventRows.isEmpty) {
+    throw const SyncValidationException(
+      'Perangkat ini tidak punya peristiwa di batch tersebut.',
+    );
+  }
+
+  final openedAt = formatUtcIso8601((clock ?? Clock()).nowUtc());
+  final snapshot = buildCatalogSnapshot(
+    db,
+    sentEventIds: [for (final row in eventRows) row['event_id'] as String],
+    closingId: closingId,
+    sentAt: openedAt,
+  );
+  final secret = hexToBytes(device['pairing_secret'] as String);
+  try {
+    final bytes = await sealCatalogPacket(
+      snapshot,
+      deviceId: deviceId,
+      deviceCode: device['device_code'] as String,
+      allowedRole: device['allowed_role'] as String,
+      warehouseId: device['warehouse_id'] as String,
+      businessDate: businessDate,
+      pairingSecret: secret,
+      deviceKey: ownerKey,
+      appVersion: appVersion,
+      createdAt: openedAt,
+    );
+    return CatalogPacket(
+      bytes: bytes,
+      deviceId: deviceId,
+      deviceCode: device['device_code'] as String,
+      allowedRole: device['allowed_role'] as String,
+      businessDate: businessDate,
+      eventCount: snapshot.sentEvents.length,
+    );
+  } finally {
+    secret.fillRange(0, secret.length, 0);
+  }
+}
+
+/// Paket katalog yang sudah diterapkan ke berkas temp.
+final class CatalogPacketApplyResult {
+  const CatalogPacketApplyResult({
+    required this.businessDate,
+    required this.eventCount,
+    required this.catalogVersion,
+    required this.productCount,
+    required this.purgedEvents,
+  });
+
+  final String businessDate;
+  final int eventCount;
+  final int catalogVersion;
+  final int productCount;
+  final int purgedEvents;
+}
+
+/// Membuka paket katalog `O&A -> C&W` dan menerapkannya ke berkas temp.
+///
+/// Verifikasi tanda tangan memakai [ownerSignPublicKey] dari undangan pairing.
+/// Header wajib menyebut perangkat ini supaya paket untuk perangkat lain tidak
+/// diterapkan ke berkas yang salah.
+Future<CatalogPacketApplyResult> importCatalogPacket(
+  Database db,
+  List<int> envelopeBytes, {
+  required List<int> ownerSignPublicKey,
+  required List<int> pairingSecret,
+  required String deviceId,
+  Clock? clock,
+}) async {
+  final role = readTemporarySetting(db, 'allowed_role');
+  if (role == null) {
+    throw const SyncValidationException(
+      'Berkas temp belum punya peran. Buka berkas lewat aplikasi C&W.',
+    );
+  }
+  final contents = await SyncEnvelopeCodec().open(
+    envelopeBytes: envelopeBytes,
+    pairingSecret: pairingSecret,
+    signPublicKey: ownerSignPublicKey,
+  );
+  final header = contents.header;
+  if (header['device_id'] != deviceId) {
+    throw const SyncValidationException(
+      'Paket katalog ditujukan untuk perangkat lain. Minta Admin mengekspor '
+      'ulang untuk kode perangkat ini.',
+    );
+  }
+  if (header['allowed_role'] != role) {
+    throw const SyncValidationException(
+      'Paket katalog untuk peran perangkat lain. Buka berkas peran yang sesuai.',
+    );
+  }
+  final applied = applyCatalogPayload(db, contents.payload, clock: clock);
+  return CatalogPacketApplyResult(
+    businessDate: header['business_date'] as String,
+    eventCount: header['event_count'] as int,
+    catalogVersion: applied.catalogVersion,
+    productCount: applied.productCount,
+    purgedEvents: applied.purgedEvents,
+  );
+}
+
 /// Snapshot yang sudah diterapkan ke berkas temp.
 final class CatalogApplyResult {
   const CatalogApplyResult({
@@ -335,6 +555,14 @@ CatalogApplyResult applyCatalogPayload(
   if (catalogVersion is! int || catalogVersion < 0) {
     throw const SyncValidationException(
       'catalog_version katalog harus integer >= 0.',
+    );
+  }
+  final currentText = readTemporarySetting(db, 'catalog_version');
+  final currentVersion = int.tryParse(currentText ?? '');
+  if (currentVersion != null && catalogVersion < currentVersion) {
+    throw const SyncValidationException(
+      'Versi katalog paket lebih lama dari katalog perangkat ini. Minta Admin '
+      'mengirim paket katalog terbaru.',
     );
   }
   final rawProducts = map['products'];
@@ -379,11 +607,17 @@ CatalogApplyResult applyCatalogPayload(
       final eventId = _requireText(event, 'event_id');
       final closingId = _requireText(event, 'closing_id');
       final sentAt = _requireText(event, 'sent_at');
-      db.execute(
-        'INSERT INTO sent_events (event_id, closing_id, sent_at) '
-        'VALUES (?, ?, ?)',
-        [eventId, closingId, sentAt],
-      );
+      final known = db.select(
+        'SELECT 1 FROM sent_events WHERE event_id = ? LIMIT 1',
+        [eventId],
+      ).isNotEmpty;
+      if (!known) {
+        db.execute(
+          'INSERT INTO sent_events (event_id, closing_id, sent_at) '
+          'VALUES (?, ?, ?)',
+          [eventId, closingId, sentAt],
+        );
+      }
       sent.add(eventId);
     }
 

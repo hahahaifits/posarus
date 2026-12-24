@@ -14,6 +14,7 @@ DevicePairingInvitation _invitation({
   String deviceCode = 'GDG1',
   String allowedRole = 'warehouse',
   String? deviceLabel = 'Gudang 1',
+  String? ownerSignPublicKeyHex,
 }) => DevicePairingInvitation(
   deviceId: _deviceId,
   deviceCode: deviceCode,
@@ -28,6 +29,7 @@ DevicePairingInvitation _invitation({
   sessionTimeoutMinutes: 15,
   pairingPinSalt: List<int>.generate(16, (index) => index),
   pairingPinHash: List<int>.generate(32, (index) => index),
+  ownerSignPublicKeyHex: ownerSignPublicKeyHex,
 );
 
 void main() {
@@ -49,6 +51,47 @@ void main() {
     expect(header['format'], kPairingInvitationFormat);
     expect(header['device_code'], 'GDG1');
     invitation.pairingSecret.fillRange(0, 32, 0);
+  });
+
+  test('kunci publik O&A ikut undangan dan undangan lama tetap terbaca', () {
+    final withKey = _invitation(ownerSignPublicKeyHex: _publicKey);
+    final decodedKey = decodePairingInvitation(
+      encodePairingInvitation(withKey),
+    );
+    expect(decodedKey.ownerSignPublicKeyHex, _publicKey);
+    final body = readPairingFileBody(encodePairingInvitation(withKey));
+    expect(body['owner_sign_public_key'], _publicKey);
+
+    final withoutKey = _invitation();
+    final decodedNone = decodePairingInvitation(
+      encodePairingInvitation(withoutKey),
+    );
+    expect(decodedNone.ownerSignPublicKeyHex, isNull);
+    final plain = readPairingFileBody(encodePairingInvitation(withoutKey));
+    expect(plain.containsKey('owner_sign_public_key'), isFalse);
+  });
+
+  test('kunci publik O&A cacat ditolak saat menyegel dan membaca', () {
+    expect(
+      () => encodePairingInvitation(
+        _invitation(ownerSignPublicKeyHex: 'A' * 64),
+      ),
+      throwsA(isA<PairingFormatException>()),
+    );
+
+    final valid = _invitation(ownerSignPublicKeyHex: _publicKey);
+    final sealed = encodePairingInvitation(valid);
+    final tamperedBody = utf8.encode(
+      utf8.decode(sealed.sublist(13)).replaceFirst(_publicKey, 'A' * 64),
+    );
+    final tampered = Uint8List.fromList([
+      ...sealed.sublist(0, 13),
+      ...tamperedBody,
+    ]);
+    expect(
+      () => decodePairingInvitation(tampered),
+      throwsA(isA<PairingFormatException>()),
+    );
   });
 
   test('balasan sah lolos HMAC dan membawa kunci publik', () async {

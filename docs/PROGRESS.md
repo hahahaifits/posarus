@@ -48,6 +48,14 @@ Legenda: ✅ selesai | ▶ sedang dikerjakan | ⏭ berikutnya | ⬜ nanti | ⛔ 
 | `1.1.0+18` | Bagian 8.7 polish beranda/laci/pemisahan halaman + Bantuan penuh + installer Windows | ✅ dirilis 25 Des 2026 | 778/778; tag `v1.1.0` (`7eb7907`); APK arm64 owner 31.721.858 byte, cw 29.610.174 byte (`versionCode` 2018); installer 13.879.792 byte |
 | `1.1.1+19` | Tombol **Kirim Data ke O&A** di beranda `C&W` (ekspor amplop `PSREV01` `.enc`) + koreksi teks layar Gudang | ▶ belum dirilis (branch `main`) | 785/785; tes baru `test/domain/cw_sync_export_test.dart` + 2 tes widget `cw_gate_test.dart`; belum ada APK/installer baru |
 
+**Usulan versi (MENUNGGU keputusan pemilik, belum diubah diam-diam):**
+kunci tanda tangan instalasi `O&A` + paket katalog balik `O&A -> C&W`
+(25 Des 2026) adalah perubahan besar yang mengubah alur pengguna, jadi
+usulannya **`1.1.1+19` -> `1.2.0+20`** (angka titik ke-2 naik, build number
+naik). `pubspec.yaml`, `kAppVersion`, tes info sistem, README, dan dokumen
+belum diubah sampai pemilik menyetujui, karena perubahan besar juga wajib
+diuji di perangkat nyata lebih dulu lalu dirilis.
+
 ## Bagian 0: Scaffold proyek, folder, dependensi ✅
 - Proyek Flutter `kasir_app`: folder `docs/ spike/ lib/core lib/domain lib/features test/`.
 - Dependensi aktif: `sqlite3 ^3.9.3`, `path_provider ^2.1.7`, `material_ui ^1.1.0`.
@@ -1023,7 +1031,7 @@ sudah masuk `main` lewat merge 24 Des 2026.
   perangkat (belum diuji fisik). Build rilis `0.12.0-alpha+11` (APK
   `--split-per-abi` + Windows) sudah dibuat di repo.
 
-## ▶ Track Pemisahan 2 Aplikasi (`feat/q-Version`) — O&A + C&W (Fase A–F ✅, pairing + pemutusan teruji fisik; ekspor amplop `PSREV01` dari beranda `C&W` selesai 25 Des 2026; sisa impor katalog balik + uji alur penuh) (23 Des 2026)
+## ▶ Track Pemisahan 2 Aplikasi (`feat/q-Version`) — O&A + C&W (Fase A–F ✅, pairing + pemutusan teruji fisik; ekspor amplop `PSREV01` dari beranda `C&W` + paket katalog balik bertanda tangan `O&A` selesai 25 Des 2026 di repo; sisa uji alur penuh di perangkat) (23 Des 2026)
 
 Status: **▶ Fase A (dokumen) + Fase B (skema v005 + lapisan kripto + tes) +
 Fase C (mesin replay + audit ulang + rollback) + Fase D (berkas temp `C&W` +
@@ -1035,15 +1043,16 @@ perangkat + hapus petugas lokal) selesai di repo dan diuji fisik di Windows
 `0.13.0-alpha+12` -> `0.14.0-alpha+13` -> `0.14.1-alpha+14` ->
 **`0.15.0-alpha+15`** (`eaa9f1c`) -> **`0.16.0-alpha+16`** (branch
 `feat/finishing-pre-v1.0`, 24 Des 2026). Layar POS/katalog `C&W` (backlog
-butir 5) dan Bagian 8.5 (struk gambar PNG) sudah ada di branch itu; sisa
-track: impor katalog balik `O&A -> C&W` dan uji alur penuh
-(jual -> kirim -> impor `O&A` -> closing). Ekspor amplop `PSREV01` dari
-beranda `C&W` **selesai 25 Des 2026** (`1.1.1+19`).** Track ini
+butir 5) dan Bagian 8.5 (struk gambar PNG) sudah ada di branch itu. Ekspor
+amplop `PSREV01` dari beranda `C&W` **selesai 25 Des 2026** (`1.1.1+19`).
+**Fase G (kunci tanda tangan instalasi `O&A` + paket katalog balik
+`O&A -> C&W`) selesai di repo 25 Des 2026**, belum dirilis dan belum diuji
+di perangkat. Sisa track: uji alur penuh (jual -> kirim -> impor `O&A` ->
+closing -> impor katalog balik di `C&W`).** Track ini
 **terpisah dari Bagian 0–10** dan **tidak memakai nomor Bagian**.
 `0.12.0-alpha+11` sudah **✅** (uji lapangan menyeluruh terpenuhi oleh
 `1.1.0+18`); kodenya sudah masuk `main` lewat merge 24 Des 2026. **Pekerjaan
-aktif (▶) sejak 25 Des 2026:** sisa track di atas — impor katalog balik
-`O&A -> C&W` (menunggu keputusan pemilik) dan uji alur penuh.
+aktif (▶) sejak 25 Des 2026:** sisa track di atas — uji alur penuh.
 **Keputusan pemilik 24 Des 2026:** Bagian 9 (Sistem hutang/kasbon)
 **dibatalkan**; Bagian 8.5 (cetak struk) dikerjakan sebelum v1.0; Bagian 10+
 (cloud sync) setelah v1.0.
@@ -1652,13 +1661,25 @@ admin saat closing.
      (ekstensi `.enc` karena dialog impor `O&A` Windows hanya menerima
      `.enc`). Antrean **tidak** dipangkas sampai katalog balik diterapkan.
      Berkas itu diimpor di Menu Audit `O&A` (Impor paket data).
-  2. *Menunggu keputusan pemilik:* impor paket katalog balik `O&A -> C&W`.
-     `sealCatalogPacket` (`catalog_sync.dart`) menandatangani dengan kunci
-     perangkat Ed25519, sedangkan `O&A` tidak punya kunci perangkat (hanya
-     `C&W` yang menyimpan seed di keystore), sehingga `C&W` tidak punya kunci
-     publik `O&A` untuk memverifikasi. Perlu keputusan desain (kunci tanda
-     tangan `O&A` baru di skema/undangan, atau jalur tanpa tanda tangan
-     `O&A`).
+  2. *Selesai di repo 25 Des 2026 (belum dirilis/diuji perangkat):* impor
+     paket katalog balik `O&A -> C&W`. Keputusan pemilik: **`O&A` punya kunci
+     tanda tangan Ed25519 sendiri per instalasi** (seed di
+     `flutter_secure_storage`, kunci berbeda dari seed perangkat `C&W`),
+     ditampilkan sebagai sidik jari di Pengaturan -> Info Sistem. Undangan
+     `PSRPAIR1` membawa `owner_sign_public_key` (opsional; undangan lama tanpa
+     field tetap terbaca, `format_version` tetap `1`), dan `C&W` menyimpannya
+     di `local_settings.owner_sign_public_key` saat pairing. Paket katalog
+     balik tetap amplop `PSREV01` tanpa perubahan header: field identitas
+     diisi **perangkat `C&W` penerima**, dienkripsi `pairing_secret` perangkat
+     itu, ditandatangani kunci instalasi `O&A`. `C&W` menolak paket untuk
+     perangkat/peran lain, paket tanpa kunci `O&A` tersimpan, dan
+     `catalog_version` yang lebih lama. `sent_events` idempoten, antrean
+     `pending_events` dipangkas setelah katalog diterapkan. UI: tombol
+     **Katalog** per perangkat terpasang di Menu Audit `O&A` (dialog hari
+     kerja, berkas `posarus-katalog-<kode>-<tanggal>.enc`) dan tombol
+     **Terima Katalog dari O&A** di beranda `C&W`. Restore/instal ulang `O&A`
+     membuat kunci baru -> setiap `C&W` wajib dipasangkan ulang (rotasi kunci
+     terencana, bukan bug).
 
 #### 6. Hapus permanen staf/perangkat DB Utama - SELESAI (skema v006, 24 Des 2026)
 - Sebelumnya aksi hanya mencabut (`revoked_at`) dan menghapus petugas lokal
@@ -1681,6 +1702,27 @@ admin saat closing.
     staf/perangkat hidup menyaring `deleted_at IS NULL`.
   - UI: tombol **Hapus** di Kelola Staf (konfirmasi) dan di baris perangkat
     tercabut pada Menu Audit (konfirmasi kredensial perangkat/admin).
+
+#### 7. Kunci tanda tangan instalasi `O&A` untuk paket katalog balik (keputusan 25 Des 2026)
+- **Masalah:** `sealCatalogPacket` menandatangani dengan kunci perangkat
+  Ed25519, tetapi `O&A` tidak punya kunci perangkat (seed hanya di `C&W`),
+  sehingga `C&W` tidak bisa memverifikasi paket katalog balik.
+- **Opsi yang ditimbang:** (A) kunci `O&A` sendiri per instalasi; (B) turunkan
+  kunci dari `pairing_secret` lewat HKDF; (C) amplop katalog tanpa tanda
+  tangan. **Dipilih A** karena memberi identitas per instalasi `O&A` yang
+  menjadi fondasi fase LAN/cloud berikutnya; B hanya identitas per pasangan
+  dan C menghapus bukti keaslian.
+- **Konsekuensi yang diterima:** seed `O&A` disimpan di
+  `flutter_secure_storage` dengan kunci terpisah dari seed perangkat `C&W`.
+  Restore/instal ulang `O&A` (atau pembersihan penyimpanan aman) membuat kunci
+  baru, jadi setiap `C&W` wajib dipasangkan ulang. Ini **rotasi kunci
+  terencana**, bukan bug; sidik jari kunci tampil di Pengaturan -> Info Sistem
+  dan teks batasnya menjelaskan hal ini.
+- **Bentuk paket:** amplop `PSREV01` **tidak berubah**. Header diisi identitas
+  perangkat `C&W` penerima agar paket untuk perangkat lain ditolak; isi
+  dienkripsi `pairing_secret` perangkat itu; tanda tangan memakai kunci
+  instalasi `O&A`. Verifikasi memakai `owner_sign_public_key` yang tersimpan
+  saat pairing. Tidak ada perubahan skema maupun `format_version`.
 
 ### Keputusan terkunci Q1–Q8 (ADR `0006` diterima sebagian, 23 Des 2026)
 
@@ -2350,6 +2392,16 @@ paket baru, tanpa `MethodChannel`/NDK kustom, dan tanpa menyentuh
   gambar **PNG** (template yang bisa diperjelas nanti) untuk dibagikan ke
   WhatsApp di Android; lihat bagian
   `## ✅ Bagian 8.5 - Struk Gambar PNG untuk WhatsApp`.
+- **Tata letak struk (permintaan pemilik 25 Des 2026, belum dikerjakan):**
+  nama kasir dan nomor struk dipindahkan ke **header struk yang bisa
+  dikustomisasi** (urutan/tampil field diatur pengguna), bukan baris tetap
+  di bawah judul. Susunan yang diminta: nomor struk, pemisah bagian
+  (garis/ruang), nama kasir, tanggal, lalu nomor register. Nomor register
+  adalah **id sambungan (junction) antara id transaksi dan id kasir** bila
+  memang diperlukan; jangan menampilkan UUID internal mentah ke pelanggan.
+  Wajib menjaga struk teks WhatsApp, templat `receipt_template.dart`, dan
+  gambar `receipt_image.dart` tetap sinkron, serta tetap tanpa harga
+  beli/modal.
 - **Cetak struk ESC/POS di PC (Windows) - setelah v1.0 (keputusan pemilik
   24 Des 2026):** sambungkan printer thermal lewat USB/Bluetooth dan cetak
   struk langsung dari aplikasi Windows. Jangan dikerjakan sebelum rilis v1.0

@@ -1,15 +1,20 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kasir_app/core/crypto/hex_codec.dart';
+import 'package:kasir_app/core/crypto/signing_key_store.dart';
 import 'package:kasir_app/core/utils/clock.dart';
 import 'package:kasir_app/core/utils/id_gen.dart';
 import 'package:kasir_app/domain/services/app_bootstrap.dart';
 import 'package:kasir_app/domain/services/audit_service.dart';
 import 'package:kasir_app/domain/services/device_credential_guard.dart';
+import 'package:kasir_app/domain/services/owner_signing_service.dart';
 import 'package:kasir_app/domain/services/product_service.dart';
 import 'package:kasir_app/domain/sync/staging_store.dart';
 import 'package:kasir_app/features/audit/audit_controller.dart';
 import 'package:kasir_app/features/audit/audit_screen.dart';
+import 'package:kasir_app/features/pairing/pairing_file_io.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '_support.dart';
@@ -17,10 +22,29 @@ import '_support.dart';
 const String _day = '2026-12-20';
 const String _t = '2026-12-20T03:00:00.000Z';
 
+/// Penyimpanan seed tanda tangan di memori (tanpa plugin penyimpanan aman).
+class _MemorySigningStore implements DeviceSigningKeyStore {
+  String? seedHex;
+
+  @override
+  Future<String?> readSeedHex() async => seedHex;
+
+  @override
+  Future<void> writeSeed(List<int> seed) async {
+    seedHex = bytesToHex(seed);
+  }
+
+  @override
+  Future<void> clear() async {
+    seedHex = null;
+  }
+}
+
 void main() {
   late Directory directory;
   late SetupResult setup;
   late AppSession session;
+  late OwnerSigningService ownerSigning;
   late String warehouseId;
   late String productId;
   late String unitId;
@@ -30,6 +54,7 @@ void main() {
     directory = createTestDirectory('posarus_audit_screen');
     setup = await fastSetup(testPaths(directory));
     session = setup.session;
+    ownerSigning = OwnerSigningService(store: _MemorySigningStore());
     final db = session.database;
     warehouseId = db.select('SELECT id FROM warehouses LIMIT 1').first['id']
         as String;
@@ -111,7 +136,11 @@ void main() {
     useTallViewport(tester);
     stageSale();
     final controller = AuditController(
-      service: AuditService(session: session, clock: clock),
+      service: AuditService(
+        session: session,
+        clock: clock,
+        ownerSigning: ownerSigning,
+      ),
     );
     addTearDown(controller.dispose);
 
@@ -162,7 +191,11 @@ void main() {
     );
     final guard = _FakeCredentialGuard(supported: true);
     final controller = AuditController(
-      service: AuditService(session: session, clock: clock),
+      service: AuditService(
+        session: session,
+        clock: clock,
+        ownerSigning: ownerSigning,
+      ),
     );
     addTearDown(controller.dispose);
 
@@ -212,7 +245,11 @@ void main() {
     );
     final guard = _FakeCredentialGuard(supported: true);
     final controller = AuditController(
-      service: AuditService(session: session, clock: clock),
+      service: AuditService(
+        session: session,
+        clock: clock,
+        ownerSigning: ownerSigning,
+      ),
     );
     addTearDown(controller.dispose);
 
@@ -266,7 +303,11 @@ void main() {
       ),
     );
     final controller = AuditController(
-      service: AuditService(session: session, clock: clock),
+      service: AuditService(
+        session: session,
+        clock: clock,
+        ownerSigning: ownerSigning,
+      ),
     );
     addTearDown(controller.dispose);
 
@@ -311,7 +352,11 @@ void main() {
       [warehouseId, 'a' * 64, 'a' * 64, _t, _t, _t],
     );
     final controller = AuditController(
-      service: AuditService(session: session, clock: clock),
+      service: AuditService(
+        session: session,
+        clock: clock,
+        ownerSigning: ownerSigning,
+      ),
     );
     addTearDown(controller.dispose);
 
@@ -340,7 +385,11 @@ void main() {
     final brokenPath = '${directory.path}${Platform.pathSeparator}rusak.enc';
     File(brokenPath).writeAsBytesSync([1, 2, 3]);
     final controller = AuditController(
-      service: AuditService(session: session, clock: clock),
+      service: AuditService(
+        session: session,
+        clock: clock,
+        ownerSigning: ownerSigning,
+      ),
     );
     addTearDown(controller.dispose);
 
@@ -350,6 +399,74 @@ void main() {
     expect(controller.lastClosing, isNull);
     expect(controller.events, isEmpty);
   });
+
+  testWidgets('kirim katalog balik ke perangkat setelah Tutup Buku', (
+    WidgetTester tester,
+  ) async {
+    useTallViewport(tester);
+    stageSale();
+    final io = _CapturingPairingIo();
+    final controller = AuditController(
+      service: AuditService(
+        session: session,
+        clock: clock,
+        ownerSigning: ownerSigning,
+      ),
+    );
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AuditScreen(
+          session: session,
+          controller: controller,
+          pairingIo: io,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('audit-close')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('audit-confirm-close')));
+    await tester.pumpAndSettle();
+    // Tunggu SnackBar Tutup Buku habis agar pesan katalog tidak terantre.
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('audit-catalog-KSR1')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('audit-catalog-dialog')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('audit-catalog-day-$_day')));
+    await tester.pumpAndSettle();
+
+    expect(io.savedName, 'posarus-katalog-KSR1-$_day.enc');
+    expect(io.savedBytes, isNotNull);
+    expect(
+      find.textContaining('Paket katalog KSR1 $_day'),
+      findsOneWidget,
+    );
+  });
+}
+
+/// Berkas pairing palsu: hanya menyimpan berkas katalog yang ditulis UI.
+class _CapturingPairingIo implements PairingFileIo {
+  String? savedName;
+  Uint8List? savedBytes;
+
+  @override
+  Future<PickedPairingFile?> pickPairingFile() async => null;
+
+  @override
+  Future<String?> savePairingFile({
+    required String suggestedName,
+    required Uint8List bytes,
+    String extension = kPairingFileExtension,
+  }) async {
+    savedName = suggestedName;
+    savedBytes = bytes;
+    return suggestedName;
+  }
 }
 
 class _FakeCredentialGuard implements DeviceCredentialGuard {

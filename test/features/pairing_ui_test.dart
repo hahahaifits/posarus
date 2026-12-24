@@ -7,6 +7,7 @@ import 'package:kasir_app/core/crypto/signing_key_store.dart';
 import 'package:kasir_app/core/utils/clock.dart';
 import 'package:kasir_app/domain/services/app_bootstrap.dart';
 import 'package:kasir_app/domain/services/audit_service.dart';
+import 'package:kasir_app/domain/services/owner_signing_service.dart';
 import 'package:kasir_app/domain/sync/cw_pairing.dart';
 import 'package:kasir_app/features/audit/audit_controller.dart';
 import 'package:kasir_app/features/audit/audit_screen.dart';
@@ -89,6 +90,7 @@ void main() {
         session: session,
         clock: clock,
         pinService: const TestPinService(),
+        ownerSigning: OwnerSigningService(store: _MemorySigningStore()),
       ),
     );
     addTearDown(controller.dispose);

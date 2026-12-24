@@ -92,4 +92,30 @@ void main() {
     );
     key.destroy();
   });
+
+  test('sidik jari kunci publik stabil dan menolak bentuk salah', () async {
+    final key = await DeviceSigningKey.fromSeed(seed);
+    final fingerprint = await devicePublicKeyFingerprint(key.publicKeyHex);
+    expect(
+      fingerprint,
+      matches(RegExp(r'^[0-9a-f]{4}(-[0-9a-f]{4}){7}$')),
+    );
+    expect(
+      await devicePublicKeyFingerprint(key.publicKeyHex),
+      fingerprint,
+    );
+    expect(
+      await devicePublicKeyFingerprint('b' * 64),
+      isNot(fingerprint),
+    );
+    await expectLater(
+      devicePublicKeyFingerprint('a' * 63),
+      throwsA(isA<DeviceSigningException>()),
+    );
+    await expectLater(
+      devicePublicKeyFingerprint('A' * 64),
+      throwsA(isA<DeviceSigningException>()),
+    );
+    key.destroy();
+  });
 }

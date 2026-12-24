@@ -4,6 +4,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kasir_app/core/crypto/device_signing.dart';
 import 'package:kasir_app/core/crypto/hex_codec.dart';
 import 'package:kasir_app/core/crypto/signing_key_store.dart';
 import 'package:kasir_app/core/db/temp/temp_database.dart';
@@ -14,8 +15,10 @@ import 'package:kasir_app/domain/services/cw_local_staff_service.dart';
 import 'package:kasir_app/domain/services/cw_pos_service.dart';
 import 'package:kasir_app/domain/services/cw_temp_db_service.dart';
 import 'package:kasir_app/domain/services/device_credential_guard.dart';
+import 'package:kasir_app/domain/sync/catalog_sync.dart';
 import 'package:kasir_app/domain/sync/cw_pairing.dart';
 import 'package:kasir_app/domain/sync/pairing.dart';
+import 'package:kasir_app/features/backup/backup_file_picker.dart';
 import 'package:kasir_app/features/cw/cw_gate.dart';
 import 'package:kasir_app/features/pairing/pairing_file_io.dart';
 import 'package:material_ui/material_ui.dart';
@@ -106,6 +109,7 @@ void main() {
   Future<void> pumpGate(
     WidgetTester tester, {
     PairingFileIo? pairingIo,
+    BackupFilePicker? packetPicker,
     CwLocalStaffService staffService = const CwLocalStaffService(),
     bool keystoreSupported = true,
     bool Function(CwEnvironment, String)? tempExists,
@@ -130,6 +134,7 @@ void main() {
           database: tempDb,
         ),
         pairingIo: pairingIo,
+        packetPicker: packetPicker,
         deviceServiceFactory: (environment, temp) => CwDeviceService(
           temp: temp,
           signingStore: environment.signingStore,
@@ -755,6 +760,119 @@ void main() {
     expect(File(warehousePath).existsSync(), isTrue);
     expect(find.textContaining('masih terpasang'), findsOneWidget);
   });
+
+  testWidgets('impor katalog balik O&A memperbarui katalog temp', (
+    WidgetTester tester,
+  ) async {
+    final mainDb = openDomainDb();
+    addTearDown(mainDb.close);
+    seedSyncVector(mainDb);
+    const closingId = '00000000-0000-7000-8000-0000000000c1';
+    const eventId = '00000000-0000-7000-8000-0000000000c2';
+    const t = '2026-12-23T05:00:00.000Z';
+    mainDb.execute(
+      'INSERT INTO batch_closings (id, business_date, status, opened_by, '
+      'approved_by, applied_at, event_count, device_count, created_at, '
+      'updated_at) VALUES (?, ?, ?, ?, ?, ?, 1, 1, ?, ?)',
+      [closingId, syncBusinessDate, 'applied', 'adm', 'adm', t, t, t],
+    );
+    mainDb.execute(
+      'INSERT INTO applied_events (event_id, device_id, event_type, '
+      'closing_id, replay_seq, applied_at) VALUES (?, ?, ?, ?, 1, ?)',
+      [eventId, 'dev-ksr', 'sale', closingId, t],
+    );
+    mainDb.execute(
+      "UPDATE paired_devices SET sign_public_key = ?, paired_at = ? "
+      "WHERE id = 'dev-ksr'",
+      ['c' * 64, t],
+    );
+    final ownerKey = await DeviceSigningKey.fromSeed(
+      List<int>.generate(32, (index) => (index + 13) & 0xFF),
+    );
+    addTearDown(ownerKey.destroy);
+    final packet = await sealCatalogPacketForDevice(
+      mainDb,
+      closingId: closingId,
+      deviceId: 'dev-ksr',
+      ownerKey: ownerKey,
+      appVersion: '1.2.0-test',
+    );
+
+    seedCwSettings(tempDb, role: 'cashier');
+    seedPairedDevice(
+      tempDb,
+      pairingSecret: 'a' * 64,
+      deviceId: 'dev-ksr',
+    );
+    writeTemporarySetting(
+      tempDb,
+      key: kCwOwnerSignPublicKeySetting,
+      value: ownerKey.publicKeyHex,
+      updatedAt: cwFixtureTime,
+    );
+    addLocalStaff(tempDb, id: 'st-1', name: 'Budi');
+    final staffService = CwLocalStaffService(pinService: TestPinService());
+    await staffService.setPersonalPin(
+      db: tempDb,
+      staffId: 'st-1',
+      pin: '246810',
+    );
+    final picker = _FakePacketPicker(
+      packet.bytes,
+      '${directory.path}${Platform.pathSeparator}katalog.enc',
+    );
+    final store = _MemorySigningStore()..seedHex = 'ab' * 32;
+    await pumpGate(
+      tester,
+      packetPicker: picker,
+      staffService: staffService,
+      signingStore: store,
+    );
+    await tester.tap(find.byKey(const Key('cw-role-cashier')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('cw-unlock-keystore')));
+    await pumpUntil(
+      tester,
+      () => find.byKey(const Key('cw-login-staff-step')).evaluate().isNotEmpty,
+    );
+    await tester.tap(find.byKey(const Key('cw-staff-st-1')));
+    await tester.pump();
+    await tester.enterText(find.byKey(const Key('cw-pin')), '246810');
+    await pumpUntil(
+      tester,
+      () => find.byKey(const Key('cw-home')).evaluate().isNotEmpty,
+    );
+
+    expect(find.text('Terima Katalog dari O&A'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('cw-home-import-catalog')));
+    // Baca berkas + tulis katalog memakai IO nyata: selang-seling zona async
+    // asli + pump sampai notice sukses muncul.
+    for (var attempt = 0; attempt < 40; attempt++) {
+      if (find.byKey(const Key('cw-home-notice')).evaluate().isNotEmpty) {
+        break;
+      }
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 25)),
+      );
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.widget<Text>(find.byKey(const Key('cw-home-notice'))).data,
+      contains('Katalog $syncBusinessDate diterapkan'),
+    );
+    expect(
+      tempDb
+          .select(
+            'SELECT name FROM catalog_products WHERE id = ?',
+            ['p-indomie'],
+          )
+          .first['name'],
+      'Indomie Goreng',
+    );
+    expect(picker.last?.isDeleted, isTrue);
+  });
 }
 
 class _FakeCredentialGuard implements DeviceCredentialGuard {
@@ -782,13 +900,37 @@ class _DeniedCredentialGuard implements DeviceCredentialGuard {
   }
 }
 
+/// Pemilih berkas paket katalog palsu: menulis byte ke berkas sementara.
+class _FakePacketPicker implements BackupFilePicker {
+  _FakePacketPicker(this.bytes, this.path);
+
+  final Uint8List bytes;
+  final String path;
+  StagedBackupFile? last;
+
+  @override
+  Future<StagedBackupFile?> pickBackupFile() async {
+    File(path).writeAsBytesSync(bytes);
+    last = StagedBackupFile(
+      path: path,
+      fileName: 'katalog.enc',
+      sizeBytes: bytes.length,
+    );
+    return last;
+  }
+}
+
 /// Mengisi identitas perangkat terpasang tanpa alur undangan.
-void seedPairedDevice(Database db, {String? pairingSecret}) {
+void seedPairedDevice(
+  Database db, {
+  String? pairingSecret,
+  String deviceId = 'dev-cw-1',
+}) {
   final secret = pairingSecret ?? 'b' * 64;
   writeTemporarySetting(
     db,
     key: kCwDeviceIdSetting,
-    value: 'dev-cw-1',
+    value: deviceId,
     updatedAt: cwFixtureTime,
   );
   writeTemporarySetting(

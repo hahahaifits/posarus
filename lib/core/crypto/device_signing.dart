@@ -130,3 +130,22 @@ Future<bool> verifyDeviceSignature({
     return false;
   }
 }
+
+/// Sidik jari kunci publik untuk verifikasi manual antarperangkat.
+///
+/// SHA-256 atas 32 byte kunci publik, dipotong 16 byte pertama, ditulis sebagai
+/// 8 kelompok 4 hex huruf kecil (`abcd-ef01-...`). Sidik jari ini hanya alat
+/// bantu mata manusia: kepercayaan tetap pada tanda tangan Ed25519, bukan pada
+/// pembandingan teks.
+Future<String> devicePublicKeyFingerprint(String publicKeyHex) async {
+  if (publicKeyHex.length != kDevicePublicKeyLengthBytes * 2 ||
+      !isLowerHex(publicKeyHex)) {
+    throw const DeviceSigningException('Kunci publik harus hex 64 karakter.');
+  }
+  final hash = await Sha256().hash(hexToBytes(publicKeyHex));
+  final hex = bytesToHex(hash.bytes);
+  return [
+    for (var index = 0; index < 8; index++)
+      hex.substring(index * 4, index * 4 + 4),
+  ].join('-');
+}

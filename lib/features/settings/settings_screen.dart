@@ -16,6 +16,7 @@ import '../../core/crypto/pin_service.dart';
 import '../../core/utils/clock.dart';
 import '../../domain/services/app_bootstrap.dart';
 import '../../domain/services/diagnostic_log_service.dart';
+import '../../domain/services/owner_signing_service.dart';
 import '../../domain/services/receipt_template.dart';
 import '../../domain/services/staff_directory_service.dart';
 import '../../domain/services/staff_pin_service.dart';
@@ -73,6 +74,20 @@ String _fastUnlockUnavailableHint(String code) {
   }
 }
 
+/// Membaca sidik jari kunci tanda tangan `O&A` dari penyimpanan aman.
+///
+/// Tidak pernah membuat kunci baru: layar Pengaturan hanya menampilkan, dan
+/// kegagalan plugin (mis. tes widget tanpa penyimpanan aman) menghasilkan
+/// `null` supaya kartu Info Sistem tetap tampil.
+Future<String?> _readStoredOwnerFingerprint() async {
+  try {
+    final identity = await OwnerSigningService().existingIdentity();
+    return identity?.fingerprint;
+  } on Object {
+    return null;
+  }
+}
+
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({
     super.key,
@@ -84,6 +99,7 @@ class SettingsScreen extends StatefulWidget {
     this.clock,
     this.appVersion = kAppVersion,
     this.loadDeviceVaultStatus,
+    this.loadOwnerSigningFingerprint,
     this.onSetDeviceVaultEnabled,
     this.staffDirectoryService,
     this.receiptImageRenderer,
@@ -102,6 +118,12 @@ class SettingsScreen extends StatefulWidget {
 
   /// Membaca status Buka Cepat; null menyembunyikan kartu Buka Cepat.
   final Future<DeviceVaultStatus> Function()? loadDeviceVaultStatus;
+
+  /// Membaca sidik jari kunci tanda tangan instalasi `O&A`; diinjeksi pada tes.
+  ///
+  /// Bawaan membaca penyimpanan aman perangkat dan menampilkan `null` bila
+  /// gagal, supaya tes widget yang tidak menyiapkan plugin tetap jalan.
+  final Future<String?> Function()? loadOwnerSigningFingerprint;
 
   /// Pembuat PNG pratinjau struk; diinjeksi pada tes.
   final ReceiptImageRenderer? receiptImageRenderer;
@@ -145,6 +167,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Timer? _pinSuccessTimer;
   DeviceVaultStatus? _vaultStatus;
   bool _vaultBusy = false;
+  String? _ownerFingerprint;
+  bool _ownerFingerprintLoaded = false;
 
   @override
   void initState() {
@@ -169,6 +193,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (widget.loadDeviceVaultStatus != null) {
       _loadVaultStatus();
     }
+    _loadOwnerFingerprint();
+  }
+
+  /// Membaca sidik jari kunci `O&A` sekali; kartu Info Sistem menampilkannya.
+  Future<void> _loadOwnerFingerprint() async {
+    final loader = widget.loadOwnerSigningFingerprint;
+    String? fingerprint;
+    try {
+      fingerprint = await (loader ?? _readStoredOwnerFingerprint)();
+    } on Object {
+      fingerprint = null;
+    }
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _ownerFingerprint = fingerprint;
+      _ownerFingerprintLoaded = true;
+    });
   }
 
   @override
@@ -1373,9 +1416,32 @@ class _SettingsScreenState extends State<SettingsScreen> {
             'diagnostik. Bukan kunci rahasia.',
             style: theme.textTheme.bodySmall,
           ),
+          const SizedBox(height: 12),
+          _InfoRow(
+            key: const Key('settings-owner-fingerprint'),
+            label: 'Sidik jari kunci tanda tangan O&A',
+            value: _ownerFingerprintValue(),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Kunci ini dibuat sekali per instalasi O&A dan dipakai perangkat '
+            'C&W untuk memverifikasi paket katalog. Restore atau instal ulang '
+            'O&A membuat kunci baru, jadi setiap perangkat C&W perlu dipasangkan '
+            'ulang.',
+            style: theme.textTheme.bodySmall,
+          ),
         ],
       ),
     );
+  }
+
+  /// Teks sidik jari: buram saat memuat, jujur saat belum dibuat.
+  String _ownerFingerprintValue() {
+    final fingerprint = _ownerFingerprint;
+    if (fingerprint != null && fingerprint.isNotEmpty) {
+      return fingerprint;
+    }
+    return _ownerFingerprintLoaded ? 'Belum dibuat' : 'Memuat...';
   }
 
   /// Kartu ringan tanpa bayangan: garis tepi tipis + `RepaintBoundary`.

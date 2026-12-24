@@ -227,6 +227,82 @@ class _AuditScreenState extends State<AuditScreen> {
     );
   }
 
+  /// Mengirim katalog resmi hasil satu batch `applied` ke perangkat `C&W`.
+  ///
+  /// Berkas ditandatangani kunci instalasi `O&A` dan dienkripsi dengan
+  /// `pairing_secret` perangkat tujuan, lalu diantar manual ke perangkat itu.
+  Future<void> _sendCatalog(AuditDeviceRow device) async {
+    final List<CatalogReturnDaySummary> days;
+    try {
+      days = _controller.catalogReturnDays(device.id);
+    } on DomainException catch (error) {
+      _showMessage(error.message);
+      return;
+    }
+    if (days.isEmpty) {
+      _showMessage(
+        'Belum ada Tutup Buku diterapkan untuk perangkat ${device.deviceCode}. '
+        'Proses batch di hari kerja yang memuat paket perangkat ini dulu.',
+      );
+      return;
+    }
+    if (!mounted) {
+      return;
+    }
+    final day = await showDialog<CatalogReturnDaySummary>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        key: const Key('audit-catalog-dialog'),
+        title: Text('Kirim katalog ke ${device.deviceCode}'),
+        children: [
+          for (final option in days)
+            SimpleDialogOption(
+              key: Key('audit-catalog-day-${option.businessDate}'),
+              onPressed: () => Navigator.of(context).pop(option),
+              child: Text(
+                '${_dayLabel(option.businessDate)} • '
+                '${option.eventCount} transaksi perangkat ini',
+              ),
+            ),
+        ],
+      ),
+    );
+    if (day == null || !mounted) {
+      return;
+    }
+    final packet = await _controller.exportCatalogPacket(
+      closingId: day.closingId,
+      deviceId: device.id,
+    );
+    if (!mounted) {
+      return;
+    }
+    if (packet == null) {
+      final message = _controller.error;
+      if (message != null) {
+        _showMessage(message);
+      }
+      return;
+    }
+    final String? path;
+    try {
+      path = await _pairingIo.savePairingFile(
+        suggestedName: packet.fileName,
+        bytes: packet.fileBytes,
+        extension: '.enc',
+      );
+    } on PairingFileIoException catch (error) {
+      _showMessage(error.message);
+      return;
+    }
+    if (path != null && mounted) {
+      _showMessage(
+        'Paket katalog ${packet.deviceCode} ${packet.businessDate} '
+        '(${packet.eventCount} transaksi) tersimpan: $path',
+      );
+    }
+  }
+
   /// Memutuskan perangkat/undangan setelah bukti kredensial perangkat.
   Future<void> _revokeDevice(AuditDeviceRow device) async {
     final paths = widget.paths;
@@ -808,6 +884,14 @@ class _AuditScreenState extends State<AuditScreen> {
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ),
+            if (device.paired)
+              TextButton(
+                key: Key('audit-catalog-${device.deviceCode}'),
+                onPressed: _controller.busy
+                    ? null
+                    : () => _sendCatalog(device),
+                child: const Text('Katalog'),
+              ),
             TextButton(
               key: Key('audit-pair-reexport-${device.deviceCode}'),
               onPressed: _controller.busy

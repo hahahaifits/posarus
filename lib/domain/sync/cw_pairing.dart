@@ -27,6 +27,7 @@ import 'sync_errors.dart';
 const String kCwDeviceIdSetting = 'device_id';
 const String kCwPairingSecretSetting = 'pairing_secret';
 const String kCwSignPublicKeySetting = 'sign_public_key';
+const String kCwOwnerSignPublicKeySetting = 'owner_sign_public_key';
 const String kCwPairedAtSetting = 'paired_at';
 
 /// Identitas perangkat yang tersimpan di berkas temp.
@@ -155,6 +156,20 @@ Future<CwPairingResult> pairCwDevice({
       value: signPublicKeyHex,
       updatedAt: pairedAt,
     );
+    final ownerSignPublicKeyHex = invitation.ownerSignPublicKeyHex;
+    if (ownerSignPublicKeyHex != null) {
+      writeTemporarySetting(
+        db,
+        key: kCwOwnerSignPublicKeySetting,
+        value: ownerSignPublicKeyHex,
+        updatedAt: pairedAt,
+      );
+    } else {
+      // Undangan lama tanpa kunci O&A tidak boleh membiarkan kunci lama
+      // tertinggal; paket katalog baru ditandatangani kunci O&A yang belum
+      // dikenal perangkat ini.
+      deleteTemporarySetting(db, key: kCwOwnerSignPublicKeySetting);
+    }
     writeTemporarySetting(
       db,
       key: kCwPairedAtSetting,
@@ -233,6 +248,13 @@ CwDeviceIdentity? readCwDeviceIdentity(Database db) {
 String? readCwPairingSecretHex(Database db) =>
     readTemporarySetting(db, kCwPairingSecretSetting);
 
+/// Kunci publik Ed25519 instalasi `O&A` dari undangan yang diimpor.
+///
+/// `null` bila berkas belum dipasangkan atau undangan lama tidak membawa
+/// kunci ini; paket katalog balik tidak bisa diverifikasi dalam keadaan itu.
+String? readCwOwnerSignPublicKeyHex(Database db) =>
+    readTemporarySetting(db, kCwOwnerSignPublicKeySetting);
+
 /// Menghapus identitas pairing dari berkas temp tanpa menyentuh staf lokal.
 ///
 /// Dipakai saat kunci tanda tangan perangkat sudah tidak ada: berkas yang
@@ -244,6 +266,7 @@ void clearCwPairingIdentity(Database db) {
     kCwDeviceIdSetting,
     kCwPairingSecretSetting,
     kCwSignPublicKeySetting,
+    kCwOwnerSignPublicKeySetting,
     kCwPairedAtSetting,
     'device_code',
     'warehouse_id',

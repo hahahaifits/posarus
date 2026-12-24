@@ -2,7 +2,10 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kasir_app/core/crypto/device_signing.dart';
+import 'package:kasir_app/core/crypto/hex_codec.dart';
 import 'package:kasir_app/core/db/temp/temp_database.dart';
+import 'package:kasir_app/core/utils/clock.dart';
 import 'package:kasir_app/domain/sync/catalog_sync.dart';
 import 'package:kasir_app/domain/sync/sync_errors.dart';
 
@@ -221,6 +224,156 @@ void main() {
     expect(
       temp.select('SELECT COUNT(*) AS c FROM catalog_products').first['c'],
       0,
+    );
+  });
+
+  test('segel paket katalog balik lalu impor ke berkas temp', () async {
+    final main = openDomainDb();
+    addTearDown(main.close);
+    seedSyncVector(main);
+    const closingId = '00000000-0000-7000-8000-0000000000c1';
+    const eventId = '00000000-0000-7000-8000-0000000000c2';
+    const t = '2026-12-23T05:00:00.000Z';
+    main.execute(
+      'INSERT INTO batch_closings (id, business_date, status, opened_by, '
+      'approved_by, applied_at, event_count, device_count, created_at, '
+      'updated_at) VALUES (?, ?, ?, ?, ?, ?, 1, 1, ?, ?)',
+      [closingId, syncBusinessDate, 'applied', 'adm', 'adm', t, t, t],
+    );
+    main.execute(
+      'INSERT INTO applied_events (event_id, device_id, event_type, '
+      'closing_id, replay_seq, applied_at) VALUES (?, ?, ?, ?, 1, ?)',
+      [eventId, 'dev-ksr', 'sale', closingId, t],
+    );
+    main.execute(
+      "UPDATE paired_devices SET sign_public_key = ?, paired_at = ? "
+      "WHERE id = 'dev-ksr'",
+      ['c' * 64, t],
+    );
+
+    final days = listCatalogReturnDays(main, deviceId: 'dev-ksr');
+    expect(days, hasLength(1));
+    expect(days.single.businessDate, syncBusinessDate);
+    expect(days.single.eventCount, 1);
+
+    final ownerKey = await DeviceSigningKey.fromSeed(
+      List<int>.generate(32, (index) => (index + 9) & 0xFF),
+    );
+    addTearDown(ownerKey.destroy);
+    final packet = await sealCatalogPacketForDevice(
+      main,
+      closingId: closingId,
+      deviceId: 'dev-ksr',
+      ownerKey: ownerKey,
+      appVersion: '1.2.0-test',
+      clock: Clock.fixed(DateTime.utc(2026, 12, 23, 6)),
+    );
+    expect(packet.deviceCode, 'KSR1');
+    expect(packet.eventCount, 1);
+
+    final temp = openCwDb('${dir.path}/cashier-return.db');
+    addTearDown(temp.close);
+    seedCwSettings(temp, role: 'cashier');
+    temp.execute(
+      'INSERT INTO pending_events (event_id, device_id, event_type, '
+      'business_date, created_at, recorded_at, warehouse_id, staff_id, '
+      'invoice_number, payment_method, total_amount, paid_amount, '
+      'change_amount, payload_sha256) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '
+      '?, ?, ?, ?)',
+      [
+        eventId,
+        'dev-ksr',
+        'sale',
+        syncBusinessDate,
+        t,
+        t,
+        'wh-01',
+        'siti',
+        'KSR1-261223-0009',
+        'cash',
+        3500,
+        3500,
+        0,
+        syncPayloadHash(eventId),
+      ],
+    );
+
+    final applied = await importCatalogPacket(
+      temp,
+      packet.bytes,
+      ownerSignPublicKey: hexToBytes(ownerKey.publicKeyHex),
+      pairingSecret: hexToBytes('a' * 64),
+      deviceId: 'dev-ksr',
+      clock: Clock.fixed(DateTime.utc(2026, 12, 23, 6)),
+    );
+    expect(applied.businessDate, syncBusinessDate);
+    expect(applied.eventCount, 1);
+    expect(applied.purgedEvents, 1);
+    expect(applied.productCount, 1);
+    expect(readTemporarySetting(temp, 'catalog_version'), '0');
+
+    // Impor ulang paket yang sama tidak boleh bentrok di `sent_events`.
+    final again = await importCatalogPacket(
+      temp,
+      packet.bytes,
+      ownerSignPublicKey: hexToBytes(ownerKey.publicKeyHex),
+      pairingSecret: hexToBytes('a' * 64),
+      deviceId: 'dev-ksr',
+    );
+    expect(again.purgedEvents, 0);
+    expect(
+      temp.select('SELECT COUNT(*) AS c FROM sent_events').first['c'],
+      1,
+    );
+  });
+
+  test('paket katalog untuk perangkat lain ditolak', () async {
+    final main = openDomainDb();
+    addTearDown(main.close);
+    seedSyncVector(main);
+    const closingId = '00000000-0000-7000-8000-0000000000c1';
+    const eventId = '00000000-0000-7000-8000-0000000000c2';
+    const t = '2026-12-23T05:00:00.000Z';
+    main.execute(
+      'INSERT INTO batch_closings (id, business_date, status, opened_by, '
+      'approved_by, applied_at, event_count, device_count, created_at, '
+      'updated_at) VALUES (?, ?, ?, ?, ?, ?, 1, 1, ?, ?)',
+      [closingId, syncBusinessDate, 'applied', 'adm', 'adm', t, t, t],
+    );
+    main.execute(
+      'INSERT INTO applied_events (event_id, device_id, event_type, '
+      'closing_id, replay_seq, applied_at) VALUES (?, ?, ?, ?, 1, ?)',
+      [eventId, 'dev-ksr', 'sale', closingId, t],
+    );
+    main.execute(
+      "UPDATE paired_devices SET sign_public_key = ?, paired_at = ? "
+      "WHERE id = 'dev-ksr'",
+      ['c' * 64, t],
+    );
+    final ownerKey = await DeviceSigningKey.fromSeed(
+      List<int>.generate(32, (index) => (index + 11) & 0xFF),
+    );
+    addTearDown(ownerKey.destroy);
+    final packet = await sealCatalogPacketForDevice(
+      main,
+      closingId: closingId,
+      deviceId: 'dev-ksr',
+      ownerKey: ownerKey,
+      appVersion: '1.2.0-test',
+    );
+
+    final temp = openCwDb('${dir.path}/warehouse-return.db');
+    addTearDown(temp.close);
+    seedCwSettings(temp, role: 'cashier');
+    await expectLater(
+      importCatalogPacket(
+        temp,
+        packet.bytes,
+        ownerSignPublicKey: hexToBytes(ownerKey.publicKeyHex),
+        pairingSecret: hexToBytes('a' * 64),
+        deviceId: 'dev-gdg',
+      ),
+      throwsA(isA<SyncValidationException>()),
     );
   });
 }

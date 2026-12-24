@@ -621,6 +621,75 @@ void main() {
     expect(version.data, '1.1.1');
   });
 
+  testWidgets('info sistem menampilkan sidik jari kunci tanda tangan O&A', (
+    WidgetTester tester,
+  ) async {
+    useTallViewport(tester);
+    const fingerprint = '1a2b-3c4d-5e6f-7a8b-9c0d-1e2f-3a4b-5c6d';
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SettingsScreen(
+          session: setup.session,
+          paths: paths,
+          service: service,
+          diagnostics: diagnostics,
+          clock: Clock.fixed(fixedNow),
+          loadOwnerSigningFingerprint: () async => fingerprint,
+        ),
+      ),
+    );
+    await openSection(tester, 'diagnostics');
+    await pumpUntilIo(
+      tester,
+      () =>
+          find.byKey(const Key('settings-owner-fingerprint')).evaluate().isNotEmpty,
+    );
+
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('settings-owner-fingerprint')),
+        matching: find.text(fingerprint),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('setiap perangkat C&W perlu dipasangkan ulang'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('sidik jari O&A belum dibuat ditampilkan jujur', (
+    WidgetTester tester,
+  ) async {
+    useTallViewport(tester);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SettingsScreen(
+          session: setup.session,
+          paths: paths,
+          service: service,
+          diagnostics: diagnostics,
+          clock: Clock.fixed(fixedNow),
+          loadOwnerSigningFingerprint: () async => null,
+        ),
+      ),
+    );
+    await openSection(tester, 'diagnostics');
+    await pumpUntilIo(
+      tester,
+      () =>
+          find.byKey(const Key('settings-owner-fingerprint')).evaluate().isNotEmpty,
+    );
+
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('settings-owner-fingerprint')),
+        matching: find.text('Belum dibuat'),
+      ),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('ganti kata sandi salah tampil ramah, yang benar berhasil', (
     WidgetTester tester,
   ) async {

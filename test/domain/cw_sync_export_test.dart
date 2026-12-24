@@ -1,7 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kasir_app/core/crypto/device_signing.dart';
 import 'package:kasir_app/core/crypto/hex_codec.dart';
 import 'package:kasir_app/core/crypto/signing_key_store.dart';
 import 'package:kasir_app/core/db/temp/temp_database.dart';
@@ -9,12 +11,14 @@ import 'package:kasir_app/core/utils/clock.dart';
 import 'package:kasir_app/domain/services/cw_device_service.dart';
 import 'package:kasir_app/domain/services/cw_pos_service.dart';
 import 'package:kasir_app/domain/services/cw_temp_db_service.dart';
+import 'package:kasir_app/domain/sync/catalog_sync.dart';
 import 'package:kasir_app/domain/sync/cw_pairing.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 import '../db/_support.dart';
 import 'cw_support.dart';
 import '_support.dart';
+import 'sync/sync_support.dart';
 
 /// Penyimpanan seed tanda tangan di memori.
 class _MemorySigningStore implements DeviceSigningKeyStore {
@@ -241,6 +245,100 @@ void main() {
         ),
       ),
     );
+  });
+
+  test('impor katalog menolak berkas tanpa kunci tanda tangan O&A', () async {
+    final db = await openPairedCashier(day23);
+    final service = CwDeviceService(
+      temp: tempOf(db),
+      signingStore: _MemorySigningStore()..seedHex = bytesToHex(List<int>.filled(32, 7)),
+      appVersion: '1.1.1',
+    );
+
+    expect(service.canImportCatalog, isFalse);
+    await expectLater(
+      service.importCatalogPacket(Uint8List(0)),
+      throwsA(
+        isA<CwDeviceServiceException>().having(
+          (error) => error.message,
+          'message',
+          contains('belum memuat kunci tanda tangan O&A'),
+        ),
+      ),
+    );
+  });
+
+  test('impor katalog balik lewat facade memangkas antrean', () async {
+    final db = await openPairedCashier(day23);
+    final main = openDomainDb();
+    addTearDown(main.close);
+    seedSyncVector(main);
+    const closingId = '00000000-0000-7000-8000-0000000000c1';
+    final eventId = db
+        .select('SELECT event_id FROM pending_events')
+        .first['event_id'] as String;
+    const t = '2026-12-23T05:00:00.000Z';
+    main.execute(
+      'INSERT INTO batch_closings (id, business_date, status, opened_by, '
+      'approved_by, applied_at, event_count, device_count, created_at, '
+      'updated_at) VALUES (?, ?, ?, ?, ?, ?, 1, 1, ?, ?)',
+      [closingId, syncBusinessDate, 'applied', 'adm', 'adm', t, t, t],
+    );
+    main.execute(
+      'INSERT INTO applied_events (event_id, device_id, event_type, '
+      'closing_id, replay_seq, applied_at) VALUES (?, ?, ?, ?, 1, ?)',
+      [eventId, 'dev-ksr', 'sale', closingId, t],
+    );
+    main.execute(
+      "UPDATE paired_devices SET sign_public_key = ?, paired_at = ? "
+      "WHERE id = 'dev-ksr'",
+      ['a' * 64, t],
+    );
+    final ownerKey = await DeviceSigningKey.fromSeed(
+      List<int>.generate(32, (index) => (index + 17) & 0xFF),
+    );
+    addTearDown(ownerKey.destroy);
+    final packet = await sealCatalogPacketForDevice(
+      main,
+      closingId: closingId,
+      deviceId: 'dev-ksr',
+      ownerKey: ownerKey,
+      appVersion: '1.1.1',
+    );
+
+    writeTemporarySetting(
+      db,
+      key: kCwDeviceIdSetting,
+      value: 'dev-ksr',
+      updatedAt: cwFixtureTime,
+    );
+    writeTemporarySetting(
+      db,
+      key: kCwPairingSecretSetting,
+      value: 'a' * 64,
+      updatedAt: cwFixtureTime,
+    );
+    writeTemporarySetting(
+      db,
+      key: kCwOwnerSignPublicKeySetting,
+      value: ownerKey.publicKeyHex,
+      updatedAt: cwFixtureTime,
+    );
+    final service = CwDeviceService(
+      temp: tempOf(db),
+      signingStore: _MemorySigningStore()..seedHex = bytesToHex(List<int>.filled(32, 7)),
+      appVersion: '1.1.1',
+      clock: day23,
+    );
+
+    expect(service.canImportCatalog, isTrue);
+    expect(service.pendingCount(), 1);
+    final applied = await service.importCatalogPacket(packet.bytes);
+    expect(applied.businessDate, syncBusinessDate);
+    expect(applied.eventCount, 1);
+    expect(applied.purgedEvents, 1);
+    expect(applied.productCount, 1);
+    expect(service.pendingCount(), 0);
   });
 }
 

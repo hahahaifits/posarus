@@ -96,6 +96,7 @@ Future<PairingInvitationFile> createPairingInvitation(
   required String pairingPin,
   String? staffId,
   String? deviceLabel,
+  String? ownerSignPublicKeyHex,
   Clock? clock,
   UuidV7Generator? ids,
   Random? random,
@@ -185,6 +186,7 @@ Future<PairingInvitationFile> createPairingInvitation(
       pairingPinSalt: pinRecord.salt,
       pairingPinHash: pinRecord.hash,
       pairingPinIterations: kCwPinPbkdf2Iterations,
+      ownerSignPublicKeyHex: ownerSignPublicKeyHex,
     );
     final fileBytes = encodePairingInvitation(invitation);
     return PairingInvitationFile(invitation: invitation, fileBytes: fileBytes);
@@ -206,6 +208,7 @@ Future<PairingInvitationFile> exportPairingInvitation(
   required String deviceId,
   required String pairingPin,
   String? staffId,
+  String? ownerSignPublicKeyHex,
   Clock? clock,
   UuidV7Generator? ids,
   PinService pinService = const PinService(),
@@ -253,6 +256,7 @@ Future<PairingInvitationFile> exportPairingInvitation(
       pairingPinSalt: pinRecord.salt,
       pairingPinHash: pinRecord.hash,
       pairingPinIterations: kCwPinPbkdf2Iterations,
+      ownerSignPublicKeyHex: ownerSignPublicKeyHex,
     );
     final fileBytes = encodePairingInvitation(invitation);
     insertAuditLog(

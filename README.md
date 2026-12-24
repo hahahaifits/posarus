@@ -13,8 +13,12 @@ Built with Flutter for **Android and Windows**, Posarus keeps shop data on the d
 >
 > Latest published release: `1.1.0+18`, the first stable release line for
 > Android and Windows, with a dashboard home, drawer navigation, and split
-> settings pages. This branch adds **Kirim Data ke O&A** on the C&W home so a
-> cashier or warehouse device can hand its `PSREV01` packet to the O&A app.
+> settings pages. This branch adds the full signed packet loop: **Kirim Data ke
+> O&A** on the C&W home hands its `PSREV01` packet to the O&A app, and
+> **Terima Katalog dari O&A** imports the catalog return packet. O&A signs that
+> packet with its own per-installation Ed25519 key; the public key travels in
+> the pairing invitation, and its fingerprint appears in Settings -> System
+> Info.
 
 ## Download
 
@@ -43,7 +47,7 @@ package is installed.
 - **Backup and restore:** create and restore encrypted `.enc` backup files on Android and Windows.
 - **Automatic backups:** configure backup schedules and retention with admin authorization.
 - **Store settings:** manage store settings, staff PINs, staff directory, and the cashier/warehouse session limit.
-- **Two app roles:** the `O&A` app (owner/admin, main database) and the `C&W` app (cashier/warehouse, separate temporary databases) are paired offline with signed invitation/response files.
+- **Two app roles:** the `O&A` app (owner/admin, main database) and the `C&W` app (cashier/warehouse, separate temporary databases) are paired offline with signed invitation/response files. Data packets travel both ways as encrypted `.enc` files: device events go to `O&A`, and a signed catalog return packet goes back to the paired `C&W` device.
 - **Diagnostics:** export sanitized diagnostic logs to help investigate issues.
 
 ---

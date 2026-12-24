@@ -17,6 +17,7 @@ import '../../core/utils/clock.dart';
 import '../services/cw_local_staff_service.dart';
 import '../services/cw_temp_db_service.dart';
 import '../services/domain_errors.dart';
+import '../sync/catalog_sync.dart' as catalog_sync;
 import '../sync/cw_pairing.dart';
 import '../sync/sync_errors.dart';
 import '../sync/sync_export.dart';
@@ -100,6 +101,32 @@ final class CwPendingPacket {
 /// Jenis berkas tetap ditentukan header amplop di dalamnya, bukan ekstensi.
 const String kSyncPacketFileExtension = '.enc';
 
+/// Paket katalog balik yang sudah diterapkan ke berkas temp (versi UI).
+final class CwCatalogSummary {
+  const CwCatalogSummary({
+    required this.businessDate,
+    required this.eventCount,
+    required this.catalogVersion,
+    required this.productCount,
+    required this.purgedEvents,
+  });
+
+  /// Hari kerja batch yang dikirim `O&A`.
+  final String businessDate;
+
+  /// Jumlah peristiwa di header amplop katalog.
+  final int eventCount;
+
+  /// `catalog_version` setelah paket diterapkan.
+  final int catalogVersion;
+
+  /// Jumlah produk resmi yang diperbarui/ditambahkan.
+  final int productCount;
+
+  /// Jumlah antrean lokal yang dipangkas karena sudah diterima `O&A`.
+  final int purgedEvents;
+}
+
 /// Layanan perangkat `C&W` untuk berkas temp aktif.
 class CwDeviceService {
   CwDeviceService({
@@ -135,6 +162,13 @@ class CwDeviceService {
   /// Versi katalog temp yang terakhir diterima dari `O&A`.
   String catalogVersion() =>
       readTemporarySetting(temp.database, 'catalog_version') ?? '0';
+
+  /// True bila undangan pairing membawa kunci publik instalasi `O&A`.
+  ///
+  /// Tanpa kunci itu paket katalog balik tidak bisa diverifikasi; perangkat
+  /// harus dipasangkan ulang dengan undangan dari versi `O&A` baru.
+  bool get canImportCatalog =>
+      readCwOwnerSignPublicKeyHex(temp.database) != null;
 
   /// Identitas perangkat; `null` bila berkas temp belum dipasangkan.
   CwDeviceSummary? device() {
@@ -273,6 +307,62 @@ class CwDeviceService {
       throw CwDeviceServiceException(error.message);
     } finally {
       key.destroy();
+      pairingSecret.fillRange(0, pairingSecret.length, 0);
+    }
+  }
+
+  /// Menerapkan paket katalog balik `O&A -> C&W` ke berkas temp.
+  ///
+  /// Verifikasi tanda tangan memakai kunci publik `O&A` yang dibawa undangan
+  /// pairing; amplop dienkripsi dengan `pairing_secret` perangkat ini. Antrean
+  /// lokal yang sudah diterima `O&A` dipangkas setelah `sent_events` tercatat.
+  Future<CwCatalogSummary> importCatalogPacket(Uint8List envelopeBytes) async {
+    final identity = readCwDeviceIdentity(temp.database);
+    final secretHex = readCwPairingSecretHex(temp.database);
+    final ownerKeyHex = readCwOwnerSignPublicKeyHex(temp.database);
+    if (identity == null || secretHex == null) {
+      throw const CwDeviceServiceException(
+        'Berkas ini belum dipasangkan. Impor undangan dari O&A dulu.',
+      );
+    }
+    if (ownerKeyHex == null) {
+      throw const CwDeviceServiceException(
+        'Undangan perangkat ini belum memuat kunci tanda tangan O&A. '
+        'Pasangkan ulang dengan undangan baru dari Menu Audit O&A.',
+      );
+    }
+    final Uint8List ownerKey;
+    final Uint8List pairingSecret;
+    try {
+      ownerKey = hexToBytes(ownerKeyHex);
+      pairingSecret = hexToBytes(secretHex);
+    } on FormatException {
+      throw const CwDeviceServiceException(
+        'Kunci perangkat rusak. Pasangkan ulang lewat undangan O&A.',
+      );
+    }
+    try {
+      final applied = await catalog_sync.importCatalogPacket(
+        temp.database,
+        envelopeBytes,
+        ownerSignPublicKey: ownerKey,
+        pairingSecret: pairingSecret,
+        deviceId: identity.deviceId,
+        clock: clock,
+      );
+      return CwCatalogSummary(
+        businessDate: applied.businessDate,
+        eventCount: applied.eventCount,
+        catalogVersion: applied.catalogVersion,
+        productCount: applied.productCount,
+        purgedEvents: applied.purgedEvents,
+      );
+    } on SyncException catch (error) {
+      throw CwDeviceServiceException(error.message);
+    } on CoreException catch (error) {
+      throw CwDeviceServiceException(error.message);
+    } finally {
+      ownerKey.fillRange(0, ownerKey.length, 0);
       pairingSecret.fillRange(0, pairingSecret.length, 0);
     }
   }

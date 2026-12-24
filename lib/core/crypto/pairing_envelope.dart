@@ -8,11 +8,13 @@
 /// body_json (UTF-8)
 /// ```
 ///
-/// `PSRPAIR1` dibuat DB Utama dan memuat `pairing_secret` 32 byte (hex).
-/// `PSRPAIR2` dibuat perangkat `C&W` dan memuat kunci publik Ed25519 + HMAC
-/// SHA-256 atas body tanpa field `hmac_sha256`, sehingga DB Utama bisa menolak
-/// berkas yang bukan dibuat oleh pemegang `pairing_secret`. Modul ini tidak
-/// menyimpan, mencetak, atau menurunkan kunci privat perangkat.
+/// `PSRPAIR1` dibuat DB Utama dan memuat `pairing_secret` 32 byte (hex) serta
+/// kunci publik Ed25519 identitas instalasi `O&A` (`owner_sign_public_key`,
+/// opsional untuk berkas lama). `PSRPAIR2` dibuat perangkat `C&W` dan memuat
+/// kunci publik Ed25519 + HMAC SHA-256 atas body tanpa field `hmac_sha256`,
+/// sehingga DB Utama bisa menolak berkas yang bukan dibuat oleh pemegang
+/// `pairing_secret`. Modul ini tidak menyimpan, mencetak, atau menurunkan kunci
+/// privat perangkat/`O&A`.
 library;
 
 import 'dart:convert';
@@ -98,6 +100,7 @@ final class DevicePairingInvitation {
     required List<int> pairingPinSalt,
     required List<int> pairingPinHash,
     this.pairingPinIterations = kCwPinPbkdf2Iterations,
+    this.ownerSignPublicKeyHex,
   }) : pairingSecret = Uint8List.fromList(pairingSecret),
        staff = List<PairingStaffMember>.unmodifiable(staff),
        pairingPinSalt = Uint8List.fromList(pairingPinSalt),
@@ -149,6 +152,14 @@ final class DevicePairingInvitation {
 
   /// Hash verifier sebagai hex 64 karakter.
   String get pairingPinHashHex => bytesToHex(pairingPinHash);
+
+  /// Kunci publik Ed25519 instalasi `O&A` sebagai hex 64 karakter.
+  ///
+  /// Kunci privatnya hanya hidup di penyimpanan aman `O&A`; undangan membawa
+  /// kunci publik supaya perangkat `C&W` bisa memverifikasi paket katalog balik
+  /// yang ditandatangani identitas instalasi `O&A` (ADR `0006` §7).
+  /// `null` pada undangan lama/tes yang belum menyiapkan kunci.
+  final String? ownerSignPublicKeyHex;
 }
 
 /// Balasan pasangan perangkat yang sudah lolos HMAC.
@@ -190,6 +201,12 @@ Uint8List encodePairingInvitation(DevicePairingInvitation invitation) {
   if (invitation.pairingSecret.length != kPairingSecretLengthBytes) {
     throw const PairingFormatException('pairing_secret harus 32 byte.');
   }
+  final ownerKey = invitation.ownerSignPublicKeyHex;
+  if (ownerKey != null && !_publicKeyPattern.hasMatch(ownerKey)) {
+    throw const PairingFormatException(
+      'owner_sign_public_key harus hex 64 karakter.',
+    );
+  }
   final body = <String, Object?>{
     'format': kPairingInvitationFormat,
     'format_version': kPairingFormatVersion,
@@ -201,6 +218,7 @@ Uint8List encodePairingInvitation(DevicePairingInvitation invitation) {
     'pairing_secret': invitation.pairingSecretHex,
     'created_at': invitation.createdAt,
     'session_timeout_minutes': invitation.sessionTimeoutMinutes,
+    'owner_sign_public_key': ?ownerKey,
     'staff': [
       for (final member in invitation.staff)
         {'id': member.id, 'name': member.name, 'role': member.role},
@@ -250,6 +268,13 @@ DevicePairingInvitation decodePairingInvitation(List<int> fileBytes) {
   if (label != null && label is! String) {
     throw const PairingFormatException('device_label harus teks.');
   }
+  final ownerKey = body['owner_sign_public_key'];
+  if (ownerKey != null &&
+      (ownerKey is! String || !_publicKeyPattern.hasMatch(ownerKey))) {
+    throw const PairingFormatException(
+      'owner_sign_public_key harus hex 64 karakter.',
+    );
+  }
   return DevicePairingInvitation(
     deviceId: deviceId,
     deviceCode: deviceCode,
@@ -263,6 +288,7 @@ DevicePairingInvitation decodePairingInvitation(List<int> fileBytes) {
     pairingPinSalt: pin.salt,
     pairingPinHash: pin.hash,
     pairingPinIterations: pin.iterations,
+    ownerSignPublicKeyHex: ownerKey as String?,
   );
 }
 

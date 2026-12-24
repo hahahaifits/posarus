@@ -326,6 +326,41 @@ class AuditController extends ChangeNotifier {
     return null;
   }
 
+  /// Hari kerja `applied` yang bisa dikirim balik ke perangkat [deviceId].
+  List<CatalogReturnDaySummary> catalogReturnDays(String deviceId) =>
+      service.catalogReturnDays(deviceId);
+
+  /// Menyegel paket katalog balik untuk perangkat dari satu batch `applied`.
+  ///
+  /// Pengguna menyimpan berkasnya lewat dialog berkas; antrean perangkat baru
+  /// dipangkas saat paket ini diterapkan di `C&W`.
+  Future<CatalogPacketSummary?> exportCatalogPacket({
+    required String closingId,
+    required String deviceId,
+  }) async {
+    if (_busy) {
+      return null;
+    }
+    _busy = true;
+    _error = null;
+    _pairingFileImportBlocked = false;
+    notifyListeners();
+    try {
+      return await service.exportCatalogPacket(
+        closingId: closingId,
+        deviceId: deviceId,
+      );
+    } on DomainException catch (error) {
+      _error = error.message;
+    } catch (_) {
+      _error = 'Paket katalog tidak dapat dibuat. Coba lagi.';
+    } finally {
+      _busy = false;
+      notifyListeners();
+    }
+    return null;
+  }
+
   /// Mengimpor berkas balasan `PSRPAIR2` lalu memperbarui daftar perangkat.
   Future<DeviceConfirmationSummary?> importConfirmation(Uint8List bytes) async {
     if (_busy) {

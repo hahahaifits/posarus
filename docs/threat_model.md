@@ -1,7 +1,8 @@
 # Threat model posarus (ringkas, pra-1.0)
 
-- **Status:** Hidup; diperbarui 23 Desember 2026 (ADR `0006`, Track Pemisahan 2
-  Aplikasi — **Fase A/B selesai; desain terkunci, belum aktif di alur UI**).
+- **Status:** Hidup; diperbarui 25 Desember 2026 (ADR `0006`, Track Pemisahan 2
+  Aplikasi — **Fase A–G ada di repo; jalur berkas `.enc` aktif, belum diuji
+  alur penuh di perangkat dan belum dirilis**).
 - **Lingkup:** aplikasi kasir standalone Android + Windows, offline-strict.
   Backend, cloud sync, mode LAN, dan printer thermal belum ada pada rilis
   `0.12.0`. Rilis berikutnya memisahkan aplikasi `O&A` (Pemilik/Admin, DB
@@ -26,6 +27,7 @@
 | Log/ekspor diagnostik | Performa KDF, kode error; tidak boleh memuat rahasia/data pelanggan |
 | Berkas temp `C&W` (`cashier.db`, `warehouse.db`) | Katalog, antrean peristiwa, PIN lokal; berkas kasir tidak memuat harga beli/modal |
 | Kunci privat Ed25519 perangkat + `pairing_secret` | Membuktikan paket sync berasal dari perangkat resmi; secret juga kunci amplop |
+| Kunci privat Ed25519 instalasi `O&A` | Menandatangani paket katalog balik; kunci publiknya dibawa undangan pairing agar `C&W` bisa memverifikasi |
 | Paket sync `PSREV01` | Data peristiwa harian yang berpindah antarperangkat lewat berkas fisik |
 
 ## 2. Aktor ancaman realistis (perangkat warung)
@@ -127,12 +129,12 @@ paksaan fisik terhadap pemilik.
 - **Tanpa jaringan.** Aplikasi 0.8 tidak membuka koneksi keluar; tidak ada akun,
   telemetri, atau sinkronisasi.
 
-## 3a. Desain mitigasi Track Pemisahan 2 Aplikasi (ADR `0006`, belum aktif)
+## 3a. Desain mitigasi Track Pemisahan 2 Aplikasi (ADR `0006`, jalur berkas aktif di repo)
 
-Bagian ini **belum** berlaku pada rilis `0.12.0`; ia mengikat Fase C-F agar
-tidak ada mitigasi yang ditambahkan diam-diam. Fase B sudah menaruh primitif
-`Ed25519` + amplop `PSREV01` dan tabel karantina v005, tetapi belum ada jalur
-impor/closing yang memakainya.
+Bagian ini **belum diuji alur penuh di perangkat dan belum dirilis**. Fase B
+sudah menaruh primitif `Ed25519` + amplop `PSREV01` dan tabel karantina v005;
+Fase C–G sekarang memakai jalur impor/closing, ekspor amplop dari beranda
+`C&W`, dan paket katalog balik bertanda tangan `O&A`.
 
 - **Data sensitif tidak ikut ke perangkat staf.** `stock_value`/`last_cost`,
   laba, laporan omzet, cadangan `.enc`, dan Pengaturan hanya ada di DB Utama
@@ -142,6 +144,14 @@ impor/closing yang memakainya.
   verifikasi signature dengan kunci publik di `paired_devices`, cocok
   `device_code`, belum dicabut, lalu lolos izin peran atas jenis event.
   Enkripsi amplop AES-256-GCM dengan HKDF(`pairing_secret`) + AAD header.
+- **Katalog balik ditandatangani identitas instalasi `O&A`.** Kunci privat
+  Ed25519 dibuat sekali per instalasi di penyimpanan aman `O&A` (bukan seed
+  perangkat `C&W`); kunci publiknya ikut undangan `PSRPAIR1` dan disimpan
+  `C&W` saat pairing. `C&W` menolak paket katalog yang bukan untuk
+  perangkat/peran itu, yang tanda tangannya tidak cocok, atau yang
+  `catalog_version`-nya lebih lama. Tanpa kunci tersimpan, perangkat harus
+  dipasangkan ulang. Sidik jari kunci tampil di Pengaturan -> Info Sistem agar
+  pemilik bisa membandingkan identitas `O&A` yang sedang dipasangkan.
 - **Karantina, bukan tulis langsung.** Paket hanya menulis `staging_*`; buku
   besar ditulis oleh Batch Closing dalam satu DB transaction, dengan audit
   ulang (`SUM`, `foreign_key_check`, barcode unik, invarian nilai) dan rollback
@@ -172,6 +182,7 @@ impor/closing yang memakainya.
 | **Satu perangkat `C&W` memegang dua berkas temp** | Perangkat kasir/gudang boleh bergantian peran asal beda akun; berkas kasir tidak memuat harga beli, tetapi perangkat menyimpan kedua berkas | Batas berkas + akun; jangan menaruh `stock_value`/harga beli di berkas kasir |
 | **Kasir membatalkan penjualan sendiri** | Void lokal dengan PIN kasir mempercepat layanan; risiko penyalahgunaan ditutup jejak audit + konfirmasi admin saat closing, bukan pencegahan seketika | ADR `0006` §8; AT-07/AT-09 menguji alasan penolakan tercatat |
 | **`pairing_secret` tersimpan di DB Utama** | Kunci amplop simetris diperlukan kedua sisi; DB Utama sudah terenkripsi SQLCipher | Rotasi secret pada re-pair/pencabutan; fase LAN dinilai ulang (X25519 tersedia bila perlu) |
+| **Restore/instal ulang `O&A` membuat kunci tanda tangan baru** | Seed kunci instalasi hidup di penyimpanan aman perangkat, bukan di backup `.enc`; setiap `C&W` yang dipasangkan dengan kunci lama tidak bisa memverifikasi paket katalog baru | Diterima sebagai rotasi kunci terencana: tampilkan sidik jari di Info Sistem, jelaskan di UI, dan minta setiap `C&W` dipasangkan ulang; jangan menambahkan jalur tanpa tanda tangan |
 | **Asesmen keamanan independen** | Belum ada anggaran/waktu sebelum pilot | Dilakukan sebelum 1.0; temuan kritis/tinggi wajib tuntas |
 | **Hash-chained audit log** | Butuh desain keyed hash/anchoring dan pemulihan | Spike kecil di 1.x |
 | **Anti-tamper kriptografis** | Pemegang DB + DEK tetap dapat mengubah data/trigger | Diterima sebagai batas jujur; `audit_log` hanya jejak aplikasi |
