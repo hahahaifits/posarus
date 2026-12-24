@@ -43,6 +43,7 @@ Legenda: ✅ selesai | ▶ sedang dikerjakan | ⏭ berikutnya | ⬜ nanti | ⛔ 
 | `0.10.0-alpha+9` | Buka Cepat (vault harian) + ekspor `.enc` | ✅ | 550/550; `d75e611` + `cbd2f5b` + `c9d4f39`; APK arm64 30.922.300 byte |
 | `0.11.0-alpha+10` | Skema v003 (nomor HP pelanggan) + struk WhatsApp | ✅ di branch, uji fisik ✅ | 563/563; `bd78bb2` + branch `feat/wa-receipt`; APK arm64 30.923.301 byte (`versionCode` 2010) |
 | `0.12.0-alpha+11` | RBAC 4 peran, 4 beranda, Kelola Staf + pemisahan Pengaturan/Cadangan | ✅ di branch, uji fisik menunggu | 613/613; `feat/rbac-role-home`; APK arm64 31.055.433 byte (`versionCode` 2011) |
+| `0.16.0-alpha+16` | Bagian 8.5 struk PNG + berbagi WhatsApp; POS/katalog `C&W`; hapus lunak staf/perangkat (v006) | ✅ di branch, uji fisik menunggu | 755/756 (flake lama `auth_meta`); `0803b64` + `fa7e5b6` + `3a3d777` + commit versi; APK arm64 owner 31.672.609 byte, cw 29.627.657 byte (`versionCode` 2016) |
 
 ## Bagian 0: Scaffold proyek, folder, dependensi ✅
 - Proyek Flutter `kasir_app`: folder `docs/ spike/ lib/core lib/domain lib/features test/`.
@@ -1025,9 +1026,11 @@ dua entry point, layar pairing/PIN `C&W`, dialog undangan `O&A`, putuskan
 perangkat + hapus petugas lokal) selesai di repo dan diuji fisik di Windows
 (build rilis) serta Android Infinix Hot 40i. Rilis berjalan:
 `0.13.0-alpha+12` -> `0.14.0-alpha+13` -> `0.14.1-alpha+14` ->
-**`0.15.0-alpha+15`** (`b788458`). Layar POS/katalog `C&W` (backlog butir 5)
-sudah ada di branch `feat/finishing-pre-v1.0`; sisa track: uji alur amplop
-penuh (jual -> kirim -> impor `O&A` -> closing).** Track ini
+**`0.15.0-alpha+15`** (`b788458`) -> **`0.16.0-alpha+16`** (branch
+`feat/finishing-pre-v1.0`, 24 Des 2026). Layar POS/katalog `C&W` (backlog
+butir 5) dan Bagian 8.5 (struk gambar PNG) sudah ada di branch itu; sisa
+track: ekspor/impor amplop `PSREV01` dari beranda `C&W` dan uji alur penuh
+(jual -> kirim -> impor `O&A` -> closing).** Track ini
 **terpisah dari Bagian 0–10** dan **tidak memakai nomor Bagian**.
 `0.12.0-alpha+11` tetap **▶** sampai uji lapangan menyeluruh sebelum v1.0;
 kodenya sudah masuk `main` lewat merge 24 Des 2026. **Keputusan pemilik
@@ -1668,8 +1671,8 @@ admin saat closing.
 
 ## ✅ Bagian 8.5 - Struk Gambar PNG untuk WhatsApp (24 Des 2026)
 
-Status: **selesai di branch `feat/finishing-pre-v1.0`**; versi rilis menunggu
-keputusan pemilik (usulan `0.16.0-alpha+16`, lihat laporan).
+Status: **selesai di branch `feat/finishing-pre-v1.0` pada versi
+`0.16.0-alpha+16` (keputusan pemilik 24 Des 2026).**
 
 - **Alur `O&A`:** setelah pembayaran, dialog struk punya tombol **Gambar** ->
   pratinjau PNG -> **Bagikan** membuka lembar berbagi sistem, lalu pilih
@@ -1692,11 +1695,24 @@ keputusan pemilik (usulan `0.16.0-alpha+16`, lihat laporan).
 - **Dependensi baru:** `share_plus ^13.3.1` (plugin resmi
   `fluttercommunity.dev`, memakai kanal resmi plugin; tanpa kode native
   proyek). `path_provider` sudah ada.
+- **Versi (keputusan pemilik 24 Des 2026):** `0.15.0-alpha+15` ->
+  **`0.16.0-alpha+16`** karena fitur baru + dependensi inti; `pubspec.yaml`,
+  `kAppVersion`, README, dan tes info sistem disinkronkan.
 - **Tes:** `test/features/receipt_image_test.dart` (nama berkas + PNG 1200 px
   dengan tinggi mengikuti item), `test/features/receipt_dialog_test.dart`
   (pratinjau -> bagikan, gagal render), dan tes `C&W` diperbarui.
   `flutter analyze` bersih; suite penuh 755/756 lolos dengan satu flake lama
   `test/crypto/auth_meta_test.dart` (14/14 saat dijalankan sendiri).
+- **Build 24 Des 2026 (dari working tree versi `0.16.0-alpha+16`):**
+  - Windows `owner` dan `cw`: **berhasil** (`share_plus` ikut terkompilasi);
+    `ProductVersion`/`FileVersion` `0.16.0-alpha+16`.
+  - Android arm64 `owner` dan `cw`: **berhasil**; `versionName
+    0.16.0-alpha`, `versionCode 2016`; APK owner 31.672.609 byte, cw
+    29.627.657 byte. Build `cw` sempat gagal karena Gradle daemon kehabisan
+    RAM (mesin 15,4 GB, `-Xmx8G`); berhasil setelah daemon dihentikan dan
+    diulang.
+  - Artefak: `D:\Posarus-dist\0.16.0-alpha+16\` (`windows-owner`,
+    `windows-cw`, dua APK arm64).
 - **Sisa/penyempurnaan nanti:** nama toko/nomor HP pada templat `C&W`,
   logo/QR toko, dan ESC/POS Bluetooth/USB bila diperlukan; uji fisik Android
   (memilih WhatsApp dari lembar berbagi) menunggu pemilik.

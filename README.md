@@ -1,6 +1,6 @@
 # Posarus
 
-![Version](https://img.shields.io/badge/version-0.15.0--alpha%2B15-darkgreen)
+![Version](https://img.shields.io/badge/version-0.16.0--alpha%2B16-darkgreen)
 ![Stage](https://img.shields.io/badge/stage-alpha-maroon)
 ![Platform](https://img.shields.io/badge/platform-Android%20%7C%20Windows-lightgrey)
 ![Framework](https://img.shields.io/badge/built%20with-Flutter-02569B)
@@ -9,7 +9,7 @@
 
 Built with Flutter for **Android and Windows**, Posarus keeps shop data on the device in an encrypted database. Core point-of-sale features do not require an account, server, or internet connection.
 
-> **Current version:** `0.15.0-alpha+15`
+> **Current version:** `0.16.0-alpha+16`
 >
 > Posarus is currently in the **alpha** stage, so features and interfaces may change.
 
