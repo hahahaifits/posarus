@@ -1848,6 +1848,14 @@ menunggu. Belum digabung ke `main`, belum diberi tag, belum dirilis.**
   dan `widget_test.dart` (tombol laci & beranda dashboard).
   `flutter analyze` bersih; seluruh suite lulus kecuali `auth_meta_test.dart`
   yang lewat saat dijalankan sendiri (flaky di bawah beban PBKDF2).
+- **Versi (keputusan pemilik 24 Des 2026):** `1.0.0+17` -> **`1.1.0+18`**
+  karena alur login/beranda berubah. `pubspec.yaml`, `kAppVersion`, README,
+  dan tes info sistem disinkronkan.
+- **Build 25 Des 2026 (working tree `1.1.0+18`):** Windows `owner`/`cw` dan
+  Android arm64 `owner`/`cw` berhasil; `ProductVersion`/`FileVersion`
+  `1.1.0+18`; APK `versionName 1.1.0`, `versionCode 2018`; APK owner
+  31.721.858 byte, cw 29.610.174 byte. Artefak:
+  `D:\Posarus-dist\1.1.0+18\`.
 
 ## Backlog Lanjutan (di luar alur aktif Bagian 0–8)
 
