@@ -38,13 +38,14 @@ Legenda: ✅ selesai | ▶ sedang dikerjakan | ⏭ berikutnya | ⬜ nanti | ⛔ 
 | Versi | Fokus | Status | Bukti |
 |---|---|---|---|
 | `0.8-alpha`–`0.8.5-alpha+5` | Gelombang 1–4, polish UI/UX, identitas & native Windows | ✅ | 420/420 tes; detail di Backlog Lanjutan (Gelombang 1–4, P2) |
-| `0.9.0-alpha` | Fondasi rilis signed & offline-strict | ✅ | 420/420; `2621ec4`; APK arm64 30.752.958 byte + EXE |
-| `0.9.1-alpha+8` | Pemilih berkas `.enc` + restore Android SAF | ✅ | 444/444; `ca03bf6` + `0093251`; APK arm64 30.757.123 byte |
-| `0.10.0-alpha+9` | Buka Cepat (vault harian) + ekspor `.enc` | ✅ | 550/550; `d75e611` + `cbd2f5b` + `c9d4f39`; APK arm64 30.922.300 byte |
-| `0.11.0-alpha+10` | Skema v003 (nomor HP pelanggan) + struk WhatsApp | ✅ di branch, uji fisik ✅ | 563/563; `bd78bb2` + branch `feat/wa-receipt`; APK arm64 30.923.301 byte (`versionCode` 2010) |
-| `0.12.0-alpha+11` | RBAC 4 peran, 4 beranda, Kelola Staf + pemisahan Pengaturan/Cadangan | ✅ di branch, uji fisik menunggu | 613/613; `feat/rbac-role-home`; APK arm64 31.055.433 byte (`versionCode` 2011) |
-| `0.16.0-alpha+16` | Bagian 8.5 struk PNG + berbagi WhatsApp; POS/katalog `C&W`; hapus lunak staf/perangkat (v006) | ✅ di branch, uji fisik menunggu | 755/756 (flake lama `auth_meta`); `2a4fc35` + `984f7d1` + `5dda1eb` + `39d6552` (versi); APK arm64 owner 31.672.609 byte, cw 29.627.657 byte (`versionCode` 2016) |
-| `1.0.0+17` | Bagian 8.6 polish pra-1.0 (7 butir) + kustomisasi struk + Bantuan | ✅ di branch, uji fisik menunggu | 772/773 (flake lama `auth_meta`: timeout KDF 30 dtk, lolos sendiri); `9e500cf`; APK arm64 owner 31.655.942 byte, cw 29.610.178 byte (`versionCode` 2017) |
+| `0.9.0-alpha` | Fondasi rilis signed & offline-strict | ✅ | 420/420; `f0b7cb9`; APK arm64 30.752.958 byte + EXE |
+| `0.9.1-alpha+8` | Pemilih berkas `.enc` + restore Android SAF | ✅ | 444/444; `dd91582` + `518bc4c`; APK arm64 30.757.123 byte |
+| `0.10.0-alpha+9` | Buka Cepat (vault harian) + ekspor `.enc` | ✅ | 550/550; `333cb7f` + `b910fec` + `c3e128f`; APK arm64 30.922.300 byte |
+| `0.11.0-alpha+10` | Skema v003 (nomor HP pelanggan) + struk WhatsApp | ✅ di branch, uji fisik ✅ | 563/563; `8302f9c` + branch `feat/wa-receipt`; APK arm64 30.923.301 byte (`versionCode` 2010) |
+| `0.12.0-alpha+11` | RBAC 4 peran, 4 beranda, Kelola Staf + pemisahan Pengaturan/Cadangan | ✅ di branch, uji lapangan lewat `1.1.0` | 613/613; `feat/rbac-role-home`; APK arm64 31.055.433 byte (`versionCode` 2011) |
+| `0.16.0-alpha+16` | Bagian 8.5 struk PNG + berbagi WhatsApp; POS/katalog `C&W`; hapus lunak staf/perangkat (v006) | ✅ di branch, diuji lewat `1.1.0` | 755/756 (flake lama `auth_meta`); `5b815b7` + `26547a3` + `839fbd4` + `d77ca86` (versi); APK arm64 owner 31.672.609 byte, cw 29.627.657 byte (`versionCode` 2016) |
+| `1.0.0+17` | Bagian 8.6 polish pra-1.0 (7 butir) + kustomisasi struk + Bantuan | ✅ (digantikan `1.1.0+18`) | 772/773 (flake lama `auth_meta`: timeout KDF 30 dtk, lolos sendiri); `af6361a`; APK arm64 owner 31.655.942 byte, cw 29.610.178 byte (`versionCode` 2017) |
+| `1.1.0+18` | Bagian 8.7 polish beranda/laci/pemisahan halaman + Bantuan penuh + installer Windows | ✅ dirilis 25 Des 2026 | 778/778; tag `v1.1.0` (`7eb7907`); APK arm64 owner 31.721.858 byte, cw 29.610.174 byte (`versionCode` 2018); installer 13.879.792 byte |
 
 ## Bagian 0: Scaffold proyek, folder, dependensi ✅
 - Proyek Flutter `kasir_app`: folder `docs/ spike/ lib/core lib/domain lib/features test/`.
@@ -491,7 +492,7 @@ APK + exe terbangun. **Terpenuhi.**
 ## ✅ 0.9.0-alpha — Pondasi Rilis (Signed & Offline-Strict)
 
 Status 21 Des 2026: **dikerjakan** di branch `feat/release-foundation`, lalu
-di-commit sebagai `2621ec4` (feat(release): establish signed offline
+di-commit sebagai `f0b7cb9` (feat(release): establish signed offline
 foundation) **dan ditutup ✅**. Seluruh perubahan diverifikasi di Windows 10;
 uji APK signed & `VersionInfo` EXE tercatat di bawah.
 
@@ -571,13 +572,13 @@ uji APK signed & `VersionInfo` EXE tercatat di bawah.
   lanjutan.
 - **Batas sesi:** tidak ada `git add`/`git commit`/`git push`;
   `android/key.properties` maupun file `.jks`/`.keystore` tidak muncul di
-  `git status`. Bagian ini ditutup setelah commit `2621ec4` dan verifikasi
+  `git status`. Bagian ini ditutup setelah commit `f0b7cb9` dan verifikasi
   pemilik.
 
 ## ✅ 0.9.1-alpha+8 — Pemilih Berkas `.enc` + Restore Android SAF (`content://`)
 
 Status 22 Des 2026: **selesai dan sudah di-commit** di branch
-`feat/backup-file-picker` (`ca03bf6`, koreksi nomor rilis `0093251`). Entri
+`feat/backup-file-picker` (`dd91582`, koreksi nomor rilis `518bc4c`). Entri
 lama `0.9.1-alpha+7` (pemilih berkas) dan
 `0.9.2-alpha+8` (perbaikan restore Android SAF) **dikonsolidasikan menjadi satu
 rilis `0.9.1-alpha+8`**: nomor build `+8` dipertahankan, nomor rilis kembali ke
@@ -707,8 +708,8 @@ berkas `.enc` asli yang lolos di Windows tidak lagi ditolak di Android.
 ## ✅ Ekspor `.enc` ke luar direktori aplikasi (branch `feat/backup-export-enc`, 22 Des 2026)
 
 Status 22 Des 2026: **selesai dan sudah di-commit** di branch
-`feat/backup-export-enc` (`cbd2f5b`, "export .enc via Android SAF and Windows
-save dialog"), berbasis `main` `d75e611` dengan versi `0.9.1-alpha+8`. Fokus:
+`feat/backup-export-enc` (`b910fec`, "export .enc via Android SAF and Windows
+save dialog"), berbasis `main` `333cb7f` dengan versi `0.9.1-alpha+8`. Fokus:
 pengguna bisa menyimpan salinan berkas cadangan `.enc` ke folder pilihan
 (mis. `Download`) tanpa membuka isinya, tanpa izin penyimpanan legacy, dan
 tanpa memuat paket 128 MiB ke RAM.
@@ -756,13 +757,13 @@ tanpa memuat paket 128 MiB ke RAM.
   `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`); uji fisik di Infinix X6528B
   dan Windows aman tanpa error maupun temuan backlog baru.
 - **Pengingat evaluasi versi:** sejak `0.9.1-alpha+8` sudah ada perubahan
-  besar: **Buka Cepat** (vault harian Android) di `main` `d75e611` dan
+  besar: **Buka Cepat** (vault harian Android) di `main` `333cb7f` dan
   **Ekspor `.enc`** di branch ini. Menurut `docs/rules.md` §19 keduanya
   tergolong perubahan besar, sehingga perlu keputusan pemilik untuk naik ke
   **`0.10.0-alpha+9`** (titik ke-2 naik, titik ke-3 reset, build number +1).
   Saat branch dikerjakan versi masih `0.9.1-alpha+8`; keputusan pemilik lalu
   menaikkannya ke `0.10.0-alpha+9` sebelum merge ke `main` (`pubspec.yaml` +
-  `kAppVersion '0.10.0-alpha'`, commit `c9d4f39`, 22 Des 2026) sesuai
+  `kAppVersion '0.10.0-alpha'`, commit `c3e128f`, 22 Des 2026) sesuai
   `docs/rules.md` §19. Audit lokasi literal versi lama ada di `### Temuan`.
 
 ## ✅ 0.10.0-alpha+9 — Buka Cepat + Ekspor `.enc` (22 Des 2026)
@@ -774,15 +775,15 @@ dan build number naik satu (`0.9.1-alpha+8` -> `0.10.0-alpha+9`).
 
 - **Buka Cepat (vault harian Android):** `DeviceKeyVault` terpisah dari
   `auth_meta.json`, opt-in dengan konfirmasi kata sandi admin, dan login
-  harian tanpa PBKDF2 600k. Masuk `main` lewat merge `d75e611` (PR #2).
+  harian tanpa PBKDF2 600k. Masuk `main` lewat merge `333cb7f` (PR #2).
   Rancangan dan batas keamanannya ada di `docs/architecture.md` §6.5,
   `docs/adr/0003-auth-dek-and-backup-format.md`, dan `docs/threat_model.md`
-  (revisi `1aef6df`).
+  (revisi `23048e1`).
 - **Ekspor `.enc`:** tombol **Ekspor (.enc)** memakai SAF Android
   (`ACTION_CREATE_DOCUMENT`) dan dialog simpan Windows; detail di bagian
-  **Ekspor `.enc` ke luar direktori aplikasi** (`cbd2f5b`).
+  **Ekspor `.enc` ke luar direktori aplikasi** (`b910fec`).
 - **Versi:** `pubspec.yaml` `0.10.0-alpha+9`, `kAppVersion '0.10.0-alpha'`,
-  tes versi dan README disinkronkan lewat `c9d4f39`.
+  tes versi dan README disinkronkan lewat `c3e128f`.
 - **Verifikasi rilis:** `dart format` 164 file (0 changed), `flutter analyze`
   bersih, `flutter test` **550/550**, APK release signed `arm64-v8a`
   **30.922.300 byte** (+309 byte dari `30.921.991`), build Windows
@@ -800,13 +801,13 @@ dan build number naik satu (`0.9.1-alpha+8` -> `0.10.0-alpha+9`).
 ## ✅ 0.11.0-alpha+10 — Skema v003 + Struk WhatsApp (22 Des 2026)
 
 Status 22 Des 2026: **selesai di branch `feat/wa-receipt`, belum di-commit**
-(HEAD `bd78bb2`). Uji fisik Infinix untuk `wa.me` **✅ lulus 22 Des 2026** dan
+(HEAD `8302f9c`). Uji fisik Infinix untuk `wa.me` **✅ lulus 22 Des 2026** dan
 cold start APK rilis **✅ diukur 22 Des 2026** (lihat
 `### Polish pasca-Bagian 8`). Perubahan skema + dependensi baru tergolong
 perubahan besar menurut `docs/rules.md` §19, sehingga titik ke-2 naik dan build
 number +1 (`0.10.0-alpha+9` -> `0.11.0-alpha+10`).
 
-- **Skema v003 (nomor HP pelanggan):** `bd78bb2`. `normalizePhoneNumber`
+- **Skema v003 (nomor HP pelanggan):** `8302f9c`. `normalizePhoneNumber`
   (`lib/core/utils/phone_norm.dart`) membakukan `0812...`/`812...`/`+62...`
   menjadi `628...`; `customers` dibangun ulang dengan `CHECK` format (10-15
   digit, hanya angka) + indeks unik parsial `idx_customers_phone`; migrasi
@@ -856,7 +857,7 @@ number +1 (`0.10.0-alpha+9` -> `0.11.0-alpha+10`).
   dan cold start APK rilis sudah ✅ 22 Des 2026 (cold start: lihat
   `### Polish pasca-Bagian 8`).
 
-## ▶ 0.12.0-alpha+11 — RBAC 4 peran, 4 beranda, Kelola Staf (Slice 1–4 repo ✅, uji fisik menunggu) (22 Des 2026)
+## ✅ 0.12.0-alpha+11 — RBAC 4 peran, 4 beranda, Kelola Staf (Slice 1–4 repo ✅, uji lapangan lewat 1.1.0) (22 Des 2026)
 
 Status 22 Des 2026: **Slice 1 (fondasi domain + skema v004)**, **Slice 2
 (pemilih operator, Ganti Staf vs Kunci Toko, perbaikan Buka Cepat)**, dan
@@ -868,6 +869,10 @@ sampai diuji di perangkat Infinix Hot 40i `X6528B`.
 Versi rilis ini `0.12.0-alpha+11` (`versionName='0.12.0-alpha'`,
 `versionCode` arm64 `2011`). Rincian keputusan di
 `docs/adr/0005-rbac-4-beranda.md` (`0004` sudah dipakai ADR idempotency).
+
+**Ditutup 25 Des 2026:** gerbang "uji lapangan menyeluruh sebelum v1.0"
+terpenuhi oleh rilis `1.1.0+18` (uji fisik pemilik lulus tanpa temuan); kode
+sudah masuk `main` lewat merge 24 Des 2026.
 
 - **Skema v004:** token peran `owner`/`admin`/`warehouse`/`cashier` dengan
   `CHECK` baru; data lama `admin -> owner`, `cashier` tetap; nama staf
@@ -1017,9 +1022,9 @@ Versi rilis ini `0.12.0-alpha+11` (`versionName='0.12.0-alpha'`,
   perangkat (belum diuji fisik). Build rilis `0.12.0-alpha+11` (APK
   `--split-per-abi` + Windows) sudah dibuat di repo.
 
-## ⬜ Track Pemisahan 2 Aplikasi (`feat/q-Version`) — O&A + C&W (Fase A–F ✅, pairing + pemutusan teruji fisik; sisa layar POS `C&W` + uji alur amplop) (23 Des 2026)
+## ▶ Track Pemisahan 2 Aplikasi (`feat/q-Version`) — O&A + C&W (Fase A–F ✅, pairing + pemutusan teruji fisik; sisa ekspor/impor amplop `PSREV01` + uji alur penuh) (23 Des 2026)
 
-Status: **⬜ Fase A (dokumen) + Fase B (skema v005 + lapisan kripto + tes) +
+Status: **▶ Fase A (dokumen) + Fase B (skema v005 + lapisan kripto + tes) +
 Fase C (mesin replay + audit ulang + rollback) + Fase D (berkas temp `C&W` +
 POS offline + staf lokal) + Fase E (Menu Audit `O&A` + impor amplop + Batch
 Closing + sinkron balik katalog) + Fase F (pairing Ed25519 `PSRPAIR1/2`,
@@ -1027,14 +1032,16 @@ dua entry point, layar pairing/PIN `C&W`, dialog undangan `O&A`, putuskan
 perangkat + hapus petugas lokal) selesai di repo dan diuji fisik di Windows
 (build rilis) serta Android Infinix Hot 40i. Rilis berjalan:
 `0.13.0-alpha+12` -> `0.14.0-alpha+13` -> `0.14.1-alpha+14` ->
-**`0.15.0-alpha+15`** (`427d22e`) -> **`0.16.0-alpha+16`** (branch
+**`0.15.0-alpha+15`** (`eaa9f1c`) -> **`0.16.0-alpha+16`** (branch
 `feat/finishing-pre-v1.0`, 24 Des 2026). Layar POS/katalog `C&W` (backlog
 butir 5) dan Bagian 8.5 (struk gambar PNG) sudah ada di branch itu; sisa
 track: ekspor/impor amplop `PSREV01` dari beranda `C&W` dan uji alur penuh
 (jual -> kirim -> impor `O&A` -> closing).** Track ini
 **terpisah dari Bagian 0–10** dan **tidak memakai nomor Bagian**.
-`0.12.0-alpha+11` tetap **▶** sampai uji lapangan menyeluruh sebelum v1.0;
-kodenya sudah masuk `main` lewat merge 24 Des 2026. **Keputusan pemilik
+`0.12.0-alpha+11` sudah **✅** (uji lapangan menyeluruh terpenuhi oleh
+`1.1.0+18`); kodenya sudah masuk `main` lewat merge 24 Des 2026. **Pekerjaan
+aktif (▶) sejak 25 Des 2026:** sisa track di atas — ekspor/impor amplop
+`PSREV01` dari beranda `C&W` dan uji alur penuh. **Keputusan pemilik
 24 Des 2026:** Bagian 9 (Sistem hutang/kasbon) **dibatalkan**; Bagian 8.5
 (cetak struk) dikerjakan sebelum v1.0; Bagian 10+ (cloud sync) setelah v1.0.
 
@@ -1145,7 +1152,7 @@ admin saat closing.
   penuh: 635 lolos + 1 timeout `auth_meta_test` "rotasi DEK" yang sama seperti
   sebelumnya (lolos sendiri 21 dtk; beban suite paralel, bukan regresi Fase C).
 - **Versi `0.13.0-alpha+12`** (perubahan besar, build number +1) —
-  **dikunci pemilik 23 Des 2026**; commit `fd05cfd` menaikkan `pubspec.yaml`
+  **dikunci pemilik 23 Des 2026**; commit `1221c71` menaikkan `pubspec.yaml`
   (`0.13.0-alpha+12`), `kAppVersion` (`0.13.0-alpha`), dan tes layar Pengaturan.
 
 #### Fase D — hasil yang sudah ditulis (23 Des 2026, berkas temp + POS offline)
@@ -1535,7 +1542,7 @@ admin saat closing.
   (staf + data lokal tidak dihapus). Catatan: perbaikan ini menyentuh
   `lib/core/db/temp/temp_database.dart` (`deleteTemporarySetting`) dan
   `lib/domain/sync/cw_pairing.dart` (`clearCwPairingIdentity`).
-- **Commit:** `427d22e` (24 Des 2026) - memuat temuan seed di atas; build rilis
+- **Commit:** `eaa9f1c` (24 Des 2026) - memuat temuan seed di atas; build rilis
   Windows (owner + `C&W`) dan Android arm64 dibuat dari commit ini.
 - **Versi (keputusan pemilik 24 Des 2026):** `0.14.1-alpha+14` ->
   **`0.15.0-alpha+15`** karena alur pengguna bertambah (fitur baru), sekaligus
@@ -1590,6 +1597,7 @@ admin saat closing.
   `PROGRESS.md` tidak memakai ⏳ (hanya ✅ ▶ ⏭ ⬜ ⛔).
 - **Keputusan: pakai track terpisah "Track Pemisahan 2 Aplikasi"** dengan status
   **⬜**, tanpa nomor Bagian, dan tanpa mengubah tanda `0.12.0-alpha+11` (tetap ▶).
+  *(Diperbarui 25 Des 2026: `0.12.0-alpha+11` sudah ✅ dan track ini menjadi ▶.)*
 
 #### 4. Catatan celah rancangan lain (belum tertutup; tetap di backlog ini)
 - `pending_events` wajib **header + lines** (satu nota/struk bisa banyak item;
@@ -1631,9 +1639,22 @@ admin saat closing.
   dari beranda `C&W`. Barang baru tetap `local_temp` sampai closing.
 - Roster staf lokal dari `O&A` **sudah** dibawa undangan (`staff[]` + PIN
   pribadi per staf), jadi tidak perlu input ID/nama manual di perangkat.
-- **Sisa:** tombol ekspor amplop `PSREV01` dari beranda `C&W` dan impor paket
-  katalog balik. Paket balik `O&A -> C&W` perlu kunci tanda tangan `O&A` yang
-  belum ada di undangan/skema; menunggu keputusan pemilik (lihat laporan).
+- **Sisa (jalur aktif `C&W`), dua bagian terpisah:**
+  1. *Bisa dikerjakan sekarang:* tombol ekspor amplop `PSREV01` dari beranda
+     `C&W` (atau setelah Tutup Buku). `sealPendingDevicePacket` di
+     `lib/domain/sync/sync_export.dart` sudah ada dan teruji, tetapi **belum
+     punya pemanggil di `lib/`** (hanya tes). Karena `features/` dilarang
+     mengimpor `domain/sync/`, panggilannya harus lewat `domain/services/`
+     (mis. perluasan `CwPosFacade` atau facade sync `C&W`), lalu simpan berkas
+     memakai `pairing_file_io.dart`/`backup_file_picker.dart` seperti alur
+     pairing.
+  2. *Menunggu keputusan pemilik:* impor paket katalog balik `O&A -> C&W`.
+     `sealCatalogPacket` (`catalog_sync.dart`) menandatangani dengan kunci
+     perangkat Ed25519, sedangkan `O&A` tidak punya kunci perangkat (hanya
+     `C&W` yang menyimpan seed di keystore), sehingga `C&W` tidak punya kunci
+     publik `O&A` untuk memverifikasi. Perlu keputusan desain (kunci tanda
+     tangan `O&A` baru di skema/undangan, atau jalur tanpa tanda tangan
+     `O&A`).
 
 #### 6. Hapus permanen staf/perangkat DB Utama - SELESAI (skema v006, 24 Des 2026)
 - Sebelumnya aksi hanya mencabut (`revoked_at`) dan menghapus petugas lokal
@@ -1721,7 +1742,8 @@ Status: **selesai di branch `feat/finishing-pre-v1.0` pada versi
 ## ✅ Bagian 8.6 - Polish pra-1.0 & Kustomisasi Struk (24 Des 2026)
 
 Status: **selesai di branch `feat/finishing-pre-v1.0` pada versi
-`1.0.0+17` (keputusan pemilik 24 Des 2026); uji fisik pemilik menunggu.**
+`1.0.0+17` (keputusan pemilik 24 Des 2026), lalu digabung ke `main` dan
+dirilis sebagai `1.1.0+18`; uji fisik pemilik 25 Des 2026 lulus.**
 
 - **Butir 1 - glyph sampah `a--` pada struk:** akar masalah karakter
   perkalian versi mojibake di `lib/features/pos/receipt_image.dart`; diganti
@@ -1853,7 +1875,7 @@ dirilis sebagai tag `v1.1.0` (25 Des 2026).**
   600.000 iterasi tetap diuji di `kdf_test.dart`. Sebelumnya tes melewati batas
   30 detik saat suite paralel di CPU sibuk.
 - **Rilis (keputusan pemilik 25 Des 2026):** merge `--no-ff` ke `main`
-  (`d0bf6b3`), tag `v1.1.0`, dan GitHub Release
+  (`7eb7907`), tag `v1.1.0`, dan GitHub Release
   `https://github.com/hahahaifits/posarus/releases/tag/v1.1.0` dengan 3 aset:
   APK owner arm64, APK C&W arm64, dan installer Windows.
 - **Installer Windows:** Inno Setup 7 (dipasang per pengguna lewat winget),
@@ -1871,6 +1893,13 @@ dirilis sebagai tag `v1.1.0` (25 Des 2026).**
   `1.1.0+18`; APK `versionName 1.1.0`, `versionCode 2018`; APK owner
   31.721.858 byte, cw 29.610.174 byte. Artefak:
   `D:\Posarus-dist\1.1.0+18\`.
+- **Riwayat Git (keputusan pemilik 25 Des 2026):** seluruh riwayat yang
+  reachable ditulis ulang untuk membuang trailer `Co-authored-by: Copilot`
+  (hanya pesan; tree, penulis, dan tanggal tetap), lalu `main`, branch
+  `feat/finishing-pre-v1.0`, dan semua tag di-push paksa. Rilis `v1.1.0`
+  tetap ada dan kini menunjuk commit `7eb7907`; referensi hash di dokumen
+  disegarkan. Cadangan pra-tulis-ulang:
+  `D:\Posarus-cache\pre-copilot-strip-1.1.0.bundle`.
 
 ## Backlog Lanjutan (di luar alur aktif Bagian 0–8)
 
@@ -2329,14 +2358,14 @@ paket baru, tanpa `MethodChannel`/NDK kustom, dan tanpa menyentuh
   Visual Studio Installer, atau (b) sediakan stub Dart-only Windows lewat
   `dependency_overrides`. Blocker ini sudah teratasi setelah komponen C++ ATL
   dipasang (lihat bagian Blocker C++ ATL Windows), dan branch spike sudah
-  merge ke `main` (`d75e611`).
+  merge ke `main` (`333cb7f`).
 - **Perbandingan uji fisik Infinix X6528B:** baseline pure Dart release (`0.9.0-alpha`)
   `12.669 ms` PIN / `12.839 ms` password (responsif namun lambat); Opsi B
   (`cryptography_flutter`, spike `spike/kdf-cryptography-flutter`) 5/5 vektor paritas
   non-kosong `OK`, native `3.512 ms` tetapi **UI freeze** (`UI tick 1`); Opsi C
   (`os_keystore` terpisah, spike ini) `29 ms`, `47 ms`, `21 ms` tanpa PBKDF2
   (`vault_unlock_timing`, median `29 ms`).
-- **Sudah disetujui dan dikerjakan 22 Des 2026 (`1aef6df`):** revisi `docs/architecture.md`,
+- **Sudah disetujui dan dikerjakan 22 Des 2026 (`23048e1`):** revisi `docs/architecture.md`,
   `docs/rules.md`, `docs/adr/0003-auth-dek-and-backup-format.md`, dan
   `docs/threat_model.md` untuk memisahkan vault harian dari `auth_meta.json` +
   pengikatan autentikasi biometrik/kunci layar di Android Keystore; serta keputusan
@@ -2762,7 +2791,7 @@ int divRoundHalfUp(int a, int b) {
   kriteria + build APK/EXE) ditandai ▶ sesuai aturan transisi bagian.
   - Rekap: Gelombang 1 (setup + auth + shell), Gelombang 2 (`products` + `pos`),
     Gelombang 3 (`stock` + `reports`), dan Gelombang 4 (`backup` + `settings`)
-    selesai dan sudah ter-commit (commit terakhir `a5b7e8e`), audit read-only
+    selesai dan sudah ter-commit (commit terakhir `d753b47`), audit read-only
     Gelombang 4 **SIAP COMMIT**, keenam menu `HomeShell` aktif, dan
     `lib/features/` tetap nol impor `core/db/`.
   - Polish pra-v0.8 ter-commit di commit yang sama: batas baca berkas cadangan
@@ -3246,7 +3275,7 @@ int divRoundHalfUp(int a, int b) {
     `Kode: <kode>` di Pengaturan (tanpa pesan mentah). `containsKey`/`hasEntry`
     ikut memanggil `initialize()`, jadi kegagalannya dipetakan ke kode aman.
 - 22 Desember 2026: **Ekspor `.enc` ke luar direktori aplikasi** dikerjakan di
-  branch `feat/backup-export-enc` (commit `cbd2f5b`, basis `main` `d75e611`;
+  branch `feat/backup-export-enc` (commit `b910fec`, basis `main` `333cb7f`;
   saat dikerjakan versi masih `0.9.1-alpha+8`, kini dinaikkan ke
   `0.10.0-alpha+9`). Isi: `BackupExportSaver` +
   `PlatformBackupExportSaver` di `lib/features/backup/backup_export_saver.dart`
@@ -3273,7 +3302,7 @@ int divRoundHalfUp(int a, int b) {
   ekspor/bagikan memakai SAF Android (`ACTION_CREATE_DOCUMENT`) dan dialog
   simpan Windows, atau share sheet OS; tanpa izin penyimpanan legacy dan tanpa
   membuka isi `.enc`.~~ **✅ SELESAI 22 Des 2026 di branch
-  `feat/backup-export-enc` (`cbd2f5b`):** tombol **Ekspor (.enc)** menyimpan
+  `feat/backup-export-enc` (`b910fec`):** tombol **Ekspor (.enc)** menyimpan
   salinan berkas cadangan ke folder pilihan pengguna. Android memakai SAF
   `ACTION_CREATE_DOCUMENT` lewat `flutter_file_dialog: ^3.3.8`
   (`sourceFilePath`, salinan stream native); Windows memakai
@@ -3417,7 +3446,7 @@ dokumen arsitektur/ADR sebelum merge ke `main`.**
   `lib/core/crypto/device_key_vault.dart` dan `docs/threat_model.md` **tidak
   diubah**, sehingga kunci `DeviceVaultUnavailableCode.platform` tetap berlaku.
   Audit bersifat read-only (branch `spike/windows-hello-audit`, basis
-  `0.10.0-alpha+9`, `HEAD` `3e997cc`) dan tidak menyentuh berkas proyek mana
+  `0.10.0-alpha+9`, `HEAD` `53d39cb`) dan tidak menyentuh berkas proyek mana
   pun.
 - **Opsi B ditolak** (`local_auth_windows 2.0.2` +
   `flutter_secure_storage_windows 4.2.2`):
@@ -3460,9 +3489,9 @@ dokumen arsitektur/ADR sebelum merge ke `main`.**
   perubahan kode, skema, dependensi, atau nomor versi. Isi: sub-bab
   **Riwayat rilis setelah Bagian 8** di Ringkasan; bagian rilis
   **✅ 0.10.0-alpha+9 — Buka Cepat + Ekspor `.enc`**; koreksi status
-  "belum di-commit" pada `0.9.1-alpha+8` menjadi `ca03bf6` + `0093251`;
+  "belum di-commit" pada `0.9.1-alpha+8` menjadi `dd91582` + `518bc4c`;
   penandaan blocker ATL serta izin revisi dokumen sebagai selesai
-  (`1aef6df`); dan status heading untuk P0, tindak lanjut Android, bug Buka
+  (`23048e1`); dan status heading untuk P0, tindak lanjut Android, bug Buka
   Cepat 1st-run, dan Windows Hello. `ROADMAP.md` diselaraskan: 0.8-alpha
   tinggal gerbang pilot (struk `wa.me`, dialog cetak/PDF, QRIS, pilot 1–3
   toko) dan modifikasi payload QRIS tetap ditahan. Verifikasi: `git diff`
@@ -3479,7 +3508,7 @@ dokumen arsitektur/ADR sebelum merge ke `main`.**
   baru; versi belum diubah (usulan `0.11.0-alpha+10` menunggu keputusan
   pemilik sesuai `docs/rules.md` §19).
 - 22 Desember 2026: **Struk WhatsApp + kenaikan versi `0.11.0-alpha+10`** di
-  branch `feat/wa-receipt` (HEAD `bd78bb2`, belum di-commit). Audit
+  branch `feat/wa-receipt` (HEAD `8302f9c`, belum di-commit). Audit
   `url_launcher`: `pub add --dry-run` hanya menambah 8 paket `url_launcher*`
   (paket inti tetap), `url_launcher_android` tanpa izin/`<queries>`, dan
   `url_launcher_windows` memakai `ShellExecuteW` tanpa fetch NuGet. Implementasi:

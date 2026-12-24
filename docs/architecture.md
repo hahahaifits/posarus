@@ -228,7 +228,7 @@ dibuat ulang. Rekey dilakukan saat WAL aktif dengan hati-hati dan diakhiri
 
 Buka Cepat adalah opt-in eksplisit untuk membuka sesi harian **tanpa PBKDF2
 600.000** dengan memindahkan proteksi lokal ke kunci layar/biometrik OS.
-Implementasinya sudah masuk ke `main` (`d75e611`, basis `0.9.1-alpha+8`)
+Implementasinya sudah masuk ke `main` (`333cb7f`, basis `0.9.1-alpha+8`)
 sebagai vault terpisah, bukan slot baru di `auth_meta.json`.
 
 - **Abstraksi murni Dart:** `DeviceKeyVault` di

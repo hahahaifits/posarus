@@ -14,6 +14,20 @@ Built with Flutter for **Android and Windows**, Posarus keeps shop data on the d
 > Posarus 1.1.0 is the first stable release line for Android and Windows, now
 > with a dashboard home, drawer navigation, and split settings pages.
 
+## Download
+
+Latest release: <https://github.com/hahahaifits/posarus/releases/tag/v1.1.0>
+
+| Asset | Use |
+|---|---|
+| `posarus-setup-1.1.0+18.exe` | Windows installer: one setup, choose O&A and/or C&W, per-user install without admin, Start Menu shortcuts, uninstaller. The installer is unsigned, so SmartScreen may ask for **More info** -> **Run anyway**. |
+| `posarus-owner-1.1.0+18-arm64.apk` | Android O&A app (`com.posarus.app`), arm64-v8a only. |
+| `posarus-cw-1.1.0+18-arm64.apk` | Android C&W app (`com.posarus.cw`), arm64-v8a only. |
+
+Android needs "install from unknown sources" enabled for the browser or file
+manager used to open the APK. Updates keep existing data as long as the same
+package is installed.
+
 ---
 
 ## Features
