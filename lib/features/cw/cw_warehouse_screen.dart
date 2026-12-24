@@ -202,8 +202,8 @@ class _CwWarehouseScreenState extends State<CwWarehouseScreen> {
                     leading: const Icon(Icons.outbox_outlined),
                     title: Text('$_pending peristiwa menunggu dikirim'),
                     subtitle: const Text(
-                      'Ekspor amplop PSREV01 lewat O&A, lalu impor paket '
-                      'katalog balik setelah Tutup Buku.',
+                      'Kirim dari beranda lewat "Kirim Data ke O&A", lalu '
+                      'impor paket itu di Menu Audit O&A setelah Tutup Buku.',
                     ),
                   ),
                 ),

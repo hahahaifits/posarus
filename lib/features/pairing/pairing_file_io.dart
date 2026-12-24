@@ -58,10 +58,15 @@ abstract class PairingFileIo {
 
   /// Membuka dialog simpan dan menulis [bytes] ke lokasi pilihan pengguna.
   ///
+  /// [extension] memilih akhiran berkas yang dipakai dialog simpan di
+  /// Windows/desktop: `.pair` untuk berkas pasangan, `.enc` untuk paket data
+  /// `PSREV01`. Android tidak memakai filter ini.
+  ///
   /// Mengembalikan path yang ditampilkan ke pengguna, atau `null` bila batal.
   Future<String?> savePairingFile({
     required String suggestedName,
     required Uint8List bytes,
+    String extension = kPairingFileExtension,
   });
 }
 
@@ -152,6 +157,7 @@ class PlatformPairingFileIo implements PairingFileIo {
   Future<String?> savePairingFile({
     required String suggestedName,
     required Uint8List bytes,
+    String extension = kPairingFileExtension,
   }) async {
     if ((platform ?? defaultTargetPlatform) == TargetPlatform.android) {
       final String? saved;
@@ -177,7 +183,10 @@ class PlatformPairingFileIo implements PairingFileIo {
         suggestedName: suggestedName,
         confirmButtonText: 'Simpan berkas',
         acceptedTypeGroups: <XTypeGroup>[
-          pairingFileTypeGroup(platform ?? defaultTargetPlatform),
+          pairingFileTypeGroup(
+            platform ?? defaultTargetPlatform,
+            extension: extension,
+          ),
         ],
       );
     } on Object {
@@ -198,19 +207,26 @@ class PlatformPairingFileIo implements PairingFileIo {
   }
 }
 
-/// Filter berkas pasangan sesuai platform.
+/// Filter berkas pasangan/paket sesuai platform.
+///
+/// [extension] tanpa titik (`pair`, `enc`). Android selalu memakai `*/*`
+/// karena SAF menolak filter ekstensi.
 @visibleForTesting
-XTypeGroup pairingFileTypeGroup(TargetPlatform platform) {
+XTypeGroup pairingFileTypeGroup(
+  TargetPlatform platform, {
+  String extension = kPairingFileExtension,
+}) {
+  final bare = extension.startsWith('.') ? extension.substring(1) : extension;
+  final label = bare == 'pair'
+      ? 'Berkas pasangan Posarus'
+      : 'Paket data Posarus';
   if (platform == TargetPlatform.android) {
     return const XTypeGroup(
       label: 'Berkas pasangan Posarus',
       mimeTypes: <String>['*/*'],
     );
   }
-  return const XTypeGroup(
-    label: 'Berkas pasangan Posarus',
-    extensions: <String>['pair'],
-  );
+  return XTypeGroup(label: label, extensions: <String>[bare]);
 }
 
 /// Nama berkas yang layak ditampilkan; Android SAF memberi URI, bukan nama.
@@ -258,6 +274,8 @@ String pairingSavedLocation(String returned, {required String fallback}) {
   if (name.isEmpty || name.contains(':')) {
     return fallback;
   }
-  final folder = segments.length > 1 ? segments[segments.length - 2].trim() : '';
+  final folder = segments.length > 1
+      ? segments[segments.length - 2].trim()
+      : '';
   return folder.isEmpty || folder.contains(':') ? name : '$folder/$name';
 }

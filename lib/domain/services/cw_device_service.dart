@@ -8,6 +8,8 @@ library;
 
 import 'dart:typed_data';
 
+import '../../core/crypto/device_signing.dart';
+import '../../core/crypto/hex_codec.dart';
 import '../../core/crypto/signing_key_store.dart';
 import '../../core/db/temp/temp_database.dart';
 import '../../core/errors.dart';
@@ -17,6 +19,7 @@ import '../services/cw_temp_db_service.dart';
 import '../services/domain_errors.dart';
 import '../sync/cw_pairing.dart';
 import '../sync/sync_errors.dart';
+import '../sync/sync_export.dart';
 
 /// Kesalahan perangkat `C&W` dengan pesan ramah untuk UI.
 class CwDeviceServiceException extends DomainException {
@@ -57,6 +60,45 @@ final class CwPairingSummary {
   /// Berkas `PSRPAIR2` siap diantar ke Menu Audit `O&A`.
   final Uint8List responseBytes;
 }
+
+/// Satu amplop `PSREV01` siap diantar ke `O&A` (versi UI).
+final class CwPendingPacket {
+  const CwPendingPacket({
+    required this.bytes,
+    required this.deviceCode,
+    required this.businessDate,
+    required this.eventCount,
+    required this.laterPendingCount,
+    required this.fileName,
+  });
+
+  /// Amplop `PSREV01` (magic + header + ciphertext + tanda tangan).
+  final Uint8List bytes;
+
+  /// Kode perangkat 4 karakter dari berkas balasan pairing.
+  final String deviceCode;
+
+  /// Hari kerja yang disegel (`YYYY-MM-DD`).
+  final String businessDate;
+
+  /// Jumlah peristiwa di dalam amplop ini.
+  final int eventCount;
+
+  /// Jumlah peristiwa pada hari kerja **setelah** [businessDate].
+  ///
+  /// Antrean hari yang baru dikirim tetap ada sampai katalog balik `O&A`
+  /// diterapkan, jadi angka ini tidak menghitung hari kerja yang sama.
+  final int laterPendingCount;
+
+  /// Nama berkas saran; selalu berakhiran [kSyncPacketFileExtension].
+  final String fileName;
+}
+
+/// Ekstensi berkas paket data `C&W` (`PSREV01`).
+///
+/// Sengaja `.enc` karena dialog impor `O&A` di Windows hanya menerima `.enc`.
+/// Jenis berkas tetap ditentukan header amplop di dalamnya, bukan ekstensi.
+const String kSyncPacketFileExtension = '.enc';
 
 /// Layanan perangkat `C&W` untuk berkas temp aktif.
 class CwDeviceService {
@@ -136,6 +178,104 @@ class CwDeviceService {
   /// Nama berkas balasan yang disarankan saat disimpan pengguna.
   static String responseFileName(String deviceCode) =>
       'posarus-balasan-$deviceCode.pair';
+
+  /// Nama berkas paket data yang disarankan saat disimpan pengguna.
+  static String packetFileName(String deviceCode, String businessDate) =>
+      'posarus-paket-$deviceCode-$businessDate$kSyncPacketFileExtension';
+
+  /// Jumlah peristiwa menunggu dikirim (semua hari kerja).
+  int pendingCount() =>
+      temp.database
+              .select('SELECT COUNT(*) AS c FROM pending_events')
+              .first['c']
+          as int;
+
+  /// Hari kerja paling lama yang masih punya peristiwa menunggu dikirim.
+  String? oldestPendingBusinessDate() {
+    final rows = temp.database.select(
+      'SELECT business_date FROM pending_events '
+      'ORDER BY business_date, created_at, event_id LIMIT 1',
+    );
+    if (rows.isEmpty) {
+      return null;
+    }
+    return rows.first['business_date'] as String;
+  }
+
+  /// Menyegel antrean satu hari kerja menjadi amplop `PSREV01`.
+  ///
+  /// [businessDate] `null` berarti hari kerja tertua yang masih menunggu, supaya
+  /// tidak ada hari kerja yang terlewat ketika pengguna baru mengirim
+  /// keesokan harinya. Antrean berkas temp **tidak** dipangkas di sini;
+  /// pemangkasan terjadi saat katalog balik dari `O&A` diterapkan.
+  Future<CwPendingPacket> sealPendingPacket({String? businessDate}) async {
+    final identity = readCwDeviceIdentity(temp.database);
+    final secretHex = readCwPairingSecretHex(temp.database);
+    if (identity == null || secretHex == null) {
+      throw const CwDeviceServiceException(
+        'Berkas ini belum dipasangkan. Impor undangan dari O&A dulu.',
+      );
+    }
+    final targetDate = businessDate ?? oldestPendingBusinessDate();
+    if (targetDate == null) {
+      throw const CwDeviceServiceException(
+        'Belum ada transaksi yang menunggu dikirim.',
+      );
+    }
+    final DeviceSigningKey key;
+    try {
+      final loaded = await readDeviceSigningKey(signingStore);
+      if (loaded == null) {
+        throw const CwDeviceServiceException(
+          'Kunci perangkat tidak ada di penyimpanan aman perangkat ini. '
+          'Pasangkan ulang lewat undangan O&A.',
+        );
+      }
+      key = loaded;
+    } on DeviceSigningStoreException catch (error) {
+      throw CwDeviceServiceException(error.message);
+    }
+    final List<int> pairingSecret;
+    try {
+      pairingSecret = hexToBytes(secretHex);
+    } on FormatException {
+      key.destroy();
+      throw const CwDeviceServiceException(
+        'Kunci pairing perangkat rusak. Pasangkan ulang lewat undangan O&A.',
+      );
+    }
+    try {
+      final packet = await sealPendingDevicePacket(
+        temp.database,
+        deviceKey: key,
+        pairingSecret: pairingSecret,
+        appVersion: appVersion,
+        businessDate: targetDate,
+        clock: clock,
+      );
+      final later =
+          temp.database.select(
+                'SELECT COUNT(*) AS c FROM pending_events WHERE business_date > ?',
+                [packet.businessDate],
+              ).first['c']
+              as int;
+      return CwPendingPacket(
+        bytes: packet.bytes,
+        deviceCode: packet.deviceCode,
+        businessDate: packet.businessDate,
+        eventCount: packet.eventCount,
+        laterPendingCount: later,
+        fileName: packetFileName(packet.deviceCode, packet.businessDate),
+      );
+    } on SyncException catch (error) {
+      throw CwDeviceServiceException(error.message);
+    } on CoreException catch (error) {
+      throw CwDeviceServiceException(error.message);
+    } finally {
+      key.destroy();
+      pairingSecret.fillRange(0, pairingSecret.length, 0);
+    }
+  }
 
   /// Mengimpor berkas undangan `PSRPAIR1`, menyimpan seed, dan menulis
   /// berkas balasan `PSRPAIR2`.

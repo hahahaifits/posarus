@@ -35,6 +35,7 @@ class _CapturingPairingIo implements PairingFileIo {
   Future<String?> savePairingFile({
     required String suggestedName,
     required Uint8List bytes,
+    String extension = kPairingFileExtension,
   }) async {
     savedName = suggestedName;
     savedBytes = bytes;

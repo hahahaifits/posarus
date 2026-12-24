@@ -601,7 +601,7 @@ void main() {
     expect(clipboardCalls.single.arguments['text'], files.last.path);
   });
 
-  testWidgets('info sistem menampilkan versi aplikasi 1.1.0', (
+  testWidgets('info sistem menampilkan versi aplikasi 1.1.1', (
     WidgetTester tester,
   ) async {
     useTallViewport(tester);
@@ -618,7 +618,7 @@ void main() {
         matching: find.text(kAppVersion),
       ),
     );
-    expect(version.data, '1.1.0');
+    expect(version.data, '1.1.1');
   });
 
   testWidgets('ganti kata sandi salah tampil ramah, yang benar berhasil', (

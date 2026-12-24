@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
@@ -6,9 +7,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kasir_app/core/crypto/hex_codec.dart';
 import 'package:kasir_app/core/crypto/signing_key_store.dart';
 import 'package:kasir_app/core/db/temp/temp_database.dart';
+import 'package:kasir_app/core/utils/clock.dart';
 import 'package:kasir_app/domain/services/cw_device_service.dart';
 import 'package:kasir_app/domain/services/cw_environment.dart';
 import 'package:kasir_app/domain/services/cw_local_staff_service.dart';
+import 'package:kasir_app/domain/services/cw_pos_service.dart';
 import 'package:kasir_app/domain/services/cw_temp_db_service.dart';
 import 'package:kasir_app/domain/services/device_credential_guard.dart';
 import 'package:kasir_app/domain/sync/cw_pairing.dart';
@@ -66,6 +69,7 @@ class _FakePairingIo implements PairingFileIo {
 
   final Uint8List invitationBytes;
   String? savedName;
+  String? savedExtension;
   Uint8List? savedBytes;
 
   @override
@@ -76,8 +80,10 @@ class _FakePairingIo implements PairingFileIo {
   Future<String?> savePairingFile({
     required String suggestedName,
     required Uint8List bytes,
+    String extension = kPairingFileExtension,
   }) async {
     savedName = suggestedName;
+    savedExtension = extension;
     savedBytes = bytes;
     return suggestedName;
   }
@@ -507,6 +513,132 @@ void main() {
     );
   });
 
+  testWidgets('beranda mengekspor paket data PSREV01 berekstensi .enc', (
+    WidgetTester tester,
+  ) async {
+    seedPairedDevice(tempDb);
+    addLocalStaff(tempDb, id: 'st-1', name: 'Budi');
+    final staffService = CwLocalStaffService(pinService: TestPinService());
+    await staffService.setPersonalPin(
+      db: tempDb,
+      staffId: 'st-1',
+      pin: '246810',
+    );
+    final clock = Clock.fixed(DateTime.utc(2026, 12, 23, 4));
+    seedCwCatalog(
+      tempDb,
+      productId: 'p-indomie',
+      unitId: 'u-indomie-pcs',
+      name: 'Indomie',
+      sellPrice: 3500,
+    );
+    await postCwSale(
+      tempDb,
+      const CwSaleRequest(
+        deviceId: 'dev-cw-1',
+        staffId: 'st-1',
+        warehouseId: 'wh-01',
+        paymentMethod: 'cash',
+        paidAmount: 3500,
+        lines: [
+          CwSaleLineInput(
+            productId: 'p-indomie',
+            unitId: 'u-indomie-pcs',
+            qty: 1,
+          ),
+        ],
+      ),
+      clock: clock,
+      ids: fixtureIds(clock: clock),
+    );
+
+    final io = _FakePairingIo(Uint8List(0));
+    final store = _MemorySigningStore()..seedHex = 'ab' * 32;
+    await pumpGate(
+      tester,
+      pairingIo: io,
+      staffService: staffService,
+      signingStore: store,
+    );
+    await tester.tap(find.byKey(const Key('cw-role-cashier')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('cw-unlock-keystore')));
+    await pumpUntil(
+      tester,
+      () => find.byKey(const Key('cw-login-staff-step')).evaluate().isNotEmpty,
+    );
+    await tester.tap(find.byKey(const Key('cw-staff-st-1')));
+    await tester.pump();
+    await tester.enterText(find.byKey(const Key('cw-pin')), '246810');
+    await pumpUntil(
+      tester,
+      () => find.byKey(const Key('cw-home')).evaluate().isNotEmpty,
+    );
+
+    expect(find.textContaining('1 transaksi menunggu dikirim'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('cw-home-export-packet')));
+    await pumpUntil(
+      tester,
+      () => find.byKey(const Key('cw-home-notice')).evaluate().isNotEmpty,
+    );
+
+    expect(io.savedName, 'posarus-paket-KSR1-2026-12-23.enc');
+    expect(io.savedExtension, '.enc');
+    expect(utf8.decode(io.savedBytes!.sublist(0, 7)), 'PSREV01');
+    expect(
+      tester.widget<Text>(find.byKey(const Key('cw-home-notice'))).data,
+      contains('tersimpan'),
+    );
+  });
+
+  testWidgets('ekspor paket data tanpa transaksi menampilkan popup', (
+    WidgetTester tester,
+  ) async {
+    seedPairedDevice(tempDb);
+    addLocalStaff(tempDb, id: 'st-1', name: 'Budi');
+    final staffService = CwLocalStaffService(pinService: TestPinService());
+    await staffService.setPersonalPin(
+      db: tempDb,
+      staffId: 'st-1',
+      pin: '246810',
+    );
+    final io = _FakePairingIo(Uint8List(0));
+    final store = _MemorySigningStore()..seedHex = 'ab' * 32;
+    await pumpGate(
+      tester,
+      pairingIo: io,
+      staffService: staffService,
+      signingStore: store,
+    );
+    await tester.tap(find.byKey(const Key('cw-role-cashier')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('cw-unlock-keystore')));
+    await pumpUntil(
+      tester,
+      () => find.byKey(const Key('cw-login-staff-step')).evaluate().isNotEmpty,
+    );
+    await tester.tap(find.byKey(const Key('cw-staff-st-1')));
+    await tester.pump();
+    await tester.enterText(find.byKey(const Key('cw-pin')), '246810');
+    await pumpUntil(
+      tester,
+      () => find.byKey(const Key('cw-home')).evaluate().isNotEmpty,
+    );
+
+    expect(find.text('Belum ada transaksi menunggu dikirim.'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('cw-home-export-packet')));
+    await pumpUntil(
+      tester,
+      () => find.byKey(const Key('cw-packet-error')).evaluate().isNotEmpty,
+    );
+    expect(
+      tester.widget<Text>(find.byKey(const Key('cw-packet-error'))).data,
+      contains('Belum ada transaksi yang menunggu dikirim'),
+    );
+    expect(io.savedBytes, isNull);
+  });
+
   testWidgets('putuskan pairing wajib frasa lalu menghapus berkas temp', (
     WidgetTester tester,
   ) async {
@@ -651,7 +783,8 @@ class _DeniedCredentialGuard implements DeviceCredentialGuard {
 }
 
 /// Mengisi identitas perangkat terpasang tanpa alur undangan.
-void seedPairedDevice(Database db) {
+void seedPairedDevice(Database db, {String? pairingSecret}) {
+  final secret = pairingSecret ?? 'b' * 64;
   writeTemporarySetting(
     db,
     key: kCwDeviceIdSetting,
@@ -674,6 +807,12 @@ void seedPairedDevice(Database db) {
     db,
     key: kCwPairedAtSetting,
     value: cwFixtureTime,
+    updatedAt: cwFixtureTime,
+  );
+  writeTemporarySetting(
+    db,
+    key: kCwPairingSecretSetting,
+    value: secret,
     updatedAt: cwFixtureTime,
   );
 }

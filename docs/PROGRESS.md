@@ -46,6 +46,7 @@ Legenda: ✅ selesai | ▶ sedang dikerjakan | ⏭ berikutnya | ⬜ nanti | ⛔ 
 | `0.16.0-alpha+16` | Bagian 8.5 struk PNG + berbagi WhatsApp; POS/katalog `C&W`; hapus lunak staf/perangkat (v006) | ✅ di branch, diuji lewat `1.1.0` | 755/756 (flake lama `auth_meta`); `5b815b7` + `26547a3` + `839fbd4` + `d77ca86` (versi); APK arm64 owner 31.672.609 byte, cw 29.627.657 byte (`versionCode` 2016) |
 | `1.0.0+17` | Bagian 8.6 polish pra-1.0 (7 butir) + kustomisasi struk + Bantuan | ✅ (digantikan `1.1.0+18`) | 772/773 (flake lama `auth_meta`: timeout KDF 30 dtk, lolos sendiri); `af6361a`; APK arm64 owner 31.655.942 byte, cw 29.610.178 byte (`versionCode` 2017) |
 | `1.1.0+18` | Bagian 8.7 polish beranda/laci/pemisahan halaman + Bantuan penuh + installer Windows | ✅ dirilis 25 Des 2026 | 778/778; tag `v1.1.0` (`7eb7907`); APK arm64 owner 31.721.858 byte, cw 29.610.174 byte (`versionCode` 2018); installer 13.879.792 byte |
+| `1.1.1+19` | Tombol **Kirim Data ke O&A** di beranda `C&W` (ekspor amplop `PSREV01` `.enc`) + koreksi teks layar Gudang | ▶ belum dirilis (branch `main`) | 785/785; tes baru `test/domain/cw_sync_export_test.dart` + 2 tes widget `cw_gate_test.dart`; belum ada APK/installer baru |
 
 ## Bagian 0: Scaffold proyek, folder, dependensi ✅
 - Proyek Flutter `kasir_app`: folder `docs/ spike/ lib/core lib/domain lib/features test/`.
@@ -1022,7 +1023,7 @@ sudah masuk `main` lewat merge 24 Des 2026.
   perangkat (belum diuji fisik). Build rilis `0.12.0-alpha+11` (APK
   `--split-per-abi` + Windows) sudah dibuat di repo.
 
-## ▶ Track Pemisahan 2 Aplikasi (`feat/q-Version`) — O&A + C&W (Fase A–F ✅, pairing + pemutusan teruji fisik; sisa ekspor/impor amplop `PSREV01` + uji alur penuh) (23 Des 2026)
+## ▶ Track Pemisahan 2 Aplikasi (`feat/q-Version`) — O&A + C&W (Fase A–F ✅, pairing + pemutusan teruji fisik; ekspor amplop `PSREV01` dari beranda `C&W` selesai 25 Des 2026; sisa impor katalog balik + uji alur penuh) (23 Des 2026)
 
 Status: **▶ Fase A (dokumen) + Fase B (skema v005 + lapisan kripto + tes) +
 Fase C (mesin replay + audit ulang + rollback) + Fase D (berkas temp `C&W` +
@@ -1035,15 +1036,17 @@ perangkat + hapus petugas lokal) selesai di repo dan diuji fisik di Windows
 **`0.15.0-alpha+15`** (`eaa9f1c`) -> **`0.16.0-alpha+16`** (branch
 `feat/finishing-pre-v1.0`, 24 Des 2026). Layar POS/katalog `C&W` (backlog
 butir 5) dan Bagian 8.5 (struk gambar PNG) sudah ada di branch itu; sisa
-track: ekspor/impor amplop `PSREV01` dari beranda `C&W` dan uji alur penuh
-(jual -> kirim -> impor `O&A` -> closing).** Track ini
+track: impor katalog balik `O&A -> C&W` dan uji alur penuh
+(jual -> kirim -> impor `O&A` -> closing). Ekspor amplop `PSREV01` dari
+beranda `C&W` **selesai 25 Des 2026** (`1.1.1+19`).** Track ini
 **terpisah dari Bagian 0–10** dan **tidak memakai nomor Bagian**.
 `0.12.0-alpha+11` sudah **✅** (uji lapangan menyeluruh terpenuhi oleh
 `1.1.0+18`); kodenya sudah masuk `main` lewat merge 24 Des 2026. **Pekerjaan
-aktif (▶) sejak 25 Des 2026:** sisa track di atas — ekspor/impor amplop
-`PSREV01` dari beranda `C&W` dan uji alur penuh. **Keputusan pemilik
-24 Des 2026:** Bagian 9 (Sistem hutang/kasbon) **dibatalkan**; Bagian 8.5
-(cetak struk) dikerjakan sebelum v1.0; Bagian 10+ (cloud sync) setelah v1.0.
+aktif (▶) sejak 25 Des 2026:** sisa track di atas — impor katalog balik
+`O&A -> C&W` (menunggu keputusan pemilik) dan uji alur penuh.
+**Keputusan pemilik 24 Des 2026:** Bagian 9 (Sistem hutang/kasbon)
+**dibatalkan**; Bagian 8.5 (cetak struk) dikerjakan sebelum v1.0; Bagian 10+
+(cloud sync) setelah v1.0.
 
 Keputusan pemilik 23 Des 2026: dokumen terkunci boleh direvisi lewat ADR
 `0006-dual-app-sync.md`. Topologi: 1 DB Utama (`O&A`) + 2 berkas DB temp
@@ -1640,14 +1643,15 @@ admin saat closing.
 - Roster staf lokal dari `O&A` **sudah** dibawa undangan (`staff[]` + PIN
   pribadi per staf), jadi tidak perlu input ID/nama manual di perangkat.
 - **Sisa (jalur aktif `C&W`), dua bagian terpisah:**
-  1. *Bisa dikerjakan sekarang:* tombol ekspor amplop `PSREV01` dari beranda
-     `C&W` (atau setelah Tutup Buku). `sealPendingDevicePacket` di
-     `lib/domain/sync/sync_export.dart` sudah ada dan teruji, tetapi **belum
-     punya pemanggil di `lib/`** (hanya tes). Karena `features/` dilarang
-     mengimpor `domain/sync/`, panggilannya harus lewat `domain/services/`
-     (mis. perluasan `CwPosFacade` atau facade sync `C&W`), lalu simpan berkas
-     memakai `pairing_file_io.dart`/`backup_file_picker.dart` seperti alur
-     pairing.
+  1. *Selesai 25 Des 2026 (`1.1.1+19`):* tombol **Kirim Data ke O&A** di
+     beranda `C&W`. `CwDeviceService.sealPendingPacket` membungkus
+     `sealPendingDevicePacket` (`domain/sync/sync_export.dart`) dengan
+     `pairing_secret` + seed Ed25519 berkas temp, memilih hari kerja tertua
+     yang masih menunggu, lalu layar menyimpannya sebagai
+     `posarus-paket-<kode>-<tanggal>.enc` lewat `pairing_file_io.dart`
+     (ekstensi `.enc` karena dialog impor `O&A` Windows hanya menerima
+     `.enc`). Antrean **tidak** dipangkas sampai katalog balik diterapkan.
+     Berkas itu diimpor di Menu Audit `O&A` (Impor paket data).
   2. *Menunggu keputusan pemilik:* impor paket katalog balik `O&A -> C&W`.
      `sealCatalogPacket` (`catalog_sync.dart`) menandatangani dengan kunci
      perangkat Ed25519, sedangkan `O&A` tidak punya kunci perangkat (hanya
@@ -1900,6 +1904,12 @@ dirilis sebagai tag `v1.1.0` (25 Des 2026).**
   tetap ada dan kini menunjuk commit `7eb7907`; referensi hash di dokumen
   disegarkan. Cadangan pra-tulis-ulang:
   `D:\Posarus-cache\pre-copilot-strip-1.1.0.bundle`.
+- **Versi `1.1.1+19` (25 Des 2026, perubahan kecil, belum dirilis):** tombol
+  **Kirim Data ke O&A** di beranda `C&W` mengekspor amplop `PSREV01` sebagai
+  `posarus-paket-<kode>-<tanggal>.enc`; teks layar Gudang yang menyebut
+  "ekspor lewat O&A" dikoreksi. `pubspec.yaml`, `kAppVersion`, README, dan
+  tes info sistem disinkronkan; tidak ada APK/installer baru sampai pemilik
+  memutuskan rilis.
 
 ## Backlog Lanjutan (di luar alur aktif Bagian 0–8)
 

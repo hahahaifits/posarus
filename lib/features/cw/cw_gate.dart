@@ -521,6 +521,79 @@ class _CwGateState extends State<CwGate> {
     });
   }
 
+  /// Menyegel antrean berkas temp menjadi amplop `PSREV01` lalu menyimpannya.
+  ///
+  /// Hari kerja yang disegel adalah yang tertua masih menunggu dikirim, supaya
+  /// tidak ada hari kerja yang terlewat. Berkas diantar manual ke `O&A`
+  /// (Menu Audit -> Impor paket data).
+  Future<void> _exportPacket() async {
+    final service = _service;
+    if (service == null || _busy) {
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+      _notice = null;
+    });
+    final CwPendingPacket packet;
+    try {
+      packet = await service.sealPendingPacket();
+    } on CwDeviceServiceException catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _busy = false;
+        _error = null;
+      });
+      await _showErrorPopup(
+        error.message,
+        messageKey: const Key('cw-packet-error'),
+      );
+      return;
+    }
+    String? path;
+    try {
+      path = await _pairingIo.savePairingFile(
+        suggestedName: packet.fileName,
+        bytes: packet.bytes,
+        extension: kSyncPacketFileExtension,
+      );
+    } on PairingFileIoException catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _busy = false;
+        _error = null;
+      });
+      await _showErrorPopup(
+        error.message,
+        messageKey: const Key('cw-packet-error'),
+      );
+      return;
+    }
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _busy = false;
+      _notice = path == null ? null : _packetNotice(packet, path);
+    });
+  }
+
+  /// Pesan ringkas setelah paket data tersimpan.
+  String _packetNotice(CwPendingPacket packet, String path) {
+    final later = packet.laterPendingCount;
+    final tail = later > 0
+        ? ' Masih ada $later transaksi pada hari kerja setelahnya; kirim lagi '
+              'untuk hari itu.'
+        : '';
+    return 'Paket data ${packet.deviceCode} ${packet.businessDate} '
+        '(${packet.eventCount} transaksi) tersimpan: $path$tail';
+  }
+
   Future<void> _login(String staffId, String pin) async {
     final service = _service;
     if (service == null || _busy) {
@@ -878,7 +951,10 @@ class _CwGateState extends State<CwGate> {
           deviceCode: device?.deviceCode ?? '',
           catalogVersion: _service?.catalogVersion() ?? '0',
           sessionMinutes: _service?.sessionPolicy().timeoutMinutes ?? 15,
+          pendingCount: _service?.pendingCount() ?? 0,
+          notice: _notice,
           onOpen: _openPos,
+          onExportPacket: _exportPacket,
           onSync: () => _openPairing(returnStage: _CwStage.home),
           onSwitchStaff: _switchStaff,
           onLock: _lock,
@@ -1771,7 +1847,10 @@ class _HomeScreen extends StatelessWidget {
     required this.deviceCode,
     required this.catalogVersion,
     required this.sessionMinutes,
+    required this.pendingCount,
+    required this.notice,
     required this.onOpen,
+    required this.onExportPacket,
     required this.onSync,
     required this.onSwitchStaff,
     required this.onLock,
@@ -1782,7 +1861,10 @@ class _HomeScreen extends StatelessWidget {
   final String deviceCode;
   final String catalogVersion;
   final int sessionMinutes;
+  final int pendingCount;
+  final String? notice;
   final VoidCallback onOpen;
+  final VoidCallback onExportPacket;
   final VoidCallback onSync;
   final VoidCallback onSwitchStaff;
   final VoidCallback onLock;
@@ -1858,6 +1940,23 @@ class _HomeScreen extends StatelessWidget {
                 const SizedBox(height: 12),
                 Card(
                   child: ListTile(
+                    key: const Key('cw-home-export-packet'),
+                    leading: const Icon(Icons.upload_file),
+                    title: const Text('Kirim Data ke O&A'),
+                    subtitle: Text(
+                      pendingCount > 0
+                          ? '$pendingCount transaksi menunggu dikirim. '
+                                'Simpan paket data, lalu impor di Menu Audit '
+                                'O&A.'
+                          : 'Belum ada transaksi menunggu dikirim.',
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: onExportPacket,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Card(
+                  child: ListTile(
                     key: const Key('cw-home-sync'),
                     leading: const Icon(Icons.sync),
                     title: const Text('Sinkronisasi Data'),
@@ -1868,6 +1967,14 @@ class _HomeScreen extends StatelessWidget {
                     onTap: onSync,
                   ),
                 ),
+                if (notice != null) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    notice!,
+                    key: const Key('cw-home-notice'),
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
                 const SizedBox(height: 12),
                 const Text(
                   'Katalog berasal dari O&A. Transaksi tersimpan lokal sampai '
