@@ -12,10 +12,13 @@ import 'package:material_ui/material_ui.dart';
 import '../../domain/services/cw_device_service.dart';
 import '../../domain/services/cw_environment.dart';
 import '../../domain/services/cw_local_staff_service.dart';
+import '../../domain/services/cw_pos_facade.dart';
 import '../../domain/services/cw_temp_db_service.dart';
 import '../../domain/services/device_credential_guard.dart';
 import '../pairing/pairing_file_io.dart';
+import 'cw_pos_screen.dart';
 import 'cw_sensitive_dialogs.dart';
+import 'cw_warehouse_screen.dart';
 
 /// Aplikasi `C&W`.
 class CwApp extends StatelessWidget {
@@ -634,6 +637,36 @@ class _CwGateState extends State<CwGate> {
     });
   }
 
+  /// Membuka layar POS Kasir atau Gudang di atas beranda.
+  Future<void> _openPos() async {
+    final temp = _temp;
+    final staff = _staff;
+    if (temp == null || staff == null || _busy) {
+      return;
+    }
+    final role = _role ?? 'cashier';
+    final facade = CwPosFacade(temp: temp);
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => role == 'warehouse'
+            ? CwWarehouseScreen(
+                facade: facade,
+                staffId: staff.id,
+                staffName: staff.name,
+              )
+            : CwPosScreen(
+                facade: facade,
+                staffId: staff.id,
+                staffName: staff.name,
+              ),
+      ),
+    );
+    if (!mounted) {
+      return;
+    }
+    setState(() {});
+  }
+
   void _lock() {
     _temp?.close();
     setState(() {
@@ -706,6 +739,7 @@ class _CwGateState extends State<CwGate> {
           deviceCode: device?.deviceCode ?? '',
           catalogVersion: _service?.catalogVersion() ?? '0',
           sessionMinutes: _service?.sessionPolicy().timeoutMinutes ?? 15,
+          onOpen: _openPos,
           onSync: () => _openPairing(returnStage: _CwStage.home),
           onSwitchStaff: _switchStaff,
           onLock: _lock,
@@ -1497,6 +1531,7 @@ class _HomeScreen extends StatelessWidget {
     required this.deviceCode,
     required this.catalogVersion,
     required this.sessionMinutes,
+    required this.onOpen,
     required this.onSync,
     required this.onSwitchStaff,
     required this.onLock,
@@ -1507,6 +1542,7 @@ class _HomeScreen extends StatelessWidget {
   final String deviceCode;
   final String catalogVersion;
   final int sessionMinutes;
+  final VoidCallback onOpen;
   final VoidCallback onSync;
   final VoidCallback onSwitchStaff;
   final VoidCallback onLock;
@@ -1556,6 +1592,28 @@ class _HomeScreen extends StatelessWidget {
                         Text('Batas sesi: $sessionMinutes menit'),
                       ],
                     ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Card(
+                  child: ListTile(
+                    key: const Key('cw-home-open-pos'),
+                    leading: Icon(
+                      role == 'warehouse'
+                          ? Icons.inventory_2_outlined
+                          : Icons.point_of_sale,
+                    ),
+                    title: Text(
+                      role == 'warehouse' ? 'Buka Gudang' : 'Buka Kasir',
+                    ),
+                    subtitle: Text(
+                      role == 'warehouse'
+                          ? 'Katalog, stok masuk, dan usul barang baru.'
+                          : 'Cari barang, bayar, dan batalkan penjualan '
+                                'hari ini.',
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: onOpen,
                   ),
                 ),
                 const SizedBox(height: 12),

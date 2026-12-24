@@ -1025,9 +1025,9 @@ dua entry point, layar pairing/PIN `C&W`, dialog undangan `O&A`, putuskan
 perangkat + hapus petugas lokal) selesai di repo dan diuji fisik di Windows
 (build rilis) serta Android Infinix Hot 40i. Rilis berjalan:
 `0.13.0-alpha+12` -> `0.14.0-alpha+13` -> `0.14.1-alpha+14` ->
-**`0.15.0-alpha+15`** (`b788458`). Sisa track: layar POS/katalog `C&W`
-(backlog butir 5) dan uji alur amplop penuh (jual -> kirim -> impor `O&A` ->
-closing).** Track ini
+**`0.15.0-alpha+15`** (`b788458`). Layar POS/katalog `C&W` (backlog butir 5)
+sudah ada di branch `feat/finishing-pre-v1.0`; sisa track: uji alur amplop
+penuh (jual -> kirim -> impor `O&A` -> closing).** Track ini
 **terpisah dari Bagian 0–10** dan **tidak memakai nomor Bagian**.
 `0.12.0-alpha+11` tetap **▶** sampai uji lapangan menyeluruh sebelum v1.0;
 kodenya sudah masuk `main` lewat merge 24 Des 2026. **Keputusan pemilik
@@ -1301,8 +1301,15 @@ admin saat closing.
   pilihan gudang. Kunci privat tidak pernah dibuat di aplikasi `O&A`.
 - `lib/features/cw/cw_gate.dart` — aplikasi `C&W`: pilih peran -> buka berkas
   temp (Keystore/kata sandi) -> pairing bila belum -> PIN staf lokal -> beranda
-  peran (staf, kode perangkat, katalog, batas sesi; Ganti Staf/Kunci).
-  Setiap peran memakai berkas temp sendiri; DB Utama tidak pernah dibuka.
+  peran (staf, kode perangkat, katalog, batas sesi; Ganti Staf/Kunci) -> layar
+  POS Kasir atau Gudang. Setiap peran memakai berkas temp sendiri; DB Utama
+  tidak pernah dibuka.
+- `lib/features/cw/cw_pos_screen.dart` — katalog + keranjang + pembayaran tunai/
+  QRIS/transfer, struk ringkas, dan void penjualan hari yang sama.
+- `lib/features/cw/cw_warehouse_screen.dart` — katalog Gudang, stok masuk, dan
+  usul barang baru (barang baru tetap `local_temp` sampai closing).
+- `lib/domain/services/cw_pos_facade.dart` — facade baca/tulis katalog dan
+  antrean untuk layar `C&W`; `lib/features/` tidak menyentuh `Database`.
 - `lib/main_owner.dart` + `lib/main_cw.dart` — dua entry point Flutter.
   `lib/main.dart` tetap mengekspor `main_owner.dart` agar `flutter run`/
   `flutter build` tanpa `-t` membangun aplikasi Pemilik.
@@ -1611,16 +1618,18 @@ admin saat closing.
   Android memakai Keystore tanpa kata sandi perangkat; item ini belum
   diimplementasikan.
 
-#### 5. Layar POS/katalog `C&W` belum ada (Fase F baru gate + pairing)
+#### 5. Layar POS/katalog `C&W` - SELESAI (24 Des 2026), alur amplop penuh menyusul
 - Fase D menulis layanan `postCwSale`/`postCwPurchase`/`postCwVoidSale`, tetapi
   layar POS yang ada (`lib/features/pos/`) memakai DB Utama dan tidak boleh
   dibuka aplikasi `C&W`.
-- Fase F selesai di repo hanya untuk alur perangkat: pilih peran, buka berkas
-  temp, pairing, PIN staf lokal, beranda ringkas (staf/kode/katalog/sesi).
+- **Selesai:** `CwPosFacade` + layar Kasir (katalog, keranjang, bayar, void hari
+  yang sama) dan layar Gudang (katalog, stok masuk, usul barang baru), dibuka
+  dari beranda `C&W`. Barang baru tetap `local_temp` sampai closing.
 - Roster staf lokal dari `O&A` **sudah** dibawa undangan (`staff[]` + PIN
   pribadi per staf), jadi tidak perlu input ID/nama manual di perangkat.
-- Sisa yang perlu keputusan pemilik: layar katalog + kasir + Gudang `C&W` dan
-  alur antar amplop `PSREV01` dari beranda `C&W`.
+- **Sisa:** tombol ekspor amplop `PSREV01` dari beranda `C&W` dan impor paket
+  katalog balik. Paket balik `O&A -> C&W` perlu kunci tanda tangan `O&A` yang
+  belum ada di undangan/skema; menunggu keputusan pemilik (lihat laporan).
 
 #### 6. Hapus permanen staf/perangkat DB Utama - SELESAI (skema v006, 24 Des 2026)
 - Sebelumnya aksi hanya mencabut (`revoked_at`) dan menghapus petugas lokal

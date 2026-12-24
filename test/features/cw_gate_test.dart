@@ -250,6 +250,15 @@ void main() {
       () => find.byKey(const Key('cw-home')).evaluate().isNotEmpty,
     );
 
+    // Beranda membuka layar POS kasir berkas temp yang sama.
+    await tester.tap(find.byKey(const Key('cw-home-open-pos')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('cw-pos-search')), findsOneWidget);
+    expect(find.text('Kasir · Siti'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('cw-home')), findsOneWidget);
+
     await tester.tap(find.byKey(const Key('cw-switch-staff')));
     await pumpUntil(
       tester,
