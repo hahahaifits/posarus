@@ -19,6 +19,8 @@ Widget _authScreen({
   Future<DeviceVaultStatus> Function()? loadDeviceVaultStatus,
   Future<FastUnlockOutcome> Function()? onFastUnlock,
   Future<AppSession> Function(String password)? onLogin,
+  Widget Function(BuildContext context, AppSession session)? homeBuilder,
+  bool autoPrompt = true,
 }) => MaterialApp(
   home: AuthScreen(
     key: key,
@@ -29,8 +31,10 @@ Widget _authScreen({
         ),
     onResetPassword: (_, _) async {},
     onUnlocked: (_) {},
+    homeBuilder: homeBuilder,
     loadDeviceVaultStatus: loadDeviceVaultStatus,
     onFastUnlock: onFastUnlock,
+    autoPrompt: autoPrompt,
   ),
 );
 
@@ -249,6 +253,93 @@ void main() {
       await tester.tap(find.byKey(const Key('auth-login-button')));
       await pumpUntil(tester, () => loginCalled);
       expect(loginCalled, isTrue);
+    },
+  );
+
+  testWidgets(
+    'autoPrompt false: tidak ada prompt otomatis, sidik jari tetap manual',
+    (WidgetTester tester) async {
+      await _useNarrowPhone(tester);
+      var calls = 0;
+      await tester.pumpWidget(
+        _authScreen(
+          autoPrompt: false,
+          loadDeviceVaultStatus: () async => _activeStatus,
+          onFastUnlock: () async {
+            calls++;
+            throw const FastUnlockCancelledException('Prompt batal.');
+          },
+        ),
+      );
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(calls, 0);
+      expect(find.byKey(const Key('auth-fast-unlock-button')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('auth-fast-unlock-button')));
+      await pumpUntil(tester, () => calls == 1);
+      expect(calls, 1);
+    },
+  );
+
+  testWidgets(
+    'kunci manual dari beranda (hasil rute true) tidak memicu prompt ulang',
+    (WidgetTester tester) async {
+      final directory = createTestDirectory('posarus_auth_manual_lock');
+      addTearDown(() => deleteTestDirectory(directory));
+      final setup = (await tester.runAsync(
+        () => fastSetup(testPaths(directory)),
+      ))!;
+      addTearDown(() {
+        if (setup.session.isOpen) {
+          setup.session.lock();
+        }
+      });
+
+      var calls = 0;
+      await tester.pumpWidget(
+        _authScreen(
+          loadDeviceVaultStatus: () async => _activeStatus,
+          onFastUnlock: () async {
+            calls++;
+            throw const FastUnlockCancelledException('Prompt batal.');
+          },
+          onLogin: (_) async => setup.session,
+          homeBuilder: (context, session) => Scaffold(
+            body: Center(
+              child: TextButton(
+                key: const Key('demo-manual-lock'),
+                onPressed: () => Navigator.of(context).pop(true),
+                child: const Text('Kunci Toko'),
+              ),
+            ),
+          ),
+        ),
+      );
+      // Start aplikasi: prompt otomatis sekali memang wajar.
+      await pumpUntil(tester, () => calls == 1);
+      await tester.pumpAndSettle();
+      calls = 0;
+
+      await tester.enterText(find.byType(TextField), 'password-uji-123');
+      await tester.tap(find.byKey(const Key('auth-login-button')));
+      await pumpUntil(
+        tester,
+        () => find.byKey(const Key('demo-manual-lock')).evaluate().isNotEmpty,
+      );
+      await tester.tap(find.byKey(const Key('demo-manual-lock')));
+      await tester.pumpAndSettle();
+
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(calls, 0);
+      expect(setup.session.isOpen, isFalse);
+
+      await tester.tap(find.byKey(const Key('auth-fast-unlock-button')));
+      await pumpUntil(tester, () => calls == 1);
+      expect(calls, 1);
     },
   );
 

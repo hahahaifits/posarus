@@ -164,7 +164,14 @@ final class BackupFixture {
 }
 
 /// Mengisi master + satu pembelian + satu penjualan yang konsisten.
-void seedBackupData(Database db) {
+///
+/// [staffRole] dapat diubah ke `admin` saat menyiapkan DB lama (v001/v002)
+/// yang belum mengenal role 4 tingkat.
+void seedBackupData(
+  Database db, {
+  String staffRole = 'owner',
+  String staffName = 'Pemilik',
+}) {
   const t = fixtureTime;
   db.execute(
     'INSERT INTO products (id, name, is_active, cost_known, stock_qty, '
@@ -207,7 +214,7 @@ void seedBackupData(Database db) {
     'INSERT INTO staff_users (id, name, role, pin_hash, pin_salt, '
     'failed_attempts, locked_until, is_active, created_at, updated_at) '
     'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    ['s1', 'Admin', 'admin', 'hash-admin', 'salt-admin', 0, null, 1, t, t],
+    ['s1', staffName, staffRole, 'hash-admin', 'salt-admin', 0, null, 1, t, t],
   );
   db.execute(
     'INSERT INTO staff_users (id, name, role, pin_hash, pin_salt, '

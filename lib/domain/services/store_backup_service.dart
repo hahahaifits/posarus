@@ -22,6 +22,8 @@ import '../backup/restore_service.dart';
 import 'app_bootstrap.dart';
 import 'diagnostic_log_service.dart';
 import 'flutter_secure_storage_device_key_vault.dart';
+import 'session_guard.dart';
+import 'staff_roles.dart';
 import 'store_settings_service.dart';
 
 /// Ekstensi paket cadangan.
@@ -354,6 +356,7 @@ class StoreBackupService {
         DiagnosticErrorCode.unknown,
       );
     }
+    requireCapability(session, Capability.createBackup);
     final directory = paths.backupDirectory;
     try {
       await directory.create(recursive: true);
@@ -502,7 +505,7 @@ class StoreBackupService {
 
   /// Memeriksa jadwal dan menjalankan cadangan otomatis bila sudah jatuh tempo.
   ///
-  /// Dipanggil dengan aman setelah sesi admin terbuka (mis. dari `HomeShell`).
+  /// Dipanggil dengan aman setelah sesi admin terbuka (mis. dari `RoleHomeShell`).
   /// Kegagalan tidak pernah melempar exception ke UI: hasilnya membawa pesan
   /// ramah tanpa path/nama toko. Bila retensi sudah disetujui admin, pembersihan
   /// berkas lama ikut dijalankan pada kesempatan yang sama.
@@ -511,6 +514,11 @@ class StoreBackupService {
     required AppDataPaths paths,
   }) async {
     if (!session.isOpen) {
+      return const AutoBackupRunResult(ran: false);
+    }
+    // Cadangan otomatis hanya berjalan untuk peran yang berwenang. Sesi tanpa
+    // staf aktif atau peran lain dilewati tanpa pesan galat.
+    if (!(session.activeStaffRole?.can(Capability.createBackup) ?? false)) {
       return const AutoBackupRunResult(ran: false);
     }
     final BackupAutomationSettings automation;
@@ -596,6 +604,7 @@ class StoreBackupService {
     required AppDataPaths paths,
     required bool adminApproved,
   }) async {
+    requireCapability(session, Capability.deleteBackup);
     if (!adminApproved) {
       throw const StoreBackupException(
         'Membersihkan cadangan lama butuh izin admin.',
@@ -721,12 +730,21 @@ class StoreBackupService {
   ///
   /// [paths] opsional: bila diisi, penolakan berkas yang terlalu besar ikut
   /// dicatat ke log diagnostik tersanitasi.
+  ///
+  /// [session] opsional: saat pemulihan berjalan dari sesi terbuka, peran staf
+  /// aktif wajib punya [Capability.restoreBackup] (khusus Pemilik). Jalur
+  /// pemulihan sebelum sesi dibuka tidak punya sesi; kata sandi admin/kunci
+  /// pemulihan tetap wajib benar sebelum paket dibuka.
   Future<RestorePreparation> prepareRestore({
     required String packagePath,
     String? adminPassword,
     String? recoveryKey,
     AppDataPaths? paths,
+    AppSession? session,
   }) async {
+    if (session != null) {
+      requireCapability(session, Capability.restoreBackup);
+    }
     final hasPassword = adminPassword != null && adminPassword.isNotEmpty;
     final hasRecovery = recoveryKey != null && recoveryKey.trim().isNotEmpty;
     if (!hasPassword && !hasRecovery) {
@@ -882,6 +900,7 @@ class StoreBackupService {
         DiagnosticErrorCode.unknown,
       );
     }
+    requireCapability(session, Capability.restoreBackup);
     final schemaVersion = session.database.userVersion;
     final stopwatch = Stopwatch()..start();
     String? safetyPath;

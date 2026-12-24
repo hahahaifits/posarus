@@ -244,7 +244,7 @@ void main() {
     expect(find.text('Alasan void'), findsOneWidget);
     await tester.tap(find.text('Lanjut'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('PIN Admin'), findsOneWidget);
+    expect(find.textContaining('PIN Pemilik'), findsOneWidget);
     await tester.enterText(find.byType(TextField).last, '1234');
     await tester.tap(find.text('Setujui'));
     await tester.pumpAndSettle();

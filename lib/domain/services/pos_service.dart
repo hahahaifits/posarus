@@ -15,7 +15,9 @@ import 'app_bootstrap.dart';
 import 'domain_errors.dart';
 import 'post_sale.dart';
 import 'post_void.dart';
+import 'session_guard.dart';
 import 'staff_pin_service.dart';
+import 'staff_roles.dart';
 
 /// Kesalahan kasir dengan pesan ramah untuk UI.
 class PosServiceException extends DomainException {
@@ -59,17 +61,27 @@ class PosService {
   String newDraftId() => _ids.nextId();
 
   /// Cari produk aktif untuk kasir.
-  List<ProductCatalogRow> searchProducts(String query, {int limit = 20}) =>
-      searchPosCatalog(_db, query: query, limit: limit);
+  List<ProductCatalogRow> searchProducts(String query, {int limit = 20}) {
+    requireCapability(session, Capability.sell);
+    return searchPosCatalog(_db, query: query, limit: limit);
+  }
 
   /// Produk aktif berdasarkan barcode tepat, atau `null`.
-  ProductCatalogRow? findByBarcode(String barcode) =>
-      findProductByBarcode(_db, barcode);
+  ProductCatalogRow? findByBarcode(String barcode) {
+    requireCapability(session, Capability.sell);
+    return findProductByBarcode(_db, barcode);
+  }
 
   /// Gudang default untuk penjualan.
-  String? get defaultWarehouseIdValue => defaultWarehouseId(_db);
+  String? get defaultWarehouseIdValue {
+    requireCapability(session, Capability.sell);
+    return defaultWarehouseId(_db);
+  }
 
-  /// Nama admin aktif, untuk judul dialog PIN.
+  /// Nama staf pemegang sesi yang berwenang menyetujui void.
+  ///
+  /// Dialog PIN harus menampilkan nama owner/admin pemegang kata sandi sesi,
+  /// bukan nama kasir yang sedang bertugas.
   String? get adminName {
     final id = session.adminStaffId;
     if (id == null) return null;
@@ -77,12 +89,16 @@ class PosService {
   }
 
   /// Transaksi terbaru untuk daftar riwayat.
-  List<PosTransactionRow> recentTransactions({int limit = 20}) =>
-      listPosTransactions(_db, limit: limit);
+  List<PosTransactionRow> recentTransactions({int limit = 20}) {
+    requireCapability(session, Capability.sell);
+    return listPosTransactions(_db, limit: limit);
+  }
 
   /// Item satu transaksi untuk struk.
-  List<PosTransactionItemRow> transactionItems(String transactionId) =>
-      listPosTransactionItems(_db, transactionId);
+  List<PosTransactionItemRow> transactionItems(String transactionId) {
+    requireCapability(session, Capability.sell);
+    return listPosTransactionItems(_db, transactionId);
+  }
 
   /// Menjalankan penjualan tunai atomik dengan idempotency key [transactionId].
   PostSaleResult checkout({
@@ -91,10 +107,11 @@ class PosService {
     required int paidAmount,
     bool rejectIfInsufficientStock = false,
   }) {
-    final staffId = session.adminStaffId;
+    requireCapability(session, Capability.sell);
+    final staffId = session.effectiveStaffId;
     if (staffId == null) {
       throw const PosServiceException(
-        'Admin aktif tidak ditemukan. Masuk ulang sebagai admin.',
+        'Staf yang bertugas tidak ditemukan. Pilih staf lalu coba lagi.',
       );
     }
     final warehouseId = defaultWarehouseId(_db);
@@ -127,17 +144,13 @@ class PosService {
     );
   }
 
-  /// Void transaksi oleh admin aktif. PIN diverifikasi terpisah di UI.
+  /// Void transaksi disetujui owner/admin pemegang sesi. PIN diverifikasi
+  /// terpisah di UI.
   PostVoidResult voidTransaction({
     required String transactionId,
     required String reason,
   }) {
-    final approvedBy = session.adminStaffId;
-    if (approvedBy == null) {
-      throw const PosServiceException(
-        'Admin aktif tidak ditemukan. Void butuh persetujuan admin.',
-      );
-    }
+    final approvedBy = _requireApprover();
     return postVoid(
       _db,
       PostVoidRequest(
@@ -150,14 +163,21 @@ class PosService {
     );
   }
 
-  /// Memeriksa PIN admin aktif (backoff/lockout ditangani `StaffPinService`).
+  /// Memeriksa PIN staf pemegang sesi yang berwenang menyetujui void.
+  ///
+  /// Kasir boleh meminta void ([Capability.requestVoid]), tetapi PIN yang
+  /// diperiksa adalah PIN owner/admin pemegang sesi yang punya
+  /// [Capability.approveVoid].
   Future<StaffPinCheck> verifyAdminPin(String pin) {
-    final staffId = session.adminStaffId;
-    if (staffId == null) {
-      throw const StaffPinDataException(
-        'Admin aktif tidak ditemukan. Masuk ulang sebagai admin.',
-      );
-    }
+    final staffId = _requireApprover();
     return pinService.verifyPin(db: _db, staffId: staffId, pin: pin);
+  }
+
+  /// ID owner/admin pemegang sesi yang boleh menyetujui void.
+  String _requireApprover() {
+    requireCapability(session, Capability.requestVoid);
+    final approverId = session.adminStaffId;
+    requireStaffCapability(session, approverId, Capability.approveVoid);
+    return approverId!;
   }
 }

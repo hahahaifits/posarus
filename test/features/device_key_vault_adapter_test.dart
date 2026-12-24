@@ -204,17 +204,23 @@ void main() {
     expect(storage.values[kDeviceVaultEntryKey], contains(binding));
 
     await vault.clear();
-    // Hapus entri memakai opsi non-enforcing (tanpa prompt), tetapi
-    // namespace-nya sama supaya tidak memicu migrasi algoritma.
+    // Hapus entri memakai opsi **penuh** yang identik dengan operasi normal;
+    // plugin menyimpan konfigurasi namespace dari operasi pertama, jadi opsi
+    // non-enforcing di sini akan melemahkan store/read berikutnya.
     expect(
       storage.deleteOptionsByKey[kDeviceVaultEntryKey]?['enforceBiometrics'],
-      'false',
+      'true',
+    );
+    expect(
+      storage
+          .deleteOptionsByKey[kDeviceVaultEntryKey]?['requireBiometricsPerOperation'],
+      'true',
     );
     expect(
       storage.deleteOptionsByKey[kDeviceVaultEntryKey]?['storageNamespace'],
       storage.writeOptionsByKey[kDeviceVaultEntryKey]?['storageNamespace'],
     );
-    expect(storage.lastContainsOptions?['enforceBiometrics'], 'false');
+    expect(storage.lastContainsOptions?['enforceBiometrics'], 'true');
     expect(storage.values.containsKey(kDeviceVaultEntryKey), isFalse);
     expect(storage.values.containsKey(kDeviceVaultPresenceKey), isFalse);
     expect(await vault.hasEntry(), isFalse);
@@ -318,7 +324,7 @@ void main() {
     await vault.clear();
   });
 
-  test('store menulis penanda presence dulu, lalu entri berbiometrik', () async {
+  test('store menulis penanda presence + fingerprint dulu, lalu entri', () async {
     final storage = _FakeSecureStorage();
     final vault = FlutterSecureStorageDeviceKeyVault(
       storage: storage,
@@ -332,8 +338,10 @@ void main() {
     // dibersihkan, lalu entri DEK dengan biometrik penuh.
     expect(storage.writeKeys, <String>[
       kDeviceVaultPresenceKey,
+      kDeviceVaultBindingKey,
       kDeviceVaultEntryKey,
     ]);
+    expect(storage.values[kDeviceVaultBindingKey], binding);
     expect(
       storage.writeOptionsByKey[kDeviceVaultPresenceKey]?['storageNamespace'],
       kDeviceVaultMetadataNamespace,
@@ -349,6 +357,53 @@ void main() {
     expect(
       storage
           .writeOptionsByKey[kDeviceVaultEntryKey]?['requireBiometricsPerOperation'],
+      'true',
+    );
+    expect(await vault.storedBinding(), binding);
+  });
+
+  test('clear memakai opsi biometrik penuh yang sama dengan store/read', () {
+    final clearOptions = kDeviceVaultClearAndroidOptions.toMap();
+    final entryOptions = kDeviceVaultAndroidOptions.toMap();
+
+    expect(clearOptions['enforceBiometrics'], 'true');
+    expect(clearOptions['requireBiometricsPerOperation'], 'true');
+    expect(clearOptions['storageNamespace'], entryOptions['storageNamespace']);
+    expect(
+      clearOptions['keyCipherAlgorithm'],
+      entryOptions['keyCipherAlgorithm'],
+    );
+    expect(
+      clearOptions['storageCipherAlgorithm'],
+      entryOptions['storageCipherAlgorithm'],
+    );
+    expect(clearOptions['biometricType'], entryOptions['biometricType']);
+  });
+
+  test('clear lalu store/read tetap berbiometrik penuh', () async {
+    final storage = _FakeSecureStorage();
+    final vault = FlutterSecureStorageDeviceKeyVault(
+      storage: storage,
+      metadataStorage: storage,
+      supported: true,
+    );
+
+    // Urutan yang dulu memicu bug: clear lebih dulu (tanpa entri), lalu
+    // store/read. Semua operasi entri harus memakai opsi penuh.
+    await vault.clear();
+    await vault.store(binding: binding, dek: dek);
+    expect(storage.lastWriteOptions?['enforceBiometrics'], 'true');
+    expect(storage.lastWriteOptions?['requireBiometricsPerOperation'], 'true');
+
+    final record = await vault.read();
+    expect(record!.dek, dek);
+    record.dispose();
+    expect(storage.lastReadOptions?['enforceBiometrics'], 'true');
+    expect(storage.lastReadOptions?['requireBiometricsPerOperation'], 'true');
+
+    await vault.clear();
+    expect(
+      storage.deleteOptionsByKey[kDeviceVaultEntryKey]?['enforceBiometrics'],
       'true',
     );
   });
@@ -396,13 +451,14 @@ void main() {
       await vault.clear();
 
       // Satu `containsKey` penanda + satu `containsKey` entri; satu hapus
-      // entri + satu hapus penanda.
+      // entri + dua hapus metadata (presence dan fingerprint).
       expect(storage.containsCalls, 2);
-      expect(storage.deleteCalls, 2);
+      expect(storage.deleteCalls, 3);
       expect(storage.readCalls, 0);
       expect(storage.writeCalls, 0);
       expect(storage.values.containsKey(kDeviceVaultEntryKey), isFalse);
       expect(storage.values.containsKey(kDeviceVaultPresenceKey), isFalse);
+      expect(storage.values.containsKey(kDeviceVaultBindingKey), isFalse);
     },
   );
 

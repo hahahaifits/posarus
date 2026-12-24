@@ -41,7 +41,8 @@ Legenda: ✅ selesai | ▶ sedang dikerjakan | ⏭ berikutnya | ⬜ nanti | ⛔ 
 | `0.9.0-alpha` | Fondasi rilis signed & offline-strict | ✅ | 420/420; `2621ec4`; APK arm64 30.752.958 byte + EXE |
 | `0.9.1-alpha+8` | Pemilih berkas `.enc` + restore Android SAF | ✅ | 444/444; `ca03bf6` + `0093251`; APK arm64 30.757.123 byte |
 | `0.10.0-alpha+9` | Buka Cepat (vault harian) + ekspor `.enc` | ✅ | 550/550; `d75e611` + `cbd2f5b` + `c9d4f39`; APK arm64 30.922.300 byte |
-| `0.11.0-alpha+10` | Skema v003 (nomor HP pelanggan) + struk WhatsApp | ✅ di branch, uji fisik ⬜ | 563/563; `bd78bb2` + branch `feat/wa-receipt`; APK arm64 30.923.301 byte |
+| `0.11.0-alpha+10` | Skema v003 (nomor HP pelanggan) + struk WhatsApp | ✅ di branch, uji fisik ✅ | 563/563; `bd78bb2` + branch `feat/wa-receipt`; APK arm64 30.923.301 byte (`versionCode` 2010) |
+| `0.12.0-alpha+11` | RBAC 4 peran, 4 beranda, Kelola Staf + pemisahan Pengaturan/Cadangan | ✅ di branch, uji fisik menunggu | 613/613; `feat/rbac-role-home`; APK arm64 31.055.433 byte (`versionCode` 2011) |
 
 ## Bagian 0: Scaffold proyek, folder, dependensi ✅
 - Proyek Flutter `kasir_app`: folder `docs/ spike/ lib/core lib/domain lib/features test/`.
@@ -786,7 +787,8 @@ dan build number naik satu (`0.9.1-alpha+8` -> `0.10.0-alpha+9`).
   `posarus.exe` hijau, dan manifest tepat 3 izin (`CAMERA`,
   `USE_BIOMETRIC`, `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`).
 - **Sisa terbuka yang tidak menahan rilis:** cold start release belum diukur
-  (`⬜` di bagian `Polish pasca-Bagian 8`), teks tunggu login masih memakai
+  (`⬜` di bagian `Polish pasca-Bagian 8`; ✅ ditutup 22 Des 2026), teks tunggu
+  login masih memakai
   angka lama (~5 dtk) padahal pengukuran rilis ~12,7 dtk, prompt biometrik
   3x masih perlu diukur di perangkat, dan bug Buka Cepat 1st-run/2nd-run
   ditunda ke fase RBAC.
@@ -796,10 +798,11 @@ dan build number naik satu (`0.9.1-alpha+8` -> `0.10.0-alpha+9`).
 ## ✅ 0.11.0-alpha+10 — Skema v003 + Struk WhatsApp (22 Des 2026)
 
 Status 22 Des 2026: **selesai di branch `feat/wa-receipt`, belum di-commit**
-(HEAD `bd78bb2`), menunggu uji fisik Infinix untuk `wa.me` dan pengukuran cold
-start APK rilis. Perubahan skema + dependensi baru tergolong perubahan besar
-menurut `docs/rules.md` §19, sehingga titik ke-2 naik dan build number +1
-(`0.10.0-alpha+9` -> `0.11.0-alpha+10`).
+(HEAD `bd78bb2`). Uji fisik Infinix untuk `wa.me` **✅ lulus 22 Des 2026** dan
+cold start APK rilis **✅ diukur 22 Des 2026** (lihat
+`### Polish pasca-Bagian 8`). Perubahan skema + dependensi baru tergolong
+perubahan besar menurut `docs/rules.md` §19, sehingga titik ke-2 naik dan build
+number +1 (`0.10.0-alpha+9` -> `0.11.0-alpha+10`).
 
 - **Skema v003 (nomor HP pelanggan):** `bd78bb2`. `normalizePhoneNumber`
   (`lib/core/utils/phone_norm.dart`) membakukan `0812...`/`812...`/`+62...`
@@ -832,8 +835,819 @@ menurut `docs/rules.md` §19, sehingga titik ke-2 naik dan build number +1
   (`CAMERA`, `USE_BIOMETRIC`, `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`),
   build Windows `posarus.exe` + `url_launcher_windows_plugin.dll`
   (98.304 byte) hijau offline tanpa NuGet.
-- **Sisa terbuka:** UI pelanggan (form + daftar) belum ada, uji fisik `wa.me`
-  dan cold start APK rilis menunggu perangkat Infinix.
+- **`versionCode` APK arm64 = `2010` (bukan `10`):** terkonfirmasi silang di
+  `aapt dump badging` dan `adb shell dumpsys package com.posarus.app`
+  (`versionCode=2010 minSdk=24 targetSdk=36`, `versionName=0.11.0-alpha`).
+  Angka itu adalah offset ABI bawaan `--split-per-abi` (arm64 `2000` + build
+  number `10`).
+- **Pengingat perintah build:** ke depan cukup
+  `flutter build apk --release --split-per-abi` **tanpa**
+  `--android-project-arg=force-version-code-ignoring-abi=true`, agar update
+  `0.11.x+11` (`versionCode` `2011`) diterima sebagai upgrade oleh
+  `adb install -r`. Memakai flag itu akan memaksa `versionCode='11'` dan
+  ditolak sebagai downgrade di atas `2010` yang terpasang.
+- **Uji fisik Android (Infinix Hot 40i `X6528B`, SDK 33, 22 Des 2026):**
+  tombol **Kirim via WhatsApp** membuka `wa.me` dan struk terkirim, fallback
+  **Salin struk** tersedia bila WhatsApp tidak terpasang; tidak ada izin
+  aplikasi baru dan tidak ada temuan backlog baru — **lulus dan aman**.
+- **Sisa terbuka:** UI pelanggan (form + daftar) belum ada. Uji fisik `wa.me`
+  dan cold start APK rilis sudah ✅ 22 Des 2026 (cold start: lihat
+  `### Polish pasca-Bagian 8`).
+
+## ▶ 0.12.0-alpha+11 — RBAC 4 peran, 4 beranda, Kelola Staf (Slice 1–4 repo ✅, uji fisik menunggu) (22 Des 2026)
+
+Status 22 Des 2026: **Slice 1 (fondasi domain + skema v004)**, **Slice 2
+(pemilih operator, Ganti Staf vs Kunci Toko, perbaikan Buka Cepat)**, dan
+**Slice 3 (beranda tunggal 4 peran)** selesai di sisi repo; **Slice 4 (layar
+Kelola Staf, pemisahan Pengaturan/Cadangan/Produk, naik versi)** juga selesai
+di sisi repo. Semua perubahan ada di branch `feat/rbac-role-home` dan menunggu
+verifikasi pemilik. Perbaikan Buka Cepat **belum boleh dinyatakan tuntas**
+sampai diuji di perangkat Infinix Hot 40i `X6528B`.
+Versi rilis ini `0.12.0-alpha+11` (`versionName='0.12.0-alpha'`,
+`versionCode` arm64 `2011`). Rincian keputusan di
+`docs/adr/0005-rbac-4-beranda.md` (`0004` sudah dipakai ADR idempotency).
+
+- **Skema v004:** token peran `owner`/`admin`/`warehouse`/`cashier` dengan
+  `CHECK` baru; data lama `admin -> owner`, `cashier` tetap; nama staf
+  `'Admin'` diganti `'Pemilik'` hanya bila belum ada `'Pemilik'` (guard
+  `UNIQUE(name)`); toko baru menanam `'Pemilik'`/`owner`.
+  `docs/schema_v2.sql` + `docs/schema_v2.md` sinkron; migrator berakhir di
+  v004.
+- **Matriks kapabilitas:** `lib/domain/services/staff_roles.dart`
+  (`StaffRole`, `Capability`, deny by default) +
+  `lib/domain/services/session_guard.dart`
+  (`requireCapability`/`requireStaffCapability` ->
+  `DomainAuthorizationException`). Guard dipanggil di `PosService`,
+  `ProductService`, `StockService`, `ReportsService`,
+  `StoreSettingsService`, `StoreBackupService`, dan `StaffDirectoryService`.
+- **Sesi & operator:** `AppSession` menambah `activeStaffId`/
+  `activeStaffName`/`activeStaffRole`, `activateStaff()`,
+  `clearActiveStaff()`, dan `effectiveStaffId`. Sesi dengan tepat satu staf
+  aktif otomatis memilihnya; dua atau lebih tetap `null` sampai dipilih.
+  `_readAdminStaffId` memprioritaskan `owner` sebelum `admin` secara
+  deterministik. `lock()` ikut membersihkan staf aktif.
+- **Aktor penulisan:** checkout/produk/stok memakai
+  `activeStaffId ?? adminStaffId`. Void yang diajukan Kasir diotorisasi PIN
+  owner/admin pemegang sesi (`adminStaffId`), sehingga `approved_by` tetap
+  staf pemegang sesi, bukan kasir.
+- **Kelola staf:** `StaffDirectoryService` (`listStaff`, `createStaff`,
+  `renameStaff`, `changeRole`, `setActive`, `resetPin`, `unlockPin`) khusus
+  Pemilik (`manageStaff`/`resetStaffPin`), menjaga minimal satu Pemilik aktif,
+  mencegah staf menonaktifkan diri saat bertugas, dan memetakan nama duplikat
+  ke pesan ramah. Daftar nama tetap boleh dibaca untuk pemilih "Ganti Staf".
+- **Batas peran lain:** Admin tanpa pulihkan/retensi/ganti kata sandi toko/
+  hapus produk permanen/kelola staf/reset PIN staf lain; Gudang tanpa POS/
+  void/laporan penjualan/cadangan/pengaturan/staf/Buka Cepat; Kasir tanpa
+  menyetujui void/kelola produk/stok/laporan/cadangan/pengaturan/staf/Buka
+  Cepat. Restore dengan sesi (`prepareRestore(session:)`/`executeRestore`)
+  khusus Pemilik; jalur restore sebelum sesi tetap memakai kata sandi/kunci
+  pemulihan paket.
+- **Buka Cepat:** penawaran otomatis dan toggle Pengaturan diperiksa dengan
+  `quickUnlock` (Pemilik/Admin).
+- **Slice 2 — pemilih operator:** `OperatorGateScreen`
+  (`lib/features/auth/operator_gate_screen.dart`) tampil setelah DEK terbuka
+  bila sesi belum punya operator (≥2 staf aktif). Staf dipilih dari daftar,
+  PIN diverifikasi lewat `StaffPinService.verifyPin` (pesan salah/backoff
+  ramah), lalu `AppSession.activateStaff`. Staf tanpa PIN mendapat panduan
+  untuk meminta Pemilik mengatur PIN di Kelola Staf, dengan tombol **Pilih
+  Staf Lain** dan **Kunci Toko**. Satu staf aktif tetap langsung dipilih dan
+  melewati layar ini (sama dengan aturan pembukaan sesi).
+- **Slice 2 — Ganti Staf vs Kunci Toko:** `RoleHomeShell` memisahkan **Ganti
+  Staf** (`clearActiveStaff()`: DB tetap terbuka, DEK tidak dinolkan, pemilih
+  operator tampil, transaksi berikutnya mencatat `staff_id` baru) dari
+  **Kunci Toko** (`session.lock()`: DB ditutup, DEK dinolkan, kembali ke layar
+  masuk). Ikon bilah atas dan tombol di badan beranda memakai aksi yang sama.
+- **Slice 2 — Buka Cepat 1st-run/2nd-run:** `AuthScreen` menerima
+  `autoPrompt`; gerbang mengirim `false` setelah **Kunci Toko** manual
+  (termasuk penutupan dari Tawaran #1/#2) sehingga prompt biometrik otomatis
+  tidak muncul ulang, sementara tombol sidik jari tetap manual. Prompt
+  otomatis hanya untuk start aplikasi sebenarnya (dan sekali lagi setelah
+  kembali dari latar belakang pada start normal). Login kata sandi tidak lagi
+  menulis ulang DEK ke vault bila entri ada dan fingerprint binding
+  (`posarus.device_vault.binding.v1`) cocok.
+- **Slice 2 — audit `kDeviceVaultClearAndroidOptions`:** penyebab ditemukan
+  di `flutter_secure_storage 11.2.0` — `initialize()` early-return saat
+  preferensi sudah ada dan `getOrCreateStorage()` meng-cache satu instance per
+  `namespace|keyPrefix`, sehingga konfigurasi pertama (termasuk `clear()` yang
+  dulu `enforceBiometrics: false`) menempel untuk operasi `store()`/`read()`
+  berikutnya. Perbaikan: `clear()` memakai opsi biometrik penuh yang sama
+  dengan `store()`/`read()`, plus penanda kehadiran/binding di namespace
+  metadata. Format entri vault dan `auth_meta.json` tidak berubah. **Bukti
+  teknis + perbaikan menunggu uji fisik Infinix Hot 40i; belum diklaim ✅.**
+- **Slice 3 — satu shell untuk 4 beranda:** `HomeShell` diubah menjadi
+  `RoleHomeShell` (`lib/features/auth/home_shell.dart`) yang membaca
+  `session.activeStaffRole`. Konfigurasi menu + kartu ringkasan per peran ada
+  di `lib/features/dashboard/role_home_config.dart`, pemuat angkanya di
+  `lib/features/dashboard/role_home_data.dart`. Tidak ada jalur izin baru:
+  menu tetap disaring `role.can(...)` dan layanan domain tetap memanggil
+  `requireCapability`.
+  - **Pemilik:** omzet hari ini, laba kotor, nilai persediaan, stok kritis,
+    void terakhir, cadangan terakhir; menu Kasir, Produk, Stok, Laporan,
+    Cadangan, Pengaturan.
+  - **Admin:** stok kritis, produk bermodal belum diketahui, void terakhir,
+    cadangan terakhir; menu sama dengan Pemilik tanpa kartu omzet/laba.
+  - **Gudang:** stok kritis, nilai persediaan, jumlah gudang; menu hanya
+    Produk dan Stok (tanpa Kasir, laporan penjualan, Cadangan, Pengaturan).
+  - **Kasir:** tombol utama **Mulai Jualan** ke POS plus pintasan Riwayat
+    Transaksi dan Ajukan Void; tanpa Produk/Stok/Laporan/Cadangan/Pengaturan.
+  - **Tanpa operator:** tidak ada menu atau ringkasan, hanya kartu pemilih
+    staf (deny by default).
+- **Slice 3 — pembatas navigasi di UI:** setiap pembuka menu memeriksa
+  kapabilitas lebih dulu dan menolak dengan pesan Indonesia ramah
+  ("Menu ini tidak tersedia untuk peran …"), lalu memuat ulang ringkasan saat
+  kembali. Bilah atas menampilkan nama operator + badge label peran dan zona
+  waktu toko. **Ganti Staf** dan **Kunci Toko** (dari Slice 2), ganti kata
+  sandi (khusus Pemilik), penawaran Buka Cepat (`quickUnlock`), serta
+  pemeriksaan cadangan otomatis (`createBackup`) tetap berjalan seperti
+  sebelumnya.
+- **Slice 3 — tes:** `test/features/home_shell_test.dart` diperluas menjadi
+  tes per peran (kartu KPI, menu tampil/sembunyi, penolakan lintas peran,
+  fallback tanpa operator, penawaran Buka Cepat), dan
+  `test/features/gate_session_flow_test.dart` menambah bukti bahwa checkout
+  setelah **Ganti Staf** ke kasir kedua mencatat `staff_id` kasir kedua.
+- **Slice 4 — layar Kelola Staf:** `lib/features/staff/staff_directory_screen.dart`
+  (alias `staff_screen.dart`) menampilkan staf aktif/nonaktif beserta label
+  peran dan status PIN (sudah diatur/belum/terkunci, tanpa hash/salt/PIN),
+  tombol **Tambah Staf**, **Ubah** (nama + peran), **Reset PIN**, **Buka
+  Kunci**, dan **Aktifkan/Nonaktifkan**. Tambah staf memakai `PinDotField`
+  4-6 angka; pesan duplikat nama, Pemilik aktif terakhir, dan staf yang
+  menonaktifkan diri saat bertugas tampil ramah dari
+  `StaffDirectoryService`. Layar menolak peran non-Pemilik walau dibuka
+  langsung, dan pintu masuknya ada di Pengaturan (`settings-manage-staff`,
+  hanya `manageStaff`).
+- **Slice 4 — pemisahan Pengaturan:** `settings_screen.dart` menyembunyikan
+  **Ganti Kata Sandi Admin** dan **Kelola Staf** untuk Admin, menampilkan
+  **Buka Cepat** hanya untuk `quickUnlock`, serta mengikuti matriks untuk
+  Profil Toko, Identitas Struk, PIN sendiri, Diagnostik, dan Info Sistem.
+- **Slice 4 — pemisahan Cadangan:** `backup_screen.dart` menyembunyikan
+  **Pulihkan** (berkas, path manual, pemilih `.enc`) dan **Retensi/hapus
+  cadangan lama** untuk Admin; **Buat/Ekspor/Jadwal** tetap tersedia untuk
+  Pemilik dan Admin. Label persetujuan retensi kini **Pemilik** (bukan
+  `Admin`), termasuk judul dialog PIN `PIN Pemilik`.
+- **Slice 4 — hapus produk permanen:** `products_screen.dart` hanya
+  meneruskan `canDeletePermanently` (dari `deleteProductPermanently`) ke
+  `product_form_screen.dart` untuk Pemilik; Admin/Gudang tidak melihat bagian
+  **Hapus Produk** sama sekali.
+- **Slice 4 — tes:** `test/features/staff_screen_test.dart` (tambah, ubah
+  peran, reset PIN, buka kunci, nama duplikat, Pemilik terakhir, nonaktif
+  diri, peran non-Pemilik), pemisahan Pengaturan untuk Admin
+  (`settings_screen_test.dart`), pemisahan Cadangan + label Pemilik
+  (`backup_screen_test.dart`), dan hapus permanen tersembunyi untuk
+  Admin/Gudang (`products_screen_test.dart`).
+- **Dokumen:** `docs/architecture.md` §5.1, `docs/rules.md` §9.1,
+  `docs/acceptance_tests.md` AT-06 + matriks bukti, `docs/threat_model.md`
+  (mitigasi RBAC + label rilis `0.12.0`), dan ADR
+  `0005-rbac-4-beranda.md`. `README.md`, `docs/adr/0003-*`, dan format
+  `auth_meta.json`/vault tidak diubah.
+- **Tes:** matriks kapabilitas 4 peran (`test/domain/staff_roles_test.dart`) +
+  penegakan lintas layanan, deny by default, auto-aktivasi, aktor/approver
+  void, dan direktori staf (`test/features/rbac_guards_test.dart`). Slice 2:
+  `test/features/operator_gate_screen_test.dart` (pilih staf, PIN salah/benar,
+  staf tanpa PIN, satu staf), `test/features/gate_session_flow_test.dart`
+  (login → pemilih operator → beranda, Ganti Staf menjaga `isOpen`, Kunci Toko
+  menutup DB/menolkan DEK, kunci manual tidak memicu prompt otomatis),
+  `test/features/auth_fast_unlock_screen_test.dart` (`autoPrompt: false`),
+  dan `test/features/device_key_vault_*` (opsi `clear()` penuh, tanpa tulis
+  ulang vault saat binding cocok).
+- **Sisa:** verifikasi pemilik + **uji fisik Infinix Hot 40i** untuk (a) bug
+  Buka Cepat 1st-run/2nd-run dan `clear()` vault (repo-side sudah diperbaiki,
+  belum diklaim ✅), serta (b) alur multi-staf + 4 beranda + Kelola Staf di
+  perangkat (belum diuji fisik). Build rilis `0.12.0-alpha+11` (APK
+  `--split-per-abi` + Windows) sudah dibuat di repo.
+
+## ⬜ Track Pemisahan 2 Aplikasi (`feat/q-Version`) — O&A + C&W (Fase A–F ✅, pairing + pemutusan teruji fisik; sisa layar POS `C&W` + uji alur amplop) (23 Des 2026)
+
+Status: **⬜ Fase A (dokumen) + Fase B (skema v005 + lapisan kripto + tes) +
+Fase C (mesin replay + audit ulang + rollback) + Fase D (berkas temp `C&W` +
+POS offline + staf lokal) + Fase E (Menu Audit `O&A` + impor amplop + Batch
+Closing + sinkron balik katalog) + Fase F (pairing Ed25519 `PSRPAIR1/2`,
+dua entry point, layar pairing/PIN `C&W`, dialog undangan `O&A`, putuskan
+perangkat + hapus petugas lokal) selesai di repo dan diuji fisik di Windows
+(build rilis) serta Android Infinix Hot 40i. Rilis berjalan:
+`0.13.0-alpha+12` -> `0.14.0-alpha+13` -> `0.14.1-alpha+14` ->
+**`0.15.0-alpha+15`** (`e7ddc93`). Sisa track: layar POS/katalog `C&W`
+(backlog butir 5) dan uji alur amplop penuh (jual -> kirim -> impor `O&A` ->
+closing).** Track ini
+**terpisah dari Bagian 0–10** dan **tidak memakai nomor Bagian**.
+`0.12.0-alpha+11` tetap **▶** sampai uji lapangan menyeluruh sebelum v1.0;
+kodenya sudah masuk `main` lewat merge 24 Des 2026. **Keputusan pemilik
+24 Des 2026:** Bagian 9 (Sistem hutang/kasbon) **dibatalkan**; Bagian 8.5
+(cetak struk) dikerjakan sebelum v1.0; Bagian 10+ (cloud sync) setelah v1.0.
+
+Keputusan pemilik 23 Des 2026: dokumen terkunci boleh direvisi lewat ADR
+`0006-dual-app-sync.md`. Topologi: 1 DB Utama (`O&A`) + 2 berkas DB temp
+terpisah (`cashier.db`, `warehouse.db`), sinkronisasi bertahap (berkas `.enc`
+manual → LAN → cloud), kunci perangkat Ed25519, void kasir dengan konfirmasi
+admin saat closing.
+
+#### Fase A — hasil yang sudah ditulis (23 Des 2026, dokumen saja)
+
+- `docs/adr/0006-dual-app-sync.md` — ADR lengkap: topologi, pairing Ed25519 +
+  `PSRPAIR1/2`, amplop `PSREV01`, lapisan karantina, total order replay +
+  audit ulang (rollback total), Batch Closing 3 keputusan, sinkron balik
+  katalog, void 2 langkah, `auth_meta.json` v2 + `rekey`, sesi `C&W`, tabel
+  fase A–F, plus **Lampiran A: DDL v005** (kini sudah diterapkan di Fase B).
+- `architecture.md` §1/§2/§3/§10/§11 — dua entry point (`main_owner.dart`,
+  `main_cw.dart`), `domain/sync/`, lapisan karantina, batas jujur baru.
+- `rules.md` §9 (void 2 langkah), §9.1 (Gudang tanpa nilai persediaan),
+  §12 (`device_code` dari `paired_devices`), §17.4 (`auth_meta.json` v2 +
+  `rekey`), dan **§20 baru** (aturan lengkap track).
+- `acceptance_tests.md` — AT-07/AT-08/AT-09 + baris matriks bukti minimal.
+- `threat_model.md` — aset baru, §3a mitigasi (belum aktif di 0.12.0), risiko
+  KDF PIN diperbarui (pita 500–2.000 ms) + 4 risiko batas jujur.
+- `docs/schema_v2.sql`/`.md` **tidak diubah** pada Fase A; v005 baru masuk
+  Fase B bersama migrator, karena `schema_contract_test` membandingkan berkas
+  itu dengan statement migrator v001–v005.
+
+#### Fase B — hasil yang sudah ditulis (23 Des 2026, skema + kripto + tes)
+
+- `lib/core/db/migrations/v005_sync_staging.dart` — 19 statement DDL baru:
+  8 tabel (`paired_devices`, `batch_closings`, `staging_events`,
+  `staging_event_lines`, `staging_products`, `staging_product_units`,
+  `temp_entity_aliases`, `applied_events`), 5 indeks baru (2 unik parsial
+  barcode/unit dasar + 3 pencarian), 6 trigger baru.
+- `docs/schema_v2.sql` bagian v005 + `docs/schema_v2.md` bagian "Lapisan
+  karantina v005" (kolom, CONSTRAINT, indeks, trigger, relasi).
+- `migrator.dart`: `currentSchemaVersion = v005Version`; migrasi 0/1/2/3 -> 5
+  lulus, data v001 tidak berubah. `schema_contract_test`: 20 tabel / 17 indeks /
+  19 trigger + 6 tes karantina baru (42–47).
+- `lib/core/crypto/hex_codec.dart`, `device_signing.dart` (Ed25519 dari
+  `cryptography ^2.9.0`, seed 32 byte, publik 64 hex, `destroy()`),
+  `sync_envelope.dart` (`PSREV01`: magic + versi + u32 header + header JSON +
+  nonce/ciphertext/tag + signature; AAD mengikat header; batas 1 MiB header /
+  64 MiB berkas; HKDF info `posarus.sync.envelope.v1`).
+- `spike/pin_kdf_bench.dart` + `spike/pin_kdf_bench_android.dart` — mengukur
+  PBKDF2 25k/50k/100k (CLI dan layar Flutter). **Sudah diukur 23 Des 2026 di
+  Infinix Hot 40i `X6528B`** (release): 949 ms / 1.900 ms / 3.803 ms; pemilik
+  mengunci **25.000 iterasi** (`kCwPinPbkdf2Iterations`).
+- Tes baru `test/crypto/device_signing_test.dart`, `sync_envelope_test.dart`
+  (pemalsuan header/body/signature/secret ditolak pada langkah pertama).
+- Total suite 624 tes (11 tes baru). `test/db` 69 tes + `test/crypto` lolos;
+  `flutter analyze` bersih. `auth_meta_test` "rotasi DEK" yang timeout 30 dtk
+  saat suite paralel lolos sendiri (beban mesin, bukan regresi kode).
+- **Versi `0.13.0-alpha+12`** (perubahan besar, build number +1) —
+  **dikunci pemilik 23 Des 2026**; `pubspec.yaml` dan `kAppVersion` naik di
+  commit terpisah sebelum Fase D.
+
+#### Fase C — hasil yang sudah ditulis (23 Des 2026, mesin replay domain)
+
+- `lib/domain/sync/staging_store.dart` — `stageEvent` idempoten per `event_id`
+  (impor ganda tidak menggandakan baris), menyimpan header + lines + usulan
+  produk/unit temp, dan mengarantina langsung dengan `audit_log` bila
+  `device_revoked`, `role_violation`, atau `clock_skew` (`|created_at −
+  received_at| > 15 menit`).
+- `replay_order.dart` — total order
+  `(business_date, created_at, type_priority, device_id, event_id)`;
+  prioritas barang masuk `purchase`/`adjustment`/`transfer` = 0, `sale` = 1,
+  `void_sale` = 2 (tabrakan jam diputuskan deterministik). Fase 1 hanya
+  `sale`, `purchase`, `void_sale`; jenis lain dikarantina
+  `phase_not_enabled`.
+- `replay_engine.dart` — `loadStagedEvents`, `resolveStagedLines`,
+  `replayStagedEvent`, `isVoidReplayable`. Faktor satuan **master** yang
+  berwenang (koreksi admin 12 -> 10 mengubah `qty_base`, bukan ditolak);
+  pembelian memakai `total_bayar` nota sebagai otoritas lalu dibagi
+  proporsional ke baris (baris terakhir menyerap pembulatan, karena
+  3 × 66.666 ≠ 200.000); baris penjualan wajib ID resmi (tanpa usulan baru).
+- `reaudit.dart` — `runBatchReaudit` sebelum commit: `PRAGMA
+  foreign_key_check`, cache produk = `SUM` mutasi (`sum_qty`, `sum_value`),
+  invarian `stock_value`/`last_cost`/`cost_known`, barcode unik + unit
+  staging tercermin 1:1 di `product_units`, bentuk event (`paid = total +
+  change`, `total = Σ line_total`, invoice, qty/faktor > 0), dan
+  `replay_seq` unik berurutan per batch.
+- `batch_closing.dart` — `runBatchClosing` dalam **satu transaksi**:
+  memakai `batch_closings` `open` untuk tanggal kerja (dibuat bila belum
+  ada; menolak bila tanggal itu sudah `applied`), 3 keputusan admin
+  (`confirm` produk baru, `merge` ke produk resmi + alias unit, `reject` +
+  alasan), event yang ditolak admin atau otomatis (`phase_not_enabled`,
+  `product_rejected`, `void_ref_unavailable`) menyimpan `reject_reason` +
+  `audit_log`, lalu replay berurutan, audit ulang, `applied_events`
+  `replay_seq` unik, `catalog_version` +1, rilis karantina. **Satu cek gagal
+  -> `ROLLBACK` total** (barcode duplikat, `UNIQUE` unit bentrok, cache
+  tidak sama dengan `SUM`), tanpa baris tertinggal.
+- Refactor: `postSaleInTransaction`, `postPurchaseInTransaction`,
+  `postVoidInTransaction` diekstrak dari `post_sale`/`post_purchase`/
+  `post_void` agar replay memakai jalur posting yang sama (wrapper publik
+  tetap membuka `db.inTransaction`; inti melempar `StateError` bila
+  `db.autocommit`).
+- Tes baru `test/domain/sync/` (12 tes): AT-08 — impor ganda tidak
+  menggandakan, urutan berkas GDG/KSR tidak mengubah hasil, vektor terkunci
+  35 pcs / nilai 107.333 / laba kotor 10.833, Kopi 30 bks / nilai 200.000 /
+  `last_cost` 6.667, total persediaan 307.333, pembanding negatif urutan
+  salah 108.500 / laba 27.500, koreksi faktor 12 -> 10; AT-09 — sukses
+  atomik + `replay_seq` unik + katalog +1, rollback barcode duplikat,
+  rollback cache != `SUM`, rollback bentuk event, alasan penolakan + audit,
+  karantina jenis fase 2, replay `void_sale`, dan merge via alias.
+- `flutter analyze` bersih; total suite **636 tes** (12 tes baru). `flutter test`
+  penuh: 635 lolos + 1 timeout `auth_meta_test` "rotasi DEK" yang sama seperti
+  sebelumnya (lolos sendiri 21 dtk; beban suite paralel, bukan regresi Fase C).
+- **Versi `0.13.0-alpha+12`** (perubahan besar, build number +1) —
+  **dikunci pemilik 23 Des 2026**; commit `fd05cfd` menaikkan `pubspec.yaml`
+  (`0.13.0-alpha+12`), `kAppVersion` (`0.13.0-alpha`), dan tes layar Pengaturan.
+
+#### Fase D — hasil yang sudah ditulis (23 Des 2026, berkas temp + POS offline)
+
+- `lib/core/db/temp/temp_schema.dart` — skema berkas temp v1 (8 tabel, 4
+  indeks, 4 trigger): `local_settings`, `local_staff`, `catalog_products`,
+  `catalog_items` (satu unit dasar per produk + indeks pencarian),
+  `catalog_customers`, `pending_events` + `pending_event_lines` (append-only,
+  purge hanya setelah `sent_events`), `sent_events`. Seluruh tabel `STRICT` dan
+  memakai `CHECK` bentuk nota yang sama dengan DB Utama; tidak ada
+  `stock_value`, `last_cost`, `transactions`, atau `staff_users`.
+- `lib/core/db/temp/temp_database.dart` — `openTemporaryDb` (SQLCipher, FK ON,
+  WAL, cek `foreign_key_check`) + `migrateTemporaryDb` (`user_version` temp
+  terpisah, tolak downgrade) + `readTemporarySetting`/`writeTemporarySetting`.
+- `lib/core/db/database.dart` — `inAsyncTransaction` untuk badan transaksi
+  `async` (hash payload di tengah transaksi), semantik sama dengan
+  `inTransaction`.
+- `lib/domain/services/cw_temp_db_service.dart` — DEK **per berkas**:
+  `openCwTempWithKeystore` (Android, namespace Keystore per peran, DEK acak
+  tidak ditulis ulang bila cocok) dan `openCwTempWithPassword` (Windows,
+  PBKDF2 600.000 + salt berkas `<role>.salt`, hanya sekali saat buka toko).
+  Penyemaian `allowed_role` + `catalog_version`; berkas berperan lain ditolak.
+- `lib/domain/services/cw_local_staff_service.dart` — `local_staff` + PIN KDF
+  cepat `kCwPinPbkdf2Iterations` (25.000), backoff atomik (ambang 5, 5-60
+  menit), `unlockPin`, dan kebijakan sesi (`cw_session_timeout_minutes`,
+  baku 15). Peran staf wajib sama dengan berkas aktif.
+- `lib/domain/services/cw_pos_service.dart` — `postCwSale`,
+  `postCwPurchase` (+ satu usulan barang baru `local_temp`), `postCwVoidSale`.
+  Hanya menulis `pending_events` + lines; nomor invoice dari kode perangkat +
+  zona toko + `last_invoice_seq`; `payload_sha256` kanonik; berkas kasir
+  menolak pembelian dan berkas Gudang menolak penjualan; void hanya untuk
+  penjualan hari kerja yang sama dan faktor satuan sementara wajib cocok
+  dengan usulan barang baru.
+- `lib/core/crypto/pin_service.dart` — `createPin`/`verifyPin` menerima
+  `iterations` (baku 600.000) agar PIN `C&W` bisa memakai 25.000.
+- Tes baru 28: `test/db/temp_database_test.dart` (8),
+  `test/domain/cw_pos_test.dart` (7), `test/domain/cw_local_staff_test.dart`
+  (7), `test/domain/cw_temp_db_service_test.dart` (6). `flutter analyze`
+  bersih; seluruh tes baru lolos.
+- Suite penuh **663 tes**: 662 lolos + 1 timeout `auth_meta_test` (tes KDF
+  600.000 yang sama seperti Fase C; lolos sendiri 90 dtk, beban suite paralel,
+  bukan regresi Fase D).
+
+#### Fase E — hasil yang sudah ditulis (23 Des 2026, Menu Audit `O&A` + sinkron balik)
+
+- `lib/core/crypto/sync_envelope.dart` — `readSyncEnvelopeHeader`: membaca
+  magic/versi/panjang header + JSON header **tanpa** verifikasi tanda tangan,
+  hanya untuk menemukan perangkat pemilik paket; `null` bila berkas bukan
+  amplop `PSREV01`. Verifikasi Ed25519 + GCM tetap wajib di langkah berikut.
+- `lib/domain/sync/sync_import.dart` — `openDeviceSyncEnvelope` mencari
+  `paired_devices` lewat header, membuka `pairing_secret`, lalu memverifikasi
+  tanda tangan + GCM; `importSyncEnvelope` (transaksi sendiri) dan
+  `importSyncInTransaction` menulis **hanya** `staging_*` + `audit_log` lewat
+  `stageEventInTransaction` (tidak menyentuh buku besar). Paket rusak/tanda
+  tangan salah/`device_code` asing/`pairing_secret` salah/`event_count`
+  tidak cocok ditolak **sebelum** satu baris staging ditulis.
+  `encodeSyncPayload`/`decodeSyncPayload` memakai JSON kanonik yang sama dengan
+  `payload_sha256`.
+- `lib/domain/sync/sync_export.dart` — `sealPendingDevicePacket` menyegel
+  `pending_events` + lines satu perangkat menjadi amplop `PSREV01` (sign
+  Ed25519 perangkat, GCM `pairing_secret`, `payload_sha256` kanonik), termasuk
+  usulan barang baru (`local_temp`) sebagai `product_ref` temp. Menolak berkas
+  tanpa `device_code`/`allowed_role` dan antrean kosong.
+- `lib/domain/sync/catalog_sync.dart` — `buildCatalogSnapshot` (katalog resmi +
+  `sent_events` batch + `catalog_version`, **tanpa** `stock_value`/`last_cost`/
+  `cost_known`/transaksi), `sealCatalogSnapshot` + `applyCatalogPayload`:
+  mengganti `catalog_products`/`catalog_items` temp, **tidak** menimpa usulan
+  `local_temp`, memangkas `pending_events` hanya untuk `event_id` yang tercatat
+  di `sent_events` batch itu (trigger append-only tetap dihormati), lalu
+  `catalog_version` temp = versi snapshot. Batch asing/di luar urutan ditolak.
+- `lib/domain/queries/audit_queries.dart` — query baca Menu Audit:
+  `listAuditDays`, `listAuditEvents` (+ lines), `listAuditProductProposals`
+  (+ satuan usulan), `listAuditDevices`. Read-only; keputusan tetap ditulis
+  `batch_closing.dart`; tidak membaca modal/nilai persediaan.
+- `lib/domain/services/audit_service.dart` — facade UI: `importPacket`
+  (`SyncImportSummary`), `days`/`events`/`proposals`/`devices`, keputusan
+  `AuditProductDecision` (`confirm`/`merge`/`reject`) dipetakan ke
+  `StagingProductDecision`, penolakan/rilis karantina per event, dan
+  `closeBatch` (`AuditClosingSummary`). Semua lewat `requireCapability(...,
+  Capability.auditBatchClosing)`; `AuditServiceException` menerjemahkan
+  `Sync*Exception` + `CoreException` amplop rusak jadi pesan Indonesia.
+- `lib/domain/services/staff_roles.dart` — kapabilitas baru
+  `auditBatchClosing` (Pemilik + Admin; Gudang/Kasir ditolak), dipakai guard
+  `AuditService`.
+- `lib/features/audit/audit_controller.dart` + `audit_screen.dart` — layar
+  "Audit & Tutup Buku": pemilih hari kerja, impor berkas `.enc` lewat
+  `PlatformBackupFilePicker(maxBytes: kSyncMaxEnvelopeBytes)` (pesan khusus
+  berkas > 64 MiB), kartu hasil impor, ringkasan hari, 3 keputusan usulan
+  barang (dialog nama/kategori, dialog gabung + peta satuan, dialog alasan
+  tolak), daftar peristiwa karantina (tolak/batalkan tolak/setujui
+  karantina), dan Tutup Buku dengan dialog konfirmasi. `lib/features/` tetap
+  tidak menyentuh `lib/core/db/` maupun `lib/domain/sync/`.
+- `lib/features/backup/backup_file_picker.dart` — `maxBytes` +
+  `tooLargeMessage` dipakai ulang untuk paket sync; berkas sementara selalu
+  dihapus walau impor gagal.
+- `lib/features/dashboard/role_home_config.dart` + `home_shell.dart` —
+  `HomeMenuKind.audit` (label "Audit & Tutup Buku", ikon `fact_check`) untuk
+  beranda Pemilik/Admin dan rute `_openMenu`/`_menuPresentation`.
+- Tes baru 22: `test/domain/sync/sync_import_test.dart` (9 — staging tanpa
+  buku besar, impor ganda, tanda tangan/`device_code` asing, `pairing_secret`
+  lain gagal di tag GCM, `role_violation`, `revoked` setelah/`created_at`,
+  `clock_skew`, payload cacat, `event_count` beda),
+  `test/domain/sync/catalog_sync_test.dart` (6 — tanpa nilai persediaan,
+  terapkan + versi naik, purge `sent_events`, `local_temp` tidak ditimpa,
+  batch asing ditolak, payload rusak), `test/domain/sync/sync_cycle_test.dart`
+  (2 — AT-07 siklus penuh: beli Gudang 1 dus + jual Kasir 25 pcs → 2 amplop →
+  impor → Tutup Buku → 35 pcs / nilai 107.333 / laba kotor 10.833 / katalog
+  temp v2 + antrean terpangkas; pembuat paket menolak berkas tanpa identitas
+  dan antrean kosong), `test/domain/audit_service_test.dart` (3) dan
+  `test/features/audit_screen_test.dart` (2 — layar menampilkan karantina lalu
+  menjalankan Tutup Buku; paket rusak mengisi galat tanpa menutup batch).
+- `flutter analyze` bersih. Matriks kapabilitas di `staff_roles_test.dart`
+  diperbarui untuk `auditBatchClosing` (Admin boleh, Gudang/Kasir ditolak).
+- Suite penuh **686 tes**: 683 lolos + 3 timeout `auth_meta_test` (`slot
+  recovery`, `password lama gagal`, `rotasi DEK` — tes KDF 600.000 yang sama
+  seperti Fase C/D; lolos sendiri 94 dtk, beban suite paralel, bukan regresi
+  Fase E). `flutter analyze` bersih.
+
+#### Fase F — hasil yang sudah ditulis (23 Des 2026, pairing + dua entry point)
+
+- `lib/core/crypto/pairing_envelope.dart` — berkas pasangan `PSRPAIR1`
+  (undangan: `device_id`, `device_code`, `allowed_role`, `warehouse_id`,
+  `device_label`, `pairing_secret` 32 byte heks, `created_at`, `staff[]`,
+  `session_timeout_minutes`, verifier `pairing_pin`) dan `PSRPAIR2` (balasan:
+  kunci publik Ed25519 + HMAC-SHA256 atas body kanonik tanpa `hmac_sha256`).
+  Batas berkas 256 KiB; magic/versi/panjang/hex/HMAC divalidasi sebelum body
+  dipakai. `readPairingFileBody` hanya membaca body tanpa mempercayainya.
+- `lib/core/crypto/signing_key_store.dart` — antarmuka `DeviceSigningKeyStore`
+  (`readSeedHex`/`writeSeed`/`clear`) + `readDeviceSigningKey`/
+  `writeDeviceSigningKey`; seed 32 byte hanya ada di perangkat. Adapter
+  `lib/domain/services/flutter_secure_storage_device_signing_store.dart`
+  memakai `flutter_secure_storage` (namespace `posarus.device.signing.seed.v1`).
+- `lib/domain/sync/pairing.dart` — `createPairingInvitation` (baris
+  `paired_devices` baru + audit `device_invited`, kunci publik masih NULL;
+  menolak kode/peran/gudang tidak sah) dan `importPairingConfirmation`
+  (verifikasi HMAC, perangkat asing/dicabut ditolak, simpan
+  `sign_public_key` + `paired_at` + audit `device_paired`; impor ganda
+  `alreadyPaired` tanpa baris audit baru).
+- `lib/domain/sync/cw_pairing.dart` — `pairCwDevice` membuat kunci Ed25519
+  (atau memakai seed yang ada), memverifikasi peran berkas = peran undangan,
+  menulis identitas ke `local_settings` temp (`device_id`, `device_code`,
+  `warehouse_id`, `sign_public_key`, `pairing_secret`, `allowed_role`,
+  `paired_at`), lalu menyegel `PSRPAIR2`. `readCwDeviceIdentity`/
+  `readCwPairingSecretHex` dipakai layar `C&W`.
+- `lib/domain/services/cw_device_service.dart` + `cw_environment.dart` —
+  facade `C&W`: `device()`, `pair()`, `staff()`, `sessionPolicy()`,
+  `catalogVersion()`, `verifyPin`, `setStaffPin`, plus
+  `loadDefaultCwEnvironment`/`openCwTemp` (Keystore bila tersedia, kata sandi
+  bila tidak). `lib/features/` hanya impor `domain/services/`.
+- `lib/features/pairing/pairing_file_io.dart` — abstraksi `PairingFileIo`
+  (`file_selector`, batas 256 KiB, nama berkas Android SAF ditampilkan
+  sebagai nama pendek) dan `device_invitation_dialog.dart` — dialog kode 4
+  huruf/angka, peran Kasir/Gudang, gudang aktif, nama perangkat.
+- `lib/features/audit/audit_screen.dart` — kartu "Perangkat" dengan tombol
+  "Pasangkan perangkat" (buat `PSRPAIR1` lalu simpan berkas) dan "Impor
+  balasan" (`PSRPAIR2`); `audit_queries.listActiveWarehouses` menyuplai
+  pilihan gudang. Kunci privat tidak pernah dibuat di aplikasi `O&A`.
+- `lib/features/cw/cw_gate.dart` — aplikasi `C&W`: pilih peran -> buka berkas
+  temp (Keystore/kata sandi) -> pairing bila belum -> PIN staf lokal -> beranda
+  peran (staf, kode perangkat, katalog, batas sesi; Ganti Staf/Kunci).
+  Setiap peran memakai berkas temp sendiri; DB Utama tidak pernah dibuka.
+- `lib/main_owner.dart` + `lib/main_cw.dart` — dua entry point Flutter.
+  `lib/main.dart` tetap mengekspor `main_owner.dart` agar `flutter run`/
+  `flutter build` tanpa `-t` membangun aplikasi Pemilik.
+- Konfigurasi dua aplikasi (disetujui pemilik 23 Des 2026):
+  - Android: flavor `owner` (`applicationId com.posarus.app`, label
+    "Posarus") dan `cw` (`com.posarus.cw`, label "Posarus Kasir dan Gudang");
+    `default-flavor: owner` di `pubspec.yaml` membuat perintah tanpa
+    `--flavor` tetap membangun O&A.
+  - Windows: **tetap satu aplikasi** (`posarus.exe`); flavor hanya memisahkan
+    scheme + root build (`build/windows/x64/owner` vs
+    `build/windows/x64/cw`), bukan nama executable. Tidak ada perubahan
+    CMake/native proyek.
+  - Perintah build: `flutter build apk --flavor owner -t lib/main_owner.dart`,
+    `flutter build apk --flavor cw -t lib/main_cw.dart`,
+    `flutter build windows -t lib/main_owner.dart`,
+    `flutter build windows --flavor cw -t lib/main_cw.dart`.
+- Tes baru 21: `test/crypto/pairing_envelope_test.dart` (7),
+  `test/domain/sync/pairing_test.dart` (7), `test/domain/device_signing_store_test.dart`
+  (4), `test/features/cw_gate_test.dart` (2 — pilih peran/buka berkas/pairing,
+  pairing lalu PIN staf -> beranda -> Ganti Staf), dan
+  `test/features/pairing_ui_test.dart` (1 — Menu Audit membuat undangan,
+  perangkat `C&W` membalas, Audit mengimpor balasan).
+- Suite penuh **707 tes**: 704 lolos + 3 timeout `auth_meta_test` (`slot
+  recovery`, `password lama gagal`, `rotasi DEK` — tes KDF 600.000 yang sama
+  seperti Fase C/D/E; lolos sendiri 14/14 dalam 86 dtk, beban suite paralel,
+  bukan regresi Fase F). `flutter analyze` bersih.
+- Build debug berhasil 23 Des 2026:
+  `flutter build apk --debug --flavor owner -t lib/main_owner.dart` ->
+  `build/app/outputs/flutter-apk/app-owner-debug.apk`;
+  `flutter build apk --debug --flavor cw -t lib/main_cw.dart` ->
+  `app-cw-debug.apk`; `flutter build windows --debug -t lib/main_owner.dart`
+  -> `build/windows/x64/owner/runner/Debug/posarus.exe`;
+  `flutter build windows --debug --flavor cw -t lib/main_cw.dart` ->
+  `build/windows/x64/cw/runner/Debug/posarus.exe` (satu nama aplikasi Windows,
+  scheme/root berbeda).
+- Verifikasi akhir 23 Des 2026: `flutter analyze` bersih; suite penuh **707
+  tes lolos** (`flutter test --timeout 120s`) setelah artefak build lama
+  dibersihkan (disk C: sempat penuh, bukan regresi kode).
+- **Versi `0.14.0-alpha+13`** (perubahan besar, build number +1) —
+  **disetujui pemilik 23 Des 2026**; `pubspec.yaml` (`0.14.0-alpha+13`),
+  `kAppVersion` (`0.14.0-alpha`), dan tes versi terkait disinkronkan.
+- **Belum:** uji fisik Infinix Hot 40i (pemilik memilih build + uji fisik
+  sebelum layar POS `C&W`).
+- **Koreksi kata sandi perangkat `C&W` (23 Des 2026, saat uji fisik):** berkas
+  baru meminta "buat kata sandi perangkat" dua isian (minimal 8 karakter) dan
+  layar buka menuliskan bahwa kata sandi perangkat `C&W` terpisah dari kata
+  sandi database/admin `O&A`. Windows memakai PBKDF2-HMAC-SHA256 600.000 + salt
+  16 byte **per berkas** (`cw/<role>.salt`) dan DEK 32 byte; Android memakai
+  DEK acak 32 byte di Keystore (tanpa kata sandi). DB Utama tetap DEK acak yang
+  dibungkus `auth_meta.json`; PIN staf `C&W` tetap 25.000 iterasi. Tes
+  `cw_gate_test` menjadi 4 (2 tes baru untuk berkas baru vs berkas lama).
+- **Perbaikan alur pairing + PIN pribadi (23 Des 2026, UX `C&W`):**
+  - `PSRPAIR1` v1 sekarang membawa `staff[]` (roster Kelola Staf; id/nama unik,
+    peran wajib = `allowed_role`), `session_timeout_minutes`, dan verifier
+    `pairing_pin` (`algo` PBKDF2-HMAC-SHA256, iterasi dikunci 25.000, salt 16
+    byte, hash 32 byte). Undangan lama tanpa field itu ditolak saat dibaca
+    (`PairingFormatException`, pesan "Buat undangan baru").
+  - `O&A`: dialog undangan menampilkan pratinjau staf per peran, meminta PIN
+    pairing dua isian, dan menampilkan batas sesi dari Pengaturan. Kartu
+    Perangkat bisa ekspor ulang undangan (PIN pairing baru + roster terbaru)
+    untuk perangkat yang belum memasang kunci publik; daftar perangkat belum
+    terpasang menampilkan tombol `audit-pair-reexport-<KODE>`.
+  - `C&W`: layar pairing meminta PIN pairing sebelum menulis apa pun. Setelah
+    pairing, staf roster membuat **PIN pribadi** (dua isian, 4-6 angka) dan
+    PIN yang sama dengan verifier pairing ditolak. `CwDeviceService` kini
+    `pair(bytes, pairingPin:)`, `exportResponse(pairingPin:)`, dan
+    `setPersonalPin(staffId, pin)` (pengganti `setStaffPin`).
+  - Tombol kembali di layar pairing/login menutup berkas temp dan kembali ke
+    pemilih peran.
+  - Pengaturan `O&A` menambah kartu "Perangkat Kasir/Gudang" untuk mengatur
+    `settings.cw_session_timeout_minutes` (1-720 menit, baku 15); nilai ini
+    dibawa undangan berikutnya.
+  - Bug diperbaiki: `createPairingInvitation` mengosongkan buffer hash PIN
+    sebelum hash disalin ke undangan, sehingga PIN pairing yang dibuat tidak
+    pernah cocok. Hash kini disalin ke undangan lalu dikosongkan setelah
+    undangan tersegel.
+  - Tes disesuaikan: `pairing_envelope_test` (helper undangan berisi roster +
+    PIN), `pairing_test` (async + `pairingPin`), `cw_gate_test` (PIN pairing
+    salah/benar, buat PIN pribadi), `pairing_ui_test` (roster + PIN), 2 tes
+    `setPersonalPin` di `cw_local_staff_test`, dan tes kartu batas sesi di
+    `settings_screen_test`.
+  - **Verifikasi 23 Des 2026:** `flutter analyze` bersih; `flutter test`
+    **712/712 lolos**; build debug `app-owner-debug.apk`, `app-cw-debug.apk`,
+    `build/windows/x64/owner/runner/Debug/posarus.exe`, dan
+    `build/windows/x64/cw/runner/Debug/posarus.exe` sukses.
+  - **Versi `0.14.1-alpha+14`** (perubahan minor; alur pengguna berubah tanpa
+    mengubah format DB) — disetujui pemilik 23 Des 2026; `pubspec.yaml`,
+    `kAppVersion` (`0.14.1-alpha`), README, dan tes versi disinkronkan.
+- **Penyesuaian UX pairing + Sinkronisasi Data (23 Des 2026, lanjutan):**
+  - `O&A` memilih **satu staf resmi** saat membuat undangan (dropdown
+    `pairing-staff-list`); `createPairingInvitation(staffId:)` hanya membawa
+    staf itu. Id staf yang tidak aktif untuk peran perangkat ditolak
+    `SyncValidationException`, bukan diam-diam dibuang.
+  - Ekspor ulang undangan kini berlaku juga untuk perangkat yang **sudah
+    memasang kunci publik**: dialog `DeviceExportDialog` memilih staf resmi
+    dan PIN pairing baru, lalu `exportPairingInvitation(staffId:)` mengirim
+    roster/batas sesi terbaru tanpa mengganti identitas perangkat. Tombol
+    `audit-pair-reexport-<KODE>` tampil untuk semua perangkat aktif
+    ("Perbarui" bila sudah terpasang).
+  - `C&W` menampilkan "Terima Paket Undangan / Sync Data" di login (tombol +
+    ikon AppBar) dan menu "Sinkronisasi Data" di beranda. Saat perangkat sudah
+    terpasang, layar pairing menampilkan isian PIN + tombol impor undangan
+    terbaru serta ekspor ulang balasan. Impor undangan pada perangkat yang sama
+    menyegarkan roster/batas sesi lalu kembali ke login dengan notifikasi.
+  - Menu utama `O&A` (Pemilik/Admin) menambah **Sinkronisasi Data**
+    (`HomeMenuKind.sync`, kapabilitas `auditBatchClosing`). Layar baru
+    `lib/features/sync/sync_screen.dart` menyatukan impor paket `PSREV01`,
+    impor balasan perangkat, ekspor ulang undangan, dan pengaturan batas sesi
+    `C&W` tanpa membuka Menu Audit lebih dulu.
+  - Impor paket di Menu Audit maupun Sinkronisasi Data menolak berkas
+    `PSRPAIR1`/`PSRPAIR2`. `PairingFileImportException.alreadyRegistered`
+    menandai perangkat/staf yang sudah terdaftar; UI menampilkan galat merah
+    plus dialog "Berkas pairing tidak bisa dipakai untuk sync".
+  - Tes baru: `pairing_test` (pemilihan staf + undangan ulang roster/sesi),
+    `audit_service_test` (penolakan berkas pairing di impor sync),
+    `sync_screen_test` (galat + dialog, kartu batas sesi), `home_shell_test`
+    (menu Sinkronisasi Data), dan `cw_gate_test` (impor undangan saat sudah
+    terpasang). **Verifikasi 23 Des 2026:** `flutter analyze` bersih;
+    `flutter test --timeout 120s` **718/718 lolos**.
+
+#### Sinkronisasi dokumen terkunci RBAC `auditBatchClosing` (izin pemilik 23 Des 2026)
+
+- Fase E menambah `Capability.auditBatchClosing` (Pemilik + Admin) tetapi tiga
+  dokumen terkunci masih memuat daftar kapabilitas lama. Pemilik memberi izin
+  eksplisit untuk menyinkronkan teks itu, terpisah dari catatan Fase E:
+  - `docs/rules.md` §9.1 — daftar `admin` ditambah "Menu Audit/Tutup Buku
+    (`auditBatchClosing`: impor paket perangkat, keputusan usulan barang,
+    proses batch)".
+  - `docs/architecture.md` §5.1 — daftar service pemanggil guard ditambah
+    `AuditService`.
+  - `docs/adr/0005-rbac-4-beranda.md` §2 — butir Admin ditambah Menu
+    Audit/Tutup Buku; §3 — daftar guard ditambah `AuditService`.
+- Sumber kebenaran tetap `lib/domain/services/staff_roles.dart`; dokumen hanya
+  menyesuaikan teks, tanpa perubahan perilaku. Tidak ada item lain di dokumen
+  terkunci yang tersisa untuk `auditBatchClosing`.
+
+#### Ikon aplikasi + uji fisik pairing `TEST` (23 Des 2026)
+
+- **Ikon baru** (permintaan pemilik): `O&A` memakai logo "P" teal bergaris
+  ungu tipis, `C&W` memakai logo "P" teal polos. Sumber
+  `posarus_icon_1024.png` dan `posarus_cw_icon_1024.png` di
+  `C:\posarus-keys\`. Ditulis ke
+  `android/app/src/owner/res/mipmap-*/ic_launcher.png` dan
+  `android/app/src/cw/res/mipmap-*/ic_launcher.png` (dua flavor baru),
+  `android/app/src/main/res/mipmap-*/ic_launcher.png` (fallback), dan
+  `windows/runner/resources/app_icon.ico` (16–256 px). Windows tetap **satu**
+  aplikasi, jadi exe `O&A` dan `C&W` memakai ICO yang sama.
+- **Tanpa kenaikan versi** (keputusan pemilik 23 Des 2026): build tetap
+  `0.14.1-alpha+14`. Ini penyimpangan sadar dari aturan versi karena hanya
+  aset gambar yang berubah; nomor versi wajib naik pada perubahan berikutnya.
+- **Temuan `versionCode 2011` bukan salah ketik:** `flutter build apk
+  --split-per-abi` menambah `1000 × ABI` (arm64 = 2000) pada build number,
+  jadi `0.12.0-alpha+11` arm64 = **2011**. Memasang APK debug `+14` di atasnya
+  gagal `INSTALL_FAILED_VERSION_DOWNGRADE` (dan beda tanda tangan). Solusi
+  tanpa menghapus data: build **release arm64 `0.14.1-alpha+14`**
+  (`app-arm64-v8a-owner-release.apk`, versionCode **2014**) lalu
+  `adb install -r` → sukses, data lama tetap.
+- **Bug diperbaiki — simpan berkas pairing di Android:** `getSaveLocation`
+  dari `file_selector` mengembalikan URI `content://`/`/document/...` yang
+  tidak bisa ditulis `dart:io`, sehingga "Simpan berkas balasan" gagal di HP.
+  `PlatformPairingFileIo.savePairingFile` kini memakai `flutter_file_dialog`
+  (`SaveFileDialogParams(data:, fileName:)`) di Android; Windows tetap
+  `getSaveLocation`. Helper `pairingSavedLocation()` merapikan URI menjadi
+  `Download/nama.pair` untuk ditampilkan. Tes baru
+  `test/features/pairing_file_io_test.dart` (4 kasus).
+- **Uji fisik pairing berhasil (Infinix Hot 40i, `C&W` `0.14.1-alpha+14`):**
+  undangan `TEST` (staf Asep, PIN pairing 6 angka) diimpor di HP → PIN pribadi
+  Asep dibuat (wajib berbeda dari PIN pairing, sesuai guard) → login kasir
+  menampilkan kode `TEST`, peran Kasir, batas sesi 15 menit → balasan
+  `PSRPAIR2` (425 byte) diekspor dan diimpor di `O&A` → "Perangkat TEST
+  berhasil dipasangkan" (`paired_devices` 5 terdaftar / 3 punya kunci publik).
+- **Verifikasi 23 Des 2026:** `flutter analyze` bersih, 4 tes baru lolos,
+  build `app-cw-debug.apk` sukses.
+
+#### Putuskan pairing + hapus petugas lokal `C&W` (Opsi 3 pemilik, 24 Des 2026)
+
+- **Keputusan pemilik:** kerjakan sekarang "Putuskan perangkat" (`O&A`) dan
+  "hapus user `C&W`"; hapus permanen staf/perangkat dari DB Utama ditunda ke
+  backlog butir 6 di bawah (ingatkan saat rilis v1.0 atau saat skema berubah).
+- **`O&A` - putuskan perangkat:** `revokePairingDevice()` di
+  `lib/domain/sync/pairing.dart` mengisi `revoked_at` sekali + audit
+  `device_revoked`; baris **tidak** dihapus karena dirujuk
+  `staging_*`/`applied_*` (`ON DELETE RESTRICT`). Paket setelah pencabutan
+  dikarantina `device_revoked`; paket lama tetap diterima. Tombol
+  `Putuskan`/`Batalkan` ada di Menu Audit dan Sinkronisasi Data; perangkat
+  dicabut tampil sebagai riwayat tanpa aksi.
+- **`C&W` - hapus petugas lokal:** `CwLocalStaffService.deleteStaff()`
+  menghapus baris `local_staff` + PIN perangkat saja; Kelola Staf `O&A` tidak
+  berubah dan undangan berikutnya bisa membawa petugas itu kembali. Minimal
+  satu petugas harus tersisa dan petugas yang sedang login tidak bisa dihapus.
+- **`C&W` - putuskan pairing:** `forgetCwPairing()` menghapus seed tanda
+  tangan, DEK Keystore, `cashier|warehouse.db`, `-wal`/`-shm`, dan `*.salt`,
+  lalu kembali ke layar pasang. Wajib mengetik `PUTUSKAN` karena transaksi
+  yang belum terkirim ikut hilang.
+- **Guard aksi destruktif (pilihan pemilik):** Android meminta kunci
+  layar/biometrik lewat `flutter_secure_storage` namespace
+  `posarus.sensitive.v1` (`SecureStorageDeviceCredentialGuard`, channel resmi
+  plugin, tanpa MethodChannel proyek); Windows memakai kata sandi admin
+  (`verifyAdminPassword`) untuk `O&A` dan kata sandi perangkat `C&W`
+  (`verifyCwDevicePassword`) untuk `C&W`.
+- **Verifikasi 24 Des 2026:** `flutter analyze` bersih; tes baru mencakup
+  pencabutan (idempotensi + audit), hapus petugas (aturan minimal 1 +
+  konfirmasi), pemutusan pairing (berkas/seed/DEK terhapus, frasa wajib), dan
+  guard pada Menu Audit/Sinkronisasi Data/`C&W`.
+- **Uji fisik 24 Des 2026 (Windows, build rilis):** kata sandi admin
+  `1234rewq` diterima dan salah ditolak pada dialog "Putuskan perangkat";
+  `K001` (undangan lama) benar-benar dicabut dan tampil "Dicabut sejak ..."
+  tanpa aksi di Menu Audit maupun Sinkronisasi Data. Pemutusan pairing `C&W`
+  berhasil menghapus `cw/cashier.db` + salt + DEK setelah frasa `PUTUSKAN`.
+- **Temuan uji fisik (sudah diperbaiki):** seed tanda tangan **satu per
+  perangkat** sedangkan berkas data terpisah per peran. Versi pertama
+  `forgetCwPairing()` menghapus seed walau `warehouse.db` masih terpasang,
+  sehingga peran Gudang akan menandatangani amplop dengan kunci baru dan
+  ditolak `O&A`. Perbaikan: `forgetCwPairing()` kini mengembalikan
+  `CwForgetSummary` dan hanya menghapus seed bila tidak ada peran lain yang
+  berkasnya tersisa; dialog menjelaskan bahwa kunci perangkat tetap disimpan
+  saat peran lain masih terpasang. Ditambah `CwDeviceService.dropStalePairing()`
+  agar berkas yang mengaku terpasang tanpa seed kembali ke layar pasang
+  (staf + data lokal tidak dihapus). Catatan: perbaikan ini menyentuh
+  `lib/core/db/temp/temp_database.dart` (`deleteTemporarySetting`) dan
+  `lib/domain/sync/cw_pairing.dart` (`clearCwPairingIdentity`).
+- **Commit:** `e7ddc93` (24 Des 2026) — memuat temuan seed di atas; build rilis
+  Windows (owner + `C&W`) dan Android arm64 dibuat dari commit ini.
+- **Versi (keputusan pemilik 24 Des 2026):** `0.14.1-alpha+14` ->
+  **`0.15.0-alpha+15`** karena alur pengguna bertambah (fitur baru), sekaligus
+  memuat perbaikan simpan berkas pairing Android yang belum dirilis.
+  `pubspec.yaml`, `kAppVersion`, README, dan tes info sistem disinkronkan.
+
+### Backlog khusus Track Pemisahan 2 Aplikasi (koreksi audit pemilik, 23 Des 2026)
+
+#### 1. Enkripsi `total_bayar` dengan HKDF(device_key, "purchase-cost") — DITOLAK
+- Rancangan awal: satu berkas temp DB + guard peran, harga beli "dikunci"
+  dengan subkunci HKDF + AES-256-GCM.
+- Alasan ditolak (pemilik): saat sesi kasir aktif, `device_key` sudah terbuka di
+  RAM untuk membuka SQLCipher, sehingga subkunci `purchase-cost` bisa diturunkan
+  ulang tanpa akun Gudang. Itu kamuflase angka, bukan penguncian.
+- Alasan tambahan: mengubah kolom uang menjadi `TEXT` base64 mematikan aturan
+  integer murni dan `CHECK (total_bayar >= 0)` di DB temp.
+- **Keputusan: kembali ke 2 berkas DB temp terpisah** (`cashier.db`,
+  `warehouse.db`), masing-masing DEK + akun + `catalog_version` sendiri. Berkas
+  kasir tidak pernah memuat harga beli/modal. Ganti peran = tutup berkas aktif,
+  buka berkas lain. Batas jujur tetap ditulis: satu perangkat memegang kedua
+  berkas.
+
+#### 2. Ambang performa Q4 `<= 250 ms` — SALAH, diganti 500–2.000 ms
+- Bukti rilis `0.9.0-alpha` di Infinix Hot 40i `X6528B`: `kdf_pin_timing`
+  **12.669 ms untuk 600.000 iterasi** (lihat Catatan performa). Ambang 250 ms
+  tidak mungkin dicapai oleh 25k/50k/100k.
+- Model linier dari angka itu: **25k ≈ 528 ms (0,53 dtk)**, **50k ≈ 1.056 ms
+  (1,06 dtk)**, **100k ≈ 2.111 ms (2,11 dtk)**.
+- **Keputusan: pita diterima 500–2.000 ms.** Konstanta final menunggu spike di
+  perangkat (25k/50k/100k). Jalankan lewat Flutter agar angka tampil di layar
+  dan log:
+  `flutter run -d <id> -t spike/pin_kdf_bench_android.dart` (setara CLI:
+  `dart run spike/pin_kdf_bench.dart`). Iterasi tidak boleh diturunkan
+  diam-diam sebelum angka perangkat ada.
+- **Hasil ukur 23 Des 2026 (release, Infinix Hot 40i `X6528B`, Android 13/SDK
+  33, 5 putaran):**
+
+  | Iterasi | Rata-rata | Min | Maks | Pita 500–2.000 ms |
+  |---|---|---|---|---|
+  | 25.000 | **949,4 ms** | 905 | 966 | ya |
+  | 50.000 | **1.900,2 ms** | 1.898 | 1.903 | ya (batas atas) |
+  | 100.000 | **3.803,2 ms** | 3.802 | 3.804 | tidak |
+
+  Model linier dari angka `0.9.0-alpha` (600k = 12.669 ms) adalah 528/1.056/
+  2.111 ms; perangkat nyata ~1,8× lebih lambat.
+- **Dikunci pemilik 23 Des 2026: `kCwPinPbkdf2Iterations = 25000`**
+  (`lib/core/crypto/kdf.dart`), ±0,95 dtk di perangkat target. Kunci utama DB
+  Utama tetap 600.000.
+
+#### 3. Nama "Bagian 9" dan simbol ⏳ — BENTROK
+- "Bagian 9" sudah dipesan `Pasca-v1.0` (Sistem hutang/kasbon), dan legenda
+  `PROGRESS.md` tidak memakai ⏳ (hanya ✅ ▶ ⏭ ⬜ ⛔).
+- **Keputusan: pakai track terpisah "Track Pemisahan 2 Aplikasi"** dengan status
+  **⬜**, tanpa nomor Bagian, dan tanpa mengubah tanda `0.12.0-alpha+11` (tetap ▶).
+
+#### 4. Catatan celah rancangan lain (belum tertutup; tetap di backlog ini)
+- `pending_events` wajib **header + lines** (satu nota/struk bisa banyak item;
+  `event_id` jadi PK header, bukan per baris).
+- `new_product` digabung menjadi **satu event `purchase`** dengan `product_ref`
+  temp (hindari stok masuk tanpa produk / produk tanpa stok).
+- Urutan replay = kebenaran nilai: total order
+  `(business_date, created_at, type_priority, device_id, event_id)`, simpan
+  `replay_seq`, karantina bila `|created_at − received_at| > 15 menit`.
+- Registry dedup `applied_events` **permanen** di DB Utama (tidak ikut dipangkas
+  retensi/cadangan lama).
+- Tabel temp minimum (per berkas): `catalog_products`/`catalog_items`,
+  `pending_events` + lines, `sent_events`, `local_staff`, `local_settings`
+  (`store_timezone`, identitas struk, `device_code` 4 karakter, role,
+  `catalog_version`, `last_invoice_seq`), snapshot qty + `customers.phone`
+  baca-saja agar indikator sisa stok dan struk WhatsApp tidak regresi.
+- `paired_devices` wajib `warehouse_id` + `device_code` 4 alnum (`CHECK`);
+  paket dengan `created_at <= revoked_at` tetap diterima saat impor.
+- DB temp wajib `STRICT` + `CHECK` yang sama (format invoice,
+  `paid = total + change`, `qty > 0`, `factor > 0`, base unit factor 1) +
+  trigger append-only pada `pending_events`.
+- Backup C&W wajib jalur lokal (perangkat kasir mati = penjualan hari itu
+  hilang). Q7: baris event dihapus setelah closing terkonfirmasi, registry
+  `sent_events` tanpa uang tetap ada.
+- Cloud sync (fase lanjut) memerlukan izin `INTERNET` + notifikasi otomatis:
+  butuh ADR baru saat itu, tidak boleh ditambahkan diam-diam.
+- **Backlog pemilik (23 Des 2026):** bila aplikasi `C&W` terpisah di Android
+  nanti memakai kata sandi perangkat, verifier kata sandi itu wajib memakai
+  **25.000 iterasi** (bukan 600.000) agar konsisten dengan PIN `C&W`. Saat ini
+  Android memakai Keystore tanpa kata sandi perangkat; item ini belum
+  diimplementasikan.
+
+#### 5. Layar POS/katalog `C&W` belum ada (Fase F baru gate + pairing)
+- Fase D menulis layanan `postCwSale`/`postCwPurchase`/`postCwVoidSale`, tetapi
+  layar POS yang ada (`lib/features/pos/`) memakai DB Utama dan tidak boleh
+  dibuka aplikasi `C&W`.
+- Fase F selesai di repo hanya untuk alur perangkat: pilih peran, buka berkas
+  temp, pairing, PIN staf lokal, beranda ringkas (staf/kode/katalog/sesi).
+- Roster staf lokal dari `O&A` **sudah** dibawa undangan (`staff[]` + PIN
+  pribadi per staf), jadi tidak perlu input ID/nama manual di perangkat.
+- Sisa yang perlu keputusan pemilik: layar katalog + kasir + Gudang `C&W` dan
+  alur antar amplop `PSREV01` dari beranda `C&W`.
+
+#### 6. Hapus permanen staf/perangkat DB Utama - DITUNDA (keputusan pemilik 24 Des 2026)
+- Aksi yang tersedia sekarang hanya mencabut (`revoked_at`) dan menghapus
+  petugas lokal `C&W`; baris `staff_users`/`paired_devices` di DB Utama tidak
+  pernah dihapus.
+- Hard delete tidak mungkin tanpa perubahan skema: `staging_events`,
+  `batch_closings`, `applied_events`, `sales`, dsb. merujuk kedua tabel dengan
+  `ON DELETE RESTRICT`.
+- Rencana bila disetujui: skema v006 menambah `deleted_at` (soft delete) pada
+  `staff_users` dan `paired_devices`, indeks unik parsial `device_code` yang
+  hanya berlaku untuk baris hidup, dan aturan UUID tidak boleh dipakai ulang
+  (staf keluar tetap tampil di riwayat).
+- **Pengingat wajib:** buka lagi butir ini saat rilis v1.0 atau saat ada
+  perubahan skema lain, sebelum UI staf/perangkat dianggap final.
+
+### Keputusan terkunci Q1–Q8 (ADR `0006` diterima sebagian, 23 Des 2026)
+
+| Q | Keputusan |
+|---|---|
+| Q1 | Satu perangkat C&W boleh gantian 2 peran (beda akun); **2 berkas DB temp terpisah** |
+| Q2 | 3 jalur bertahap: berkas `.enc` manual (SAF/`file_selector` yang ada) → LAN lokal → cloud |
+| Q3 | **Ed25519 asimetris**: privat di perangkat, publik di `paired_devices`; tersedia di `cryptography ^2.9.0` (pure Dart, tanpa dependensi baru) |
+| Q4 | **Dikunci 23 Des 2026: KDF PIN `C&W` 25.000 iterasi** (`kCwPinPbkdf2Iterations`); ukur Infinix Hot 40i: 25k = 949 ms, 50k = 1.900 ms, 100k = 3.803 ms; pita diterima 500–2.000 ms; durasi sesi perangkat diatur Admin/Pemilik |
+| Q5 | Void kasir dengan PIN kasir + **konfirmasi admin saat closing** di Menu Audit (mengubah `rules.md` §9) |
+| Q6 | Fase 1 fondasi: `sale`, `purchase` (barang baru = satu event), `void_sale`; adjustment/transfer skema siap, aturan bertahap |
+| Q7 | Pasca closing terkonfirmasi + audit: `pending_events`/lines **dihapus**, `catalog` tetap, `sent_events` ringan tetap |
+| Q8 | `auth_meta.json` v2 multi-slot diterima; `PRAGMA rekey` dipisah dari ganti kredensial; RBAC boleh diubah |
 
 ## Backlog Lanjutan (di luar alur aktif Bagian 0–8)
 
@@ -850,7 +1664,8 @@ menurut `docs/rules.md` §19, sehingga titik ke-2 naik dan build number +1
   `url_launcher ^6.3.3` (`wa.me/<628...>?text=...`) dengan fallback
   **Salin struk** (`Clipboard`); nomor opsional sekali pakai dan tidak disimpan
   ke DB, tautan dibatasi `kMaxWhatsAppUrlLength` (1.900 karakter).
-  **Sisa:** UI pelanggan (form + daftar) dan uji fisik `wa.me` di Infinix.
+  **Sisa:** UI pelanggan (form + daftar); uji fisik `wa.me` **✅ lulus dan aman**
+  22 Des 2026 di Infinix Hot 40i `X6528B` (SDK 33).
 - QRIS Mode 1 (offline / EMVCo client-side: ubah Tag `01` `11` -> `12`, sisipkan
   Tag `54` integer rupiah, hitung ulang CRC16-CCITT; wajib validasi CRC16 saat
   simpan `qris_static_payload` di `settings`; konfirmasi tetap manual oleh kasir).
@@ -891,7 +1706,7 @@ menurut `docs/rules.md` §19, sehingga titik ke-2 naik dan build number +1
   **✅ Ditutup 20 Des 2026** oleh polish pasca-Bagian 8 (lihat bagian
   `### Polish pasca-Bagian 8`).
 
-### Polish pasca-Bagian 8 (`0.8-alpha`, 3/4 ✅, 1 ⬜)
+### Polish pasca-Bagian 8 (`0.8-alpha`, 4/4 ✅)
 - ✅ `executeRestore`: `BackupException`/`BackupWriteException` yang dilempar
   `restoreService.restore` (mis. `writeBytesAtomically`/`replaceFile` gagal)
   kini dipetakan ke `ioFailed` (bukan `on Object` -> `unknown`) dengan pesan
@@ -905,8 +1720,22 @@ menurut `docs/rules.md` §19, sehingga titik ke-2 naik dan build number +1
   (`app_bootstrap.dart`), baik berhasil maupun gagal (`auth_failed`/
   `io_failed`/`unknown`), dengan `duration_ms` integer dan hanya field
   allowlist. (20 Des 2026)
-- ⬜ Ukur ulang cold start pada `apk --release` (signed) sebelum pilot 1–3 toko;
-  angka ~8 dtk saat ini berasal dari `app-debug.apk` dan bias build debug.
+- ✅ **Ukur ulang cold start pada `apk --release` (signed)** — selesai
+  **22 Des 2026** di Infinix Hot 40i (`X6528B`, SDK 33), APK release signed
+  `arm64-v8a`. Versi build: `0.11.0-alpha+10`
+  (`versionName='0.11.0-alpha'`, `versionCode='2010'`), dikonfirmasi lewat
+  `adb shell dumpsys package com.posarus.app`. Metode:
+  `adb shell am start -W -n com.posarus.app/.MainActivity`, setiap run
+  didahului `am force-stop` dan menghasilkan `LaunchState: COLD`:
+  - Run 1: `TotalTime: 595 ms`, `WaitTime: 600 ms`
+  - Run 2: `TotalTime: 569 ms`, `WaitTime: 575 ms`
+  - Run 3: `TotalTime: 526 ms`, `WaitTime: 531 ms`
+  - Ringkasan `TotalTime`: rentang 526–595 ms, median 569 ms, rata-rata
+    563 ms; `WaitTime`: rentang 531–600 ms, median 575 ms, rata-rata 569 ms.
+  Catatan: `am start -W` mengukur *time-to-initial-display*, yaitu sampai
+  frame pertama Android tampil (bukan sampai DB siap atau layar login aktif).
+  Riwayat: angka ~8 dtk saat ini berasal dari `app-debug.apk` dan bias build
+  debug.
 
 ### Revisi UI/UX & performa Tahap 2 (✅ 20 Des 2026)
 Lingkup: umpan balik PIN/kata sandi yang konsisten, onboarding bertahap,
@@ -972,7 +1801,7 @@ atau `lib/features/common/loading_texts.dart`.
   `auto_backup_last_run_at` atau `last_backup_at` (jatuh tempo: harian 1 hari,
   mingguan 7, bulanan 30, custom N), membuat paket berawalan `auto_`, lalu
   mencatat `last_backup_at`/`last_backup_file` + `auto_backup_last_run_at`.
-  Panggilan dipasang di post-frame `HomeShell.initState` sehingga tidak menahan
+  Panggilan dipasang di post-frame `RoleHomeShell.initState` sehingga tidak menahan
   login; kegagalan hanya menjadi `SnackBar` ringan. Log memakai `backup_ok`/
   `backup_fail` dengan `duration_ms` tanpa path/nama toko. UI di
   `backup_screen.dart`: pilihan mode (`Mati`, `Harian`, `Mingguan`, `Bulanan`,
@@ -1255,16 +2084,14 @@ paket baru, tanpa `MethodChannel`/NDK kustom, dan tanpa menyentuh
   gelombang revisi UI/UX di bawah.
 
 ### Pasca-v1.0
-- **Bagian 8.5:** Cetak struk thermal fisik (ESC/POS Bluetooth Android / USB
-  Windows) dipisah agar driver printer tidak menahan rilis v1.0.
-- **Bagian 9:** Sistem hutang/kasbon terkontrol (`customer_debt_ledger`
-  append-only, split payment, void lintas dua ledger, wajib no. HP + PIN admin
-  untuk pelanggan baru / di atas limit / write-off, catatan di `audit_log`) lewat
-  migrasi bernomor lanjutan (sekalian putuskan penyesuaian FK
-  `transactions.customer_id` yang sebelumnya tercatat di Temuan).
-- **Bagian 10+ (Fase Premium / Managed Service):** Cloud Sync Zero-Knowledge
-  (termasuk remote approval kasbon terenkripsi E2E), AI siap pakai, dan QRIS
-  Mode 2 (Payment Gateway + webhook auto-confirm).
+- **Bagian 8.5 (dipindah ke SEBELUM v1.0, keputusan pemilik 24 Des 2026):**
+  Cetak struk: gambar struk JPG/PNG (template yang bisa diperjelas nanti) untuk
+  dibagikan ke WhatsApp di Android; ESC/POS Bluetooth/USB menyusul bila perlu.
+- **Bagian 9 — DIBATALKAN (keputusan pemilik 24 Des 2026):** Sistem
+  hutang/kasbon tidak dikerjakan.
+- **Bagian 10+ (Fase Premium / Managed Service), setelah v1.0 rilis:** Cloud Sync
+  Zero-Knowledge, AI siap pakai, dan QRIS Mode 2 (Payment Gateway + webhook
+  auto-confirm).
 
 ### Keputusan pemilik pasca-spike Buka Cepat (22 Des 2026) — sudah ditindaklanjuti
 - **Blocker build Windows (✅ teratasi 22 Des 2026):** `flutter_secure_storage_windows 4.2.2` membuat
@@ -2330,23 +3157,30 @@ dokumen arsitektur/ADR sebelum merge ke `main`.**
   maupun `docs/acceptance_tests.md`. Tidak ada `git add`/`git commit`/
   `git push`.
 
-### Backlog minor — Buka Cepat 1st-run/2nd-run (ditunda ke fase RBAC, 22 Des 2026)
+### Backlog minor — Buka Cepat 1st-run/2nd-run (perbaikan repo ✅, uji fisik tertunda) (22 Des 2026)
 
 - **Bug 1st-run/2nd-run Buka Cepat setelah aktivasi dari Tawaran #1 atau #2:**
   jika pengguna mengaktifkan Buka Cepat dari halaman penuh Tawaran #1 atau
   dialog Tawaran #2 lalu menekan Keluar/Kunci tanpa me-restart aplikasi lebih
   dulu, halaman kunci tampil tetapi tidak benar-benar terkunci (menekan tombol
   biometrik langsung masuk tanpa verifikasi ulang). Setelah aplikasi
-  di-restart, perilaku kembali normal. **Dugaan awal untuk diaudit nanti:**
-  cek apakah status kunci/sesi di RAM masih aktif, atau apakah
-  `flutter_secure_storage 11.2.0` masih memegang autentikasi/cipher dari
-  operasi `store()` pada proses yang sama walau
-  `requireBiometricsPerOperation: true` aktif.
-  **Status/penjadwalan (22 Des 2026):** **ditunda** — dijadwalkan dekat fase
-  jalur role (RBAC / 4 beranda: Owner, Admin, Gudang, Kasir) dan Better Auth
-  sesuai keputusan pemilik 22 Des 2026. Rujukan cek saat alur auth/role
-  dirombak: lihat butir **Kesiapan fase berikutnya (RBAC & 4 halaman beranda
-  awal)** di `Keputusan pemilik pasca-spike Buka Cepat (22 Des 2026)`.
+  di-restart, perilaku kembali normal.
+  **Perbaikan repo (22 Des 2026, Slice 2 RBAC):** gerbang menandai kunci
+  manual (`_manualLock`) dan mengirim `AuthScreen(autoPrompt: false)` supaya
+  prompt biometrik otomatis tidak dijadwalkan ulang setelah kunci manual;
+  tombol sidik jari tetap manual. Audit `clear()` menemukan jebakan cache
+  `flutter_secure_storage 11.2.0`: `initialize()` early-return saat preferensi
+  sudah ada dan `getOrCreateStorage()` menyimpan satu instance per
+  `namespace|keyPrefix`, sehingga opsi konfigurasi pertama menempel untuk
+  operasi berikutnya. `kDeviceVaultClearAndroidOptions` kini memakai opsi
+  biometrik penuh (sama dengan `store()`/`read()`), jadi urutan
+  `clear()` → `store()` tidak lagi merusak `enforceBiometrics: true` /
+  `requireBiometricsPerOperation: true`. Login kata sandi juga tidak menulis
+  ulang DEK bila entri + fingerprint binding cocok. Format entri vault dan
+  `auth_meta.json` tidak berubah.
+  **Status:** repo-side diperbaiki dan diuji unit/widget; **uji fisik di
+  Infinix Hot 40i `X6528B` (SDK 33) belum dilakukan**, jadi item ini belum
+  ditutup ✅.
 
 ### Audit `spike/windows-hello-audit` — Windows Hello ditunda (skip, Opsi A) (22 Des 2026)
 

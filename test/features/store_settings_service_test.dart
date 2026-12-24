@@ -20,7 +20,10 @@ class _FastPinService extends PinService {
   static const int _iterations = 20;
 
   @override
-  Future<PinRecord> createPin(String pin) async {
+  Future<PinRecord> createPin(
+    String pin, {
+    int iterations = kPbkdf2DefaultIterations,
+  }) async {
     requireValidPinFormat(pin);
     final salt = generateKdfSalt(length: kPinSaltLengthBytes);
     final hash = await deriveKeyFromPasswordInBackground(
@@ -37,6 +40,7 @@ class _FastPinService extends PinService {
     required String pin,
     required PinRecord record,
     DateTime? now,
+    int iterations = kPbkdf2DefaultIterations,
   }) async {
     if (!isValidPinFormat(pin) || isLocked(record.backoff, now: now)) {
       return false;
@@ -201,7 +205,7 @@ void main() {
 
     setup.session.database.execute(
       "UPDATE staff_users SET failed_attempts = 3, locked_until = ? "
-      "WHERE role = 'admin'",
+      "WHERE role = 'owner'",
       ['2026-12-20T12:00:00.000Z'],
     );
 
@@ -339,6 +343,7 @@ void main() {
 
   test('ganti kata sandi admin tercatat dan kunci baru berlaku', () async {
     await service.changeAdminPassword(
+      session: setup.session,
       paths: paths,
       schemaVersion: currentSchemaVersion,
       oldPassword: 'password-uji-123',

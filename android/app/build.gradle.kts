@@ -82,6 +82,27 @@ android {
             signingConfig = signingConfigs.getByName("release")
         }
     }
+
+    // Dua aplikasi dari satu repo: `owner` (O&A, DB Utama) dan `cw`
+    // (Kasir/Gudang, berkas temp). `default-flavor: owner` di pubspec membuat
+    // `flutter run/build` tanpa --flavor tetap membangun aplikasi O&A.
+    buildFeatures {
+        // AGP 9 mematikan resValue flavor secara bawaan.
+        resValues = true
+    }
+    flavorDimensions += "app"
+    productFlavors {
+        create("owner") {
+            dimension = "app"
+            applicationId = "com.posarus.app"
+            resValue("string", "app_name", "Posarus")
+        }
+        create("cw") {
+            dimension = "app"
+            applicationId = "com.posarus.cw"
+            resValue("string", "app_name", "Posarus Kasir dan Gudang")
+        }
+    }
 }
 
 kotlin {

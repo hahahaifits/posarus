@@ -13,6 +13,8 @@ import 'package:kasir_app/features/backup/backup_file_picker.dart';
 import 'package:kasir_app/features/pos/continuous_scan_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
+export '../domain/_support.dart' show TestPinService;
+
 /// Folder data sementara untuk tes.
 Directory createTestDirectory(String prefix) =>
     Directory.systemTemp.createTempSync('${prefix}_');
@@ -73,6 +75,9 @@ class FakeDeviceVault implements DeviceKeyVault {
     }
     return supported && binding != null;
   }
+
+  @override
+  Future<String?> storedBinding() async => supported ? binding : null;
 
   @override
   Future<void> store({required String binding, required List<int> dek}) async {

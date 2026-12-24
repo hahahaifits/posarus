@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../domain/queries/product_queries.dart';
 import '../../domain/services/app_bootstrap.dart';
 import '../../domain/services/product_service.dart';
+import '../../domain/services/staff_roles.dart';
 import '../common/keyboard_dismiss.dart';
 import 'money_format.dart';
 import 'product_form_screen.dart';
@@ -57,9 +58,18 @@ class _ProductsScreenState extends State<ProductsScreen> {
   }
 
   Future<void> _openForm([ProductCatalogRow? product]) async {
+    final canDeletePermanently =
+        widget.session.activeStaffRole?.can(
+          Capability.deleteProductPermanently,
+        ) ??
+        false;
     final changed = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
-        builder: (_) => ProductFormScreen(service: _service, product: product),
+        builder: (_) => ProductFormScreen(
+          service: _service,
+          product: product,
+          canDeletePermanently: canDeletePermanently,
+        ),
       ),
     );
     if (changed == true) {

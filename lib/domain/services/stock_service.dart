@@ -18,6 +18,8 @@ import 'domain_errors.dart';
 import 'post_adjustment.dart';
 import 'post_purchase.dart';
 import 'post_transfer.dart';
+import 'session_guard.dart';
+import 'staff_roles.dart';
 
 /// Kesalahan stok dengan pesan ramah untuk UI.
 class StockServiceException extends DomainException {
@@ -55,10 +57,10 @@ class StockService {
   StoreOffset get storeOffset => StoreOffset.parse(session.storeTimezone);
 
   String get _actorId {
-    final id = session.adminStaffId;
+    final id = session.effectiveStaffId;
     if (id == null) {
       throw const StockServiceException(
-        'Admin aktif tidak ditemukan. Masuk ulang sebagai admin.',
+        'Staf yang bertugas tidak ditemukan. Pilih staf lalu coba lagi.',
       );
     }
     return id;
@@ -85,30 +87,52 @@ class StockService {
       storeDayStartUtc(localDay.add(const Duration(days: 1)));
 
   /// Ringkasan stok global (cache) untuk layar stok.
-  List<ProductStockRow> stockRows({bool activeOnly = true}) =>
-      listProductStock(_db, activeOnly: activeOnly);
+  List<ProductStockRow> stockRows({bool activeOnly = true}) {
+    requireCapability(session, Capability.viewStock);
+    return listProductStock(_db, activeOnly: activeOnly);
+  }
 
   /// Produk aktif beserta satuannya untuk formulir restok/transfer.
-  List<ProductCatalogRow> sellableProducts() =>
-      listProductCatalog(_db, includeInactive: false);
+  List<ProductCatalogRow> sellableProducts() {
+    requireCapability(session, Capability.viewStock);
+    return listProductCatalog(_db, includeInactive: false);
+  }
 
   /// Semua gudang aktif.
-  List<WarehouseRow> activeWarehouses() => listWarehouses(_db);
+  List<WarehouseRow> activeWarehouses() {
+    requireCapability(session, Capability.viewStock);
+    return listWarehouses(_db);
+  }
 
   /// True bila toko punya minimal dua gudang aktif (syarat transfer).
-  bool get hasMultipleWarehouses => activeWarehouses().length >= 2;
+  bool get hasMultipleWarehouses {
+    requireCapability(session, Capability.viewStock);
+    return listWarehouses(_db).length >= 2;
+  }
 
   /// Qty per (produk, gudang) dari buku besar.
-  List<WarehouseStockRow> warehouseStock() => listWarehouseStock(_db);
+  List<WarehouseStockRow> warehouseStock() {
+    requireCapability(session, Capability.viewStock);
+    return listWarehouseStock(_db);
+  }
 
   /// Total nilai modal persediaan (global).
-  int inventoryValue() => totalStockValue(_db);
+  int inventoryValue() {
+    requireCapability(session, Capability.viewStock);
+    return totalStockValue(_db);
+  }
 
   /// Produk stok habis/minus.
-  List<ProductStockRow> outOfStock() => listOutOfStockProducts(_db);
+  List<ProductStockRow> outOfStock() {
+    requireCapability(session, Capability.viewStock);
+    return listOutOfStockProducts(_db);
+  }
 
   /// Produk yang modalnya belum diketahui.
-  List<ProductStockRow> unknownCost() => listUnknownCostProducts(_db);
+  List<ProductStockRow> unknownCost() {
+    requireCapability(session, Capability.viewStock);
+    return listUnknownCostProducts(_db);
+  }
 
   /// Riwayat mutasi stok. [fromUtc]/[toUtc] sudah dalam UTC ISO-8601.
   List<StockMovementRow> movements({
@@ -116,13 +140,16 @@ class StockService {
     String? fromUtc,
     String? toUtc,
     int limit = 200,
-  }) => listStockMovements(
-    _db,
-    productId: productId,
-    fromUtc: fromUtc,
-    toUtc: toUtc,
-    limit: limit,
-  );
+  }) {
+    requireCapability(session, Capability.viewStock);
+    return listStockMovements(
+      _db,
+      productId: productId,
+      fromUtc: fromUtc,
+      toUtc: toUtc,
+      limit: limit,
+    );
+  }
 
   /// Restok: qty integer dalam [productUnitId], [totalAmount] rupiah utuh.
   ///
@@ -136,6 +163,7 @@ class StockService {
     required int qty,
     required int totalAmount,
   }) {
+    requireCapability(session, Capability.manageStock);
     if (qty <= 0) {
       throw const StockServiceException('Jumlah beli wajib lebih dari 0.');
     }
@@ -174,6 +202,7 @@ class StockService {
     required String reason,
     int? unitCost,
   }) {
+    requireCapability(session, Capability.manageStock);
     final note = reason.trim();
     if (note.isEmpty) {
       throw const StockServiceException('Alasan koreksi wajib diisi.');
@@ -219,6 +248,7 @@ class StockService {
     required String productUnitId,
     required int qty,
   }) {
+    requireCapability(session, Capability.manageStock);
     if (fromWarehouseId == toWarehouseId) {
       throw const StockServiceException(
         'Gudang asal dan tujuan wajib berbeda.',

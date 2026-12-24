@@ -112,6 +112,34 @@ extension DatabaseTransactions on Database {
       rethrow;
     }
   }
+
+  /// Sama seperti [inTransaction], tetapi untuk badan transaksi `async`
+  /// (mis. perhitungan hash payload di tengah transaksi).
+  ///
+  /// - Sukses -> `COMMIT`, hasil [action] dikembalikan.
+  /// - Error -> `ROLLBACK` lalu error asli dilempar ulang.
+  /// - Tidak boleh dipanggil saat sudah berada di dalam transaksi.
+  Future<T> inAsyncTransaction<T>(Future<T> Function() action) async {
+    if (!autocommit) {
+      throw StateError('inAsyncTransaction dipanggil saat transaksi aktif.');
+    }
+    execute('BEGIN IMMEDIATE');
+    try {
+      final result = await action();
+      execute('COMMIT');
+      return result;
+    } catch (_) {
+      if (!autocommit) {
+        try {
+          execute('ROLLBACK');
+        } catch (_) {
+          // ROLLBACK gagal (mis. transaksi sudah dibatalkan SQLite). Error asli
+          // tetap yang dilempar ulang di bawah.
+        }
+      }
+      rethrow;
+    }
+  }
 }
 
 /// Membaca `PRAGMA cipher_version` pada koneksi [db]; string kosong bila kosong.

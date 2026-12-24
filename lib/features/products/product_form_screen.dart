@@ -65,11 +65,15 @@ class ProductFormScreen extends StatefulWidget {
     required this.service,
     this.product,
     this.scanBarcode,
+    this.canDeletePermanently = false,
   });
 
   final ProductService service;
   final ProductCatalogRow? product;
   final BarcodeScanLauncher? scanBarcode;
+
+  /// Hapus permanen hanya untuk Pemilik (`deleteProductPermanently`).
+  final bool canDeletePermanently;
 
   @override
   State<ProductFormScreen> createState() => _ProductFormScreenState();
@@ -243,7 +247,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
 
   Future<void> _deletePermanently() async {
     final product = widget.product;
-    if (product == null || _busy) return;
+    if (product == null || _busy || !widget.canDeletePermanently) return;
     FocusScope.of(context).unfocus();
     final confirmed = await showDialog<bool>(
       context: context,
@@ -501,7 +505,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
               : const Icon(Icons.save),
           label: Text(_busy ? 'Menyimpan...' : 'Simpan Produk'),
         ),
-        if (product != null) ...[
+        if (product != null && widget.canDeletePermanently) ...[
           const SizedBox(height: 16),
           const Divider(),
           const SizedBox(height: 8),

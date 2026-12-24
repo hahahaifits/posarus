@@ -126,6 +126,7 @@ class PlatformBackupFilePicker implements BackupFilePicker {
   PlatformBackupFilePicker({
     this.maxBytes = kMaxBackupFileBytes,
     this.platform,
+    this.tooLargeMessage = kBackupFileTooLargeMessage,
     Future<XFile?> Function(List<XTypeGroup> acceptedTypeGroups)? openFile,
     Future<Directory> Function()? temporaryDirectory,
   }) : _openFile = openFile ?? _openWithPlugin,
@@ -133,6 +134,9 @@ class PlatformBackupFilePicker implements BackupFilePicker {
 
   /// Batas byte yang boleh disalin (default 128 MiB).
   final int maxBytes;
+
+  /// Pesan penolakan ukuran; pemilih paket sync memakai batas 64 MiB.
+  final String tooLargeMessage;
 
   /// Platform yang dipakai untuk memilih filter berkas; default platform nyata.
   final TargetPlatform? platform;
@@ -179,6 +183,7 @@ class PlatformBackupFilePicker implements BackupFilePicker {
       directory: directory,
       fileName: backupPickedDisplayName(pickedName),
       maxBytes: maxBytes,
+      tooLargeMessage: tooLargeMessage,
     );
   }
 }
@@ -263,6 +268,7 @@ Future<StagedBackupFile> stageBackupStream({
   required Directory directory,
   required String fileName,
   int maxBytes = kMaxBackupFileBytes,
+  String tooLargeMessage = kBackupFileTooLargeMessage,
 }) async {
   final suffix = DateTime.now().microsecondsSinceEpoch;
   final stagingDirectory = Directory(
@@ -282,7 +288,7 @@ Future<StagedBackupFile> stageBackupStream({
     await for (final chunk in source) {
       total += chunk.length;
       if (total > maxBytes) {
-        throw const BackupFilePickerException(kBackupFileTooLargeMessage);
+        throw BackupFilePickerException(tooLargeMessage);
       }
       sink.add(chunk);
     }
