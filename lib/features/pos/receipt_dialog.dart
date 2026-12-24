@@ -1,56 +1,36 @@
-/// Dialog struk pembayaran: ringkasan, gambar struk, kirim WhatsApp, dan salin
-/// teks.
+/// Dialog struk pembayaran: ringkasan, bagikan gambar struk, dan salin teks.
 library;
 
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/utils/phone_norm.dart';
 import '../products/money_format.dart';
 import 'pos_controller.dart';
 import 'receipt_image.dart';
-import 'receipt_image_preview.dart';
 import 'receipt_image_share.dart';
-import 'wa_receipt.dart';
+import 'receipt_share.dart';
+import 'receipt_text.dart';
 
 /// Struk setelah pembayaran berhasil.
 ///
-/// Nomor WhatsApp diisi manual per transaksi (tidak disimpan ke DB) lalu
-/// dinormalkan lewat [normalizePhoneNumber] sebelum membuka `wa.me`. Selain
-/// teks, kasir dapat membuka **Pratinjau struk gambar** (PNG) lalu membagikan
-/// gambarnya lewat lembar berbagi Android/Windows. Bila WhatsApp tidak
-/// terpasang atau tautan gagal dibuka, kasir diarahkan memakai tombol
-/// "Salin struk" yang tidak butuh dependensi apa pun.
+/// Hanya ada **satu** aksi berbagi: **Bagikan** merender struk menjadi PNG
+/// lalu langsung membuka lembar berbagi sistem (WhatsApp, Telegram, email, dan
+/// seterusnya) tanpa dialog pratinjau atau isian nomor. Tombol **Salin struk**
+/// tetap ada sebagai cadangan bila gambar gagal dibuat/dibagikan.
 class ReceiptDialog extends StatefulWidget {
   const ReceiptDialog({
     super.key,
-    required this.storeName,
     required this.receipt,
-    this.cashierName,
-    this.footer = '',
-    this.printedAtLabel,
-    this.openUrl = openExternalUrl,
+    required this.imageData,
     this.copyText = copyTextToClipboard,
     this.renderImage = renderReceiptPng,
     this.shareImage = shareReceiptImage,
   });
 
-  /// Nama toko dari `settings` untuk judul struk.
-  final String storeName;
-
   /// Ringkasan transaksi yang baru dibayar.
   final PosReceipt receipt;
 
-  /// Nama kasir yang tampil di gambar struk, bila diisi.
-  final String? cashierName;
-
-  /// Catatan kaki struk dari `settings`, bila diisi.
-  final String footer;
-
-  /// Label tanggal cetak pada gambar struk, mis. `23 Des 2026 11:32`.
-  final String? printedAtLabel;
-
-  /// Pembuka tautan; diganti pada tes agar tidak membuka aplikasi luar.
-  final ExternalUrlOpener openUrl;
+  /// Isi gambar struk, termasuk template tampilan dari Pengaturan.
+  final ReceiptImageData imageData;
 
   /// Penyalin teks; diganti pada tes agar tidak menyentuh papan klip nyata.
   final TextCopier copyText;
@@ -66,48 +46,39 @@ class ReceiptDialog extends StatefulWidget {
 }
 
 class _ReceiptDialogState extends State<ReceiptDialog> {
-  final _phone = TextEditingController();
-  late final String _receiptText = buildWhatsAppReceipt(
-    storeName: widget.storeName,
+  late final String _receiptText = buildReceiptText(
+    storeName: widget.imageData.storeName,
     receipt: widget.receipt,
   );
-  String? _phoneError;
   String? _feedback;
   bool _feedbackIsError = false;
+  bool _busy = false;
 
-  @override
-  void dispose() {
-    _phone.dispose();
-    super.dispose();
+  String get _imageCaption {
+    final name = widget.imageData.storeName.trim();
+    final invoice = widget.imageData.invoiceNumber;
+    return name.isEmpty ? 'Struk $invoice' : 'Struk $invoice - $name';
   }
 
-  Future<void> _sendWhatsApp() async {
-    final phone = normalizePhoneNumber(_phone.text);
-    if (phone == null) {
-      setState(() {
-        _phoneError = 'Nomor WhatsApp belum valid. Contoh: 0812-3456-7890.';
-        _feedback = null;
-      });
+  Future<void> _share() async {
+    if (_busy) {
       return;
     }
-    setState(() => _phoneError = null);
-    final uri = buildWhatsAppUri(phone: phone, text: _receiptText);
-    if (!isWhatsAppLinkWithinLimit(uri)) {
-      setState(() {
-        _feedbackIsError = true;
-        _feedback =
-            'Struk terlalu panjang untuk tautan WhatsApp. '
-            'Gunakan "Salin struk" lalu tempel di chat.';
-      });
-      return;
-    }
-    final opened = await widget.openUrl(uri);
+    setState(() {
+      _busy = true;
+      _feedback = null;
+    });
+    final result = await shareReceiptData(
+      data: widget.imageData,
+      caption: _imageCaption,
+      renderImage: widget.renderImage,
+      shareImage: widget.shareImage,
+    );
     if (!mounted) return;
     setState(() {
-      _feedbackIsError = !opened;
-      _feedback = opened
-          ? 'Struk dibuka di WhatsApp.'
-          : 'WhatsApp tidak dapat dibuka. Salin struk lalu tempel manual.';
+      _busy = false;
+      _feedbackIsError = !result.shared && !result.cancelled;
+      _feedback = result.message;
     });
   }
 
@@ -118,42 +89,6 @@ class _ReceiptDialogState extends State<ReceiptDialog> {
       _feedbackIsError = false;
       _feedback = 'Struk disalin ke papan klip.';
     });
-  }
-
-  String get _imageCaption {
-    final name = widget.storeName.trim();
-    final invoice = widget.receipt.invoiceNumber;
-    return name.isEmpty ? 'Struk $invoice' : 'Struk $invoice - $name';
-  }
-
-  void _openImagePreview() {
-    final receipt = widget.receipt;
-    showReceiptImagePreview(
-      context,
-      data: ReceiptImageData(
-        storeName: widget.storeName,
-        invoiceNumber: receipt.invoiceNumber,
-        lines: [
-          for (final line in receipt.lines)
-            ReceiptImageLine(
-              productName: line.productName,
-              unitName: line.unitName,
-              qty: line.qty,
-              unitPrice: line.unitPrice,
-              lineTotal: line.lineTotal,
-            ),
-        ],
-        totalAmount: receipt.totalAmount,
-        paidAmount: receipt.paidAmount,
-        changeAmount: receipt.changeAmount,
-        cashierName: widget.cashierName,
-        footer: widget.footer,
-        printedAtLabel: widget.printedAtLabel,
-      ),
-      caption: _imageCaption,
-      renderImage: widget.renderImage,
-      shareImage: widget.shareImage,
-    );
   }
 
   @override
@@ -209,28 +144,9 @@ class _ReceiptDialogState extends State<ReceiptDialog> {
                   style: TextStyle(color: theme.colorScheme.error),
                 ),
               ],
-              const SizedBox(height: 16),
-              TextField(
-                key: const Key('wa-phone'),
-                controller: _phone,
-                keyboardType: TextInputType.phone,
-                textInputAction: TextInputAction.done,
-                decoration: InputDecoration(
-                  labelText: 'Nomor WhatsApp (opsional)',
-                  hintText: '0812-3456-7890',
-                  helperText: 'Nomor hanya dipakai sekali dan tidak disimpan.',
-                  errorText: _phoneError,
-                  border: const OutlineInputBorder(),
-                ),
-                onChanged: (_) {
-                  if (_phoneError != null) {
-                    setState(() => _phoneError = null);
-                  }
-                },
-              ),
               if (_feedback != null)
                 Padding(
-                  padding: const EdgeInsets.only(top: 8),
+                  padding: const EdgeInsets.only(top: 12),
                   child: Text(
                     _feedback!,
                     key: const Key('receipt-feedback'),
@@ -250,17 +166,11 @@ class _ReceiptDialogState extends State<ReceiptDialog> {
           icon: const Icon(Icons.copy_outlined),
           label: const Text('Salin struk'),
         ),
-        TextButton.icon(
-          key: const Key('receipt-image'),
-          onPressed: _openImagePreview,
-          icon: const Icon(Icons.image_outlined),
-          label: const Text('Gambar'),
-        ),
         FilledButton.tonalIcon(
-          key: const Key('receipt-wa'),
-          onPressed: _sendWhatsApp,
-          icon: const Icon(Icons.send_outlined),
-          label: const Text('Kirim via WhatsApp'),
+          key: const Key('receipt-share'),
+          onPressed: _busy ? null : _share,
+          icon: const Icon(Icons.share_outlined),
+          label: Text(_busy ? 'Menyiapkan…' : 'Bagikan'),
         ),
         FilledButton(
           key: const Key('receipt-done'),

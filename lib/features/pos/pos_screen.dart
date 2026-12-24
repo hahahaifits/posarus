@@ -18,7 +18,9 @@ import 'pos_cart_dialogs.dart';
 import 'pos_controller.dart';
 import 'pos_history_screen.dart';
 import 'receipt_dialog.dart';
-import 'wa_receipt.dart';
+import 'receipt_image.dart';
+import 'receipt_image_share.dart';
+import 'receipt_text.dart';
 
 /// Jeda singkat setelah ketikan terakhir sebelum barcode dicoba ditambahkan.
 ///
@@ -33,7 +35,8 @@ class PosScreen extends StatefulWidget {
     required this.session,
     this.service,
     this.scanCamera,
-    this.openUrl,
+    this.renderImage,
+    this.shareImage,
     this.copyText,
   });
 
@@ -43,8 +46,11 @@ class PosScreen extends StatefulWidget {
   /// Kamera layar scan barcode; diinjeksi pada tes, `null` = kamera asli.
   final ContinuousScanCamera? scanCamera;
 
-  /// Pembuka tautan struk WhatsApp; diinjeksi pada tes, `null` = url_launcher.
-  final ExternalUrlOpener? openUrl;
+  /// Pembuat PNG struk; diinjeksi pada tes, `null` = `renderReceiptPng`.
+  final ReceiptImageRenderer? renderImage;
+
+  /// Pembagi gambar struk; diinjeksi pada tes, `null` = `share_plus`.
+  final ReceiptImageSharer? shareImage;
 
   /// Penyalin teks struk; diinjeksi pada tes, `null` = `Clipboard`.
   final TextCopier? copyText;
@@ -350,6 +356,38 @@ class _PosScreenState extends State<PosScreen> {
     final receipt = _controller.receipt;
     if (receipt == null || !mounted) return;
     final navigator = Navigator.of(context);
+    final session = widget.session;
+    final identity = session.receiptIdentity;
+    final template = session.receiptTemplate;
+    final imageData = ReceiptImageData(
+      storeName: session.storeName,
+      storeAddress: identity.address,
+      storePhone: identity.phone,
+      storeEmail: identity.email,
+      storeLink: identity.link,
+      invoiceNumber: receipt.invoiceNumber,
+      lines: [
+        for (final line in receipt.lines)
+          ReceiptImageLine(
+            productName: line.productName,
+            unitName: line.unitName,
+            qty: line.qty,
+            unitPrice: line.unitPrice,
+            lineTotal: line.lineTotal,
+          ),
+      ],
+      totalAmount: receipt.totalAmount,
+      paidAmount: receipt.paidAmount,
+      changeAmount: receipt.changeAmount,
+      cashierName: session.activeStaffName,
+      footer: identity.footer,
+      printedAtLabel: formatReceiptDateLabel(DateTime.now()),
+      accentColor: template.accentColor,
+      title: template.title,
+      headerFields: template.headerFields,
+      metaOrder: template.metaOrder,
+      footerFields: template.footerFields,
+    );
     await showDialog<void>(
       context: context,
       barrierDismissible: false,
@@ -359,10 +397,10 @@ class _PosScreenState extends State<PosScreen> {
               navigator.pop(),
         },
         child: ReceiptDialog(
-          storeName: widget.session.storeName,
-          cashierName: widget.session.activeStaffName,
           receipt: receipt,
-          openUrl: widget.openUrl ?? openExternalUrl,
+          imageData: imageData,
+          renderImage: widget.renderImage ?? renderReceiptPng,
+          shareImage: widget.shareImage ?? shareReceiptImage,
           copyText: widget.copyText ?? copyTextToClipboard,
         ),
       ),

@@ -8,7 +8,8 @@ import 'package:kasir_app/domain/services/pos_service.dart';
 import 'package:kasir_app/domain/services/product_service.dart';
 import 'package:kasir_app/domain/services/staff_pin_service.dart';
 import 'package:kasir_app/features/pos/pos_screen.dart';
-import 'package:kasir_app/features/pos/wa_receipt.dart';
+import 'package:kasir_app/features/pos/receipt_image_share.dart';
+import 'package:kasir_app/features/pos/receipt_text.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '_support.dart';
@@ -61,7 +62,7 @@ void main() {
   Future<void> pumpPos(
     WidgetTester tester, {
     PosService? service,
-    ExternalUrlOpener? openUrl,
+    ReceiptImageSharer? shareImage,
     TextCopier? copyText,
   }) async {
     await tester.pumpWidget(
@@ -69,7 +70,8 @@ void main() {
         home: PosScreen(
           session: setup.session,
           service: service,
-          openUrl: openUrl,
+          renderImage: (_) async => Uint8List.fromList(const [1, 2, 3]),
+          shareImage: shareImage,
           copyText: copyText,
         ),
       ),
@@ -136,89 +138,89 @@ void main() {
     expect(find.text('Struk Pembayaran'), findsNothing);
   });
 
-  testWidgets('struk dikirim ke WhatsApp lalu bisa disalin', (
+  testWidgets('struk dibagikan sebagai gambar lalu teksnya bisa disalin', (
     WidgetTester tester,
   ) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(900, 1400);
     addTearDown(tester.view.reset);
-    Uri? opened;
+    Uint8List? sharedBytes;
+    String? sharedCaption;
     String? copied;
     await pumpPos(
       tester,
-      openUrl: (uri) async {
-        opened = uri;
-        return true;
-      },
+      shareImage:
+          ({
+            required Uint8List pngBytes,
+            required String fileName,
+            required String caption,
+          }) async {
+            sharedBytes = pngBytes;
+            sharedCaption = caption;
+            return const ReceiptImageShareResult(
+              shared: true,
+              message: 'Gambar struk siap dibagikan.',
+            );
+          },
       copyText: (text) async {
         copied = text;
       },
     );
     await payOnce(tester);
     expect(find.text('Struk Pembayaran'), findsOneWidget);
+    expect(find.byKey(const Key('receipt-wa')), findsNothing);
+    expect(find.byKey(const Key('receipt-image')), findsNothing);
 
-    await tester.enterText(find.byKey(const Key('wa-phone')), '0812-3456-7890');
-    await tester.tap(find.byKey(const Key('receipt-wa')));
+    await tester.tap(find.byKey(const Key('receipt-share')));
     await tester.pumpAndSettle();
 
-    expect(opened, isNotNull);
-    expect(opened!.scheme, 'https');
-    expect(opened!.host, 'wa.me');
-    expect(opened!.path, '/6281234567890');
-    final text = opened!.queryParameters['text']!;
-    expect(text, contains('Kopi Sachet'));
-    expect(text, contains('Total: Rp 5.000'));
-    expect(text, isNot(contains('cost_known')));
+    expect(sharedBytes, isNotNull);
+    expect(sharedCaption, contains('Struk'));
     expect(copied, isNull);
-    expect(find.text('Struk dibuka di WhatsApp.'), findsOneWidget);
+    expect(find.text('Gambar struk siap dibagikan.'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('receipt-copy')));
     await tester.pumpAndSettle();
-    expect(copied, text);
+    expect(copied, contains('Kopi Sachet'));
+    expect(copied, contains('Total: Rp 5.000'));
     expect(find.text('Struk disalin ke papan klip.'), findsOneWidget);
   });
 
-  testWidgets('nomor tidak valid tidak membuka WhatsApp', (
+  testWidgets('gagal berbagi gambar menyarankan salin struk', (
     WidgetTester tester,
   ) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(900, 1400);
     addTearDown(tester.view.reset);
-    var launches = 0;
+    String? copied;
     await pumpPos(
       tester,
-      openUrl: (uri) async {
-        launches++;
-        return true;
+      shareImage:
+          ({
+            required Uint8List pngBytes,
+            required String fileName,
+            required String caption,
+          }) async => const ReceiptImageShareResult(
+            shared: false,
+            message: 'Aplikasi berbagi tidak dapat dibuka di perangkat ini.',
+          ),
+      copyText: (text) async {
+        copied = text;
       },
     );
     await payOnce(tester);
 
-    await tester.enterText(find.byKey(const Key('wa-phone')), '021-555-0000');
-    await tester.tap(find.byKey(const Key('receipt-wa')));
-    await tester.pumpAndSettle();
-
-    expect(launches, 0);
-    expect(find.textContaining('belum valid'), findsOneWidget);
-  });
-
-  testWidgets('WhatsApp gagal dibuka menyarankan salin struk', (
-    WidgetTester tester,
-  ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(900, 1400);
-    addTearDown(tester.view.reset);
-    await pumpPos(tester, openUrl: (uri) async => false);
-    await payOnce(tester);
-
-    await tester.enterText(find.byKey(const Key('wa-phone')), '81234567890');
-    await tester.tap(find.byKey(const Key('receipt-wa')));
+    await tester.tap(find.byKey(const Key('receipt-share')));
     await tester.pumpAndSettle();
 
     expect(
-      find.textContaining('Salin struk lalu tempel manual'),
+      find.text('Aplikasi berbagi tidak dapat dibuka di perangkat ini.'),
       findsOneWidget,
     );
+
+    await tester.tap(find.byKey(const Key('receipt-copy')));
+    await tester.pumpAndSettle();
+    expect(copied, contains('Total: Rp 5.000'));
   });
 
   testWidgets('void dari riwayat meminta alasan dan PIN admin', (

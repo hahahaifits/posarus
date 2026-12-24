@@ -27,6 +27,7 @@ class _FakeStoreBackupService extends StoreBackupService {
     required this.prepared,
     this.failSafetyBackup = false,
     this.prepareError,
+    this.createError,
     StoreSettingsService? settings,
   }) : super(settings: settings ?? const StoreSettingsService());
 
@@ -35,6 +36,7 @@ class _FakeStoreBackupService extends StoreBackupService {
   final RestorePreparation prepared;
   final bool failSafetyBackup;
   final StoreBackupException? prepareError;
+  final StoreBackupException? createError;
 
   /// Path terakhir yang diterima alur restore.
   String? lastPackagePath;
@@ -50,6 +52,10 @@ class _FakeStoreBackupService extends StoreBackupService {
     bool preRestore = false,
     String? prefix,
   }) async {
+    final error = createError;
+    if (error != null) {
+      throw error;
+    }
     if (!files.any((file) => file.name == created.file.name)) {
       files.insert(0, created.file);
     }
@@ -230,14 +236,49 @@ void main() {
     await tester.tap(find.byKey(const Key('backup-create')));
     await tester.pumpAndSettle();
 
+    expect(find.byKey(const Key('backup-feedback-dialog')), findsOneWidget);
     expect(find.text('Cadangan Berhasil'), findsOneWidget);
+    expect(find.byKey(const Key('backup-cloud-check')), findsOneWidget);
     expect(find.textContaining('Folder:'), findsOneWidget);
-    await tester.tap(find.text('Mengerti'));
+    await tester.tap(find.byKey(const Key('backup-feedback-close')));
     await tester.pumpAndSettle();
 
     expect(find.textContaining('Waktu:'), findsOneWidget);
     expect(find.text('Belum pernah membuat cadangan.'), findsNothing);
     expect(find.text('posarus_20261220100000_abcd.enc'), findsOneWidget);
+  });
+
+  testWidgets('cadangan gagal tampil sebagai popup dan aplikasi tetap terbuka', (
+    WidgetTester tester,
+  ) async {
+    useTallViewport(tester);
+    service = _FakeStoreBackupService(
+      files: service.files,
+      created: service.created,
+      prepared: prepared,
+      createError: const StoreBackupException(
+        'Cadangan gagal dibuat: ruang penyimpanan penuh.',
+        DiagnosticErrorCode.ioFailed,
+      ),
+    );
+    await tester.pumpWidget(screen());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('backup-create')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('backup-feedback-dialog')), findsOneWidget);
+    expect(find.text('Cadangan Gagal'), findsOneWidget);
+    expect(find.byKey(const Key('backup-cloud-cross')), findsOneWidget);
+    expect(
+      find.textContaining('ruang penyimpanan penuh'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const Key('backup-feedback-close')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('backup-feedback-dialog')), findsNothing);
+    expect(find.byKey(const Key('backup-create')), findsOneWidget);
   });
 
   testWidgets('password salah ditolak tanpa membuka pratinjau data', (

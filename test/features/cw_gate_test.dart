@@ -107,6 +107,7 @@ void main() {
     bool Function(CwEnvironment, String)? tempExists,
     DeviceCredentialGuard? credentialGuard,
     DeviceSigningKeyStore? signingStore,
+    Key readyKey = const Key('cw-role-cashier'),
   }) async {
     useTallViewport(tester);
     final sep = Platform.pathSeparator;
@@ -137,7 +138,7 @@ void main() {
     );
     await pumpUntil(
       tester,
-      () => find.byKey(const Key('cw-role-cashier')).evaluate().isNotEmpty,
+      () => find.byKey(readyKey).evaluate().isNotEmpty,
     );
   }
 
@@ -198,6 +199,10 @@ void main() {
     );
     expect(find.textContaining('PIN pairing salah'), findsOneWidget);
 
+    // Galat pairing tampil sebagai popup; tutup dulu sebelum mencoba lagi.
+    await tester.tap(find.byKey(const Key('cw-error-dialog-close')));
+    await tester.pumpAndSettle();
+
     await tester.enterText(find.byKey(const Key('cw-pair-pin')), '1357');
     await tester.tap(find.byKey(const Key('cw-pair-pick')));
     await pumpUntil(
@@ -209,24 +214,30 @@ void main() {
     await tester.tap(find.byKey(const Key('cw-pair-save')));
     await pumpUntil(
       tester,
-      () => find.byKey(const Key('cw-login')).evaluate().isNotEmpty,
+      () =>
+          find.byKey(const Key('cw-login-staff-step')).evaluate().isNotEmpty,
     );
     expect(pairingIo.savedName, 'posarus-balasan-KSR2.pair');
     expect(pairingIo.savedBytes, isNotNull);
     expect(readCwDeviceIdentity(tempDb)?.deviceCode, 'KSR2');
 
+    // PIN pribadi baru 6 angka: ketik -> ulangi -> langsung tersimpan.
     await tester.tap(find.byKey(const Key('cw-staff-siti')));
     await tester.pump();
-    await tester.enterText(find.byKey(const Key('cw-pin')), '2468');
-    await tester.enterText(find.byKey(const Key('cw-pin-confirm')), '2468');
-    await tester.tap(find.byKey(const Key('cw-create-pin')));
+    await tester.enterText(find.byKey(const Key('cw-pin')), '246810');
+    await tester.pump();
+    await tester.enterText(find.byKey(const Key('cw-pin-confirm')), '246810');
     await tester.pump();
     await pumpUntil(
       tester,
-      () => find.byKey(const Key('cw-login')).evaluate().isNotEmpty,
+      () => find.textContaining('PIN pribadi Siti dibuat').evaluate().isNotEmpty,
     );
-    await tester.enterText(find.byKey(const Key('cw-pin')), '2468');
-    await tester.tap(find.byKey(const Key('cw-login')));
+    // Pilih ulang petugas agar kolom PIN kosong, lalu masuk dengan PIN itu.
+    await tester.tap(find.byKey(const Key('cw-pin-back')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('cw-staff-siti')));
+    await tester.pump();
+    await tester.enterText(find.byKey(const Key('cw-pin')), '246810');
     await tester.pump();
     await pumpUntil(
       tester,
@@ -262,9 +273,12 @@ void main() {
     await tester.tap(find.byKey(const Key('cw-switch-staff')));
     await pumpUntil(
       tester,
-      () => find.byKey(const Key('cw-login')).evaluate().isNotEmpty,
+      () => find
+          .byKey(const Key('cw-login-staff-step'))
+          .evaluate()
+          .isNotEmpty,
     );
-    expect(find.byKey(const Key('cw-login')), findsOneWidget);
+    expect(find.byKey(const Key('cw-login-staff-step')), findsOneWidget);
   });
 
   testWidgets('berkas baru membuat kata sandi perangkat dua isian', (
@@ -282,7 +296,7 @@ void main() {
     );
     expect(find.byKey(const Key('cw-password-confirm')), findsOneWidget);
     expect(
-      find.textContaining('terpisah dari kata sandi'),
+      find.textContaining('beda dari kata sandi'),
       findsOneWidget,
     );
 
@@ -341,6 +355,71 @@ void main() {
     expect(find.text('Kata sandi perangkat C&W'), findsOneWidget);
   });
 
+  testWidgets('perangkat membuka peran terakhir sampai layar masuk staf', (
+    WidgetTester tester,
+  ) async {
+    seedPairedDevice(tempDb);
+    addLocalStaff(tempDb, id: 'st-1', name: 'Budi');
+    await writeLastCwRole(directory, 'cashier');
+
+    final store = _MemorySigningStore()..seedHex = 'ab' * 32;
+    await pumpGate(
+      tester,
+      signingStore: store,
+      tempExists: (_, _) => true,
+      readyKey: const Key('cw-login-staff-step'),
+    );
+    expect(find.byKey(const Key('cw-role-cashier')), findsNothing);
+    expect(find.byKey(const Key('cw-staff-st-1')), findsOneWidget);
+
+    // Tombol kembali mengantar ke pemilih peran, mis. untuk pindah ke Gudang.
+    await tester.tap(find.byKey(const Key('cw-login-back')));
+    await tester.pump();
+    expect(find.byKey(const Key('cw-role-warehouse')), findsOneWidget);
+  });
+
+  testWidgets('galat masuk petugas tampil sebagai popup', (
+    WidgetTester tester,
+  ) async {
+    seedPairedDevice(tempDb);
+    addLocalStaff(tempDb, id: 'st-1', name: 'Budi');
+    final staffService = CwLocalStaffService(pinService: TestPinService());
+    await staffService.setPersonalPin(
+      db: tempDb,
+      staffId: 'st-1',
+      pin: '246810',
+    );
+
+    final store = _MemorySigningStore()..seedHex = 'ab' * 32;
+    await pumpGate(
+      tester,
+      staffService: staffService,
+      signingStore: store,
+    );
+    await tester.tap(find.byKey(const Key('cw-role-cashier')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('cw-unlock-keystore')));
+    await pumpUntil(
+      tester,
+      () => find.byKey(const Key('cw-login-staff-step')).evaluate().isNotEmpty,
+    );
+    await tester.tap(find.byKey(const Key('cw-staff-st-1')));
+    await tester.pump();
+    // PIN salah 6 angka langsung dikirim otomatis, galat tampil sebagai popup.
+    await tester.enterText(find.byKey(const Key('cw-pin')), '999999');
+    await pumpUntil(
+      tester,
+      () => find.byKey(const Key('cw-error-dialog')).evaluate().isNotEmpty,
+    );
+
+    expect(find.byKey(const Key('cw-error-dialog')), findsOneWidget);
+    expect(find.byKey(const Key('cw-login-error')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('cw-error-dialog-close')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('cw-error-dialog')), findsNothing);
+    expect(find.byKey(const Key('cw-login-pin-step')), findsOneWidget);
+  });
+
   testWidgets('hapus petugas lokal butuh konfirmasi kredensial perangkat', (
     WidgetTester tester,
   ) async {
@@ -360,7 +439,10 @@ void main() {
     await tester.tap(find.byKey(const Key('cw-unlock-keystore')));
     await pumpUntil(
       tester,
-      () => find.byKey(const Key('cw-login')).evaluate().isNotEmpty,
+      () => find
+          .byKey(const Key('cw-login-staff-step'))
+          .evaluate()
+          .isNotEmpty,
     );
     await tester.tap(find.byKey(const Key('cw-login-sync')));
     await pumpUntil(
@@ -405,7 +487,10 @@ void main() {
     await tester.tap(find.byKey(const Key('cw-unlock-keystore')));
     await pumpUntil(
       tester,
-      () => find.byKey(const Key('cw-login')).evaluate().isNotEmpty,
+      () => find
+          .byKey(const Key('cw-login-staff-step'))
+          .evaluate()
+          .isNotEmpty,
     );
     await tester.tap(find.byKey(const Key('cw-login-sync')));
     await pumpUntil(
@@ -463,7 +548,10 @@ void main() {
     await tester.tap(find.byKey(const Key('cw-unlock-keystore')));
     await pumpUntil(
       tester,
-      () => find.byKey(const Key('cw-login')).evaluate().isNotEmpty,
+      () => find
+          .byKey(const Key('cw-login-staff-step'))
+          .evaluate()
+          .isNotEmpty,
     );
     await tester.tap(find.byKey(const Key('cw-login-sync')));
     await pumpUntil(

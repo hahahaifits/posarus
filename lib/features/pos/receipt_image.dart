@@ -10,6 +10,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/painting.dart';
 
+import '../../domain/services/receipt_template.dart';
 import '../products/money_format.dart';
 
 /// Satu baris barang pada gambar struk.
@@ -31,8 +32,11 @@ final class ReceiptImageLine {
 
 /// Data yang tampil pada gambar struk.
 ///
-/// Hanya memuat data pelanggan: nama toko, invoice, item, total, dibayar, dan
-/// kembalian. Peringatan stok minus serta data internal tidak pernah masuk.
+/// Hanya memuat data pelanggan: identitas toko, invoice, item, total, dibayar,
+/// dan kembalian. Peringatan stok minus serta data internal tidak pernah masuk.
+///
+/// Tampilan (warna aksen, judul, urutan baris header/kaki) mengikuti
+/// [ReceiptTemplate] yang diatur pemilik di layar Pengaturan.
 final class ReceiptImageData {
   const ReceiptImageData({
     required this.invoiceNumber,
@@ -41,13 +45,34 @@ final class ReceiptImageData {
     required this.paidAmount,
     required this.changeAmount,
     this.storeName = '',
+    this.storeAddress = '',
+    this.storePhone = '',
+    this.storeEmail = '',
+    this.storeLink = '',
     this.cashierName,
     this.footer = '',
     this.printedAtLabel,
+    this.accentColor = kReceiptDefaultAccentColor,
+    this.title = kReceiptDefaultTitle,
+    this.headerFields = kReceiptDefaultHeaderFields,
+    this.metaOrder = ReceiptMetaOrder.invoiceFirst,
+    this.footerFields = kReceiptDefaultFooterFields,
   });
 
   /// Nama toko; boleh kosong pada berkas `C&W` yang belum punya profil toko.
   final String storeName;
+
+  /// Alamat toko; string kosong berarti tidak ditampilkan.
+  final String storeAddress;
+
+  /// Nomor HP toko; string kosong berarti tidak ditampilkan.
+  final String storePhone;
+
+  /// Email toko; string kosong berarti tidak ditampilkan.
+  final String storeEmail;
+
+  /// Tautan/website toko; string kosong berarti tidak ditampilkan.
+  final String storeLink;
 
   final String invoiceNumber;
   final List<ReceiptImageLine> lines;
@@ -63,6 +88,21 @@ final class ReceiptImageData {
 
   /// Label tanggal cetak yang sudah diformat pemanggil, mis. `23 Des 2026`.
   final String? printedAtLabel;
+
+  /// Warna ARGB garis aksen atas dan judul struk.
+  final int accentColor;
+
+  /// Judul struk, mis. `STRUK PEMBELIAN`.
+  final String title;
+
+  /// Baris identitas toko pada header, berurutan dari atas.
+  final List<ReceiptHeaderField> headerFields;
+
+  /// Urutan blok nomor struk dan nama kasir.
+  final ReceiptMetaOrder metaOrder;
+
+  /// Baris catatan kaki, berurutan dari atas.
+  final List<ReceiptFooterField> footerFields;
 }
 
 /// Pembuat gambar struk; dapat diganti pada tes.
@@ -83,11 +123,10 @@ const double _accentHeight = 10;
 const ui.Color _textColor = ui.Color(0xFF1F2933);
 const ui.Color _mutedColor = ui.Color(0xFF6B7280);
 const ui.Color _lineColor = ui.Color(0xFFD9DEE5);
-const ui.Color _accentColor = ui.Color(0xFF67509F);
 const ui.Color _background = ui.Color(0xFFFFFFFF);
 
 const TextStyle _storeStyle = TextStyle(
-  fontSize: 32,
+  fontSize: 28,
   fontWeight: ui.FontWeight.w700,
   color: _textColor,
   height: 1.2,
@@ -197,57 +236,83 @@ String receiptPngFileName(String invoiceNumber, {DateTime? now}) {
 /// Melukis struk dan mengembalikan tinggi akhir.
 ///
 /// [canvas] `null` berarti hanya mengukur tinggi tanpa melukis.
+///
+/// Urutan tetap: garis aksen -> judul -> nomor struk/kasir (bisa ditukar) ->
+/// identitas toko (bisa diurutkan) -> item -> total -> catatan kaki.
 double _layoutReceipt(ui.Canvas? canvas, ReceiptImageData data) {
   const contentWidth = kReceiptImageWidth - _margin * 2;
+  final accent = ui.Color(data.accentColor);
   var y = 0.0;
 
   if (canvas != null) {
     canvas.drawRect(
       const ui.Rect.fromLTWH(0, 0, kReceiptImageWidth, _accentHeight),
-      ui.Paint()..color = _accentColor,
+      ui.Paint()..color = accent,
     );
   }
   y += _accentHeight + 28;
 
-  final storeName = data.storeName.trim();
-  if (storeName.isNotEmpty) {
-    final store = _text(
-      storeName,
-      _storeStyle,
+  final titleText = data.title.trim();
+  if (titleText.isNotEmpty) {
+    final title = _text(
+      titleText,
+      _titleStyle.copyWith(color: accent),
       contentWidth,
       ui.TextAlign.center,
     );
-    _paint(canvas, store, _margin, y);
-    y += store.height + 6;
+    _paint(canvas, title, _margin, y);
+    y += title.height + 18;
   }
 
-  final title = _text(
-    'STRUK PEMBELIAN',
-    _titleStyle,
-    contentWidth,
-    ui.TextAlign.center,
-  );
-  _paint(canvas, title, _margin, y);
-  y += title.height + 20;
+  final invoiceText = data.invoiceNumber.trim();
+  final cashierText = data.cashierName?.trim() ?? '';
 
-  final invoice = _text(data.invoiceNumber, _invoiceStyle, contentWidth);
-  _paint(canvas, invoice, _margin, y);
-  y += invoice.height + 4;
-
-  final printedAt = data.printedAtLabel?.trim() ?? '';
-  if (printedAt.isNotEmpty) {
-    final meta = _text(printedAt, _metaStyle, contentWidth);
-    _paint(canvas, meta, _margin, y);
-    y += meta.height + 2;
-  }
-  final cashier = data.cashierName?.trim() ?? '';
-  if (cashier.isNotEmpty) {
-    final meta = _text('Kasir: $cashier', _metaStyle, contentWidth);
-    _paint(canvas, meta, _margin, y);
-    y += meta.height + 2;
+  void paintInvoice() {
+    if (invoiceText.isEmpty) {
+      return;
+    }
+    final invoice = _text(invoiceText, _invoiceStyle, contentWidth);
+    _paint(canvas, invoice, _margin, y);
+    y += invoice.height + 4;
   }
 
-  y = _divider(canvas, y + 14, contentWidth);
+  void paintCashier() {
+    if (cashierText.isEmpty) {
+      return;
+    }
+    final cashier = _text('Kasir: $cashierText', _metaStyle, contentWidth);
+    _paint(canvas, cashier, _margin, y);
+    y += cashier.height + 4;
+  }
+
+  switch (data.metaOrder) {
+    case ReceiptMetaOrder.invoiceFirst:
+      paintInvoice();
+      paintCashier();
+    case ReceiptMetaOrder.cashierFirst:
+      paintCashier();
+      paintInvoice();
+  }
+
+  if (data.headerFields.isNotEmpty) {
+    y += 6;
+    for (final field in data.headerFields) {
+      final text = _headerFieldText(data, field);
+      if (text.isEmpty) {
+        continue;
+      }
+      final isStoreName = field == ReceiptHeaderField.storeName;
+      final painter = _text(
+        text,
+        isStoreName ? _storeStyle : _metaStyle,
+        contentWidth,
+      );
+      _paint(canvas, painter, _margin, y);
+      y += painter.height + (isStoreName ? 6 : 2);
+    }
+  }
+
+  y = _divider(canvas, y + 12, contentWidth);
 
   for (final line in data.lines) {
     final totalWidth = 150.0;
@@ -267,7 +332,7 @@ double _layoutReceipt(ui.Canvas? canvas, ReceiptImageData data) {
     _paint(canvas, total, _margin + contentWidth - totalWidth, y);
     y += rowHeight + 2;
     final meta = _text(
-      '${line.qty} ${line.unitName} Ã— ${formatRupiah(line.unitPrice)}',
+      '${line.qty} ${line.unitName} x ${formatRupiah(line.unitPrice)}',
       _itemMetaStyle,
       contentWidth,
     );
@@ -302,9 +367,12 @@ double _layoutReceipt(ui.Canvas? canvas, ReceiptImageData data) {
   );
 
   y += 18;
-  final footer = data.footer.trim();
-  if (footer.isNotEmpty) {
-    final note = _text(footer, _footerStyle, contentWidth, ui.TextAlign.center);
+  for (final field in data.footerFields) {
+    final text = _footerFieldText(data, field);
+    if (text.isEmpty) {
+      continue;
+    }
+    final note = _text(text, _footerStyle, contentWidth, ui.TextAlign.center);
     _paint(canvas, note, _margin, y);
     y += note.height + 8;
   }
@@ -318,6 +386,58 @@ double _layoutReceipt(ui.Canvas? canvas, ReceiptImageData data) {
   y += thanks.height;
 
   return (y + _margin).ceilToDouble();
+}
+
+/// Teks satu baris identitas toko pada header.
+String _headerFieldText(ReceiptImageData data, ReceiptHeaderField field) {
+  switch (field) {
+    case ReceiptHeaderField.storeName:
+      return data.storeName.trim();
+    case ReceiptHeaderField.storeAddress:
+      return data.storeAddress.trim();
+    case ReceiptHeaderField.storePhone:
+      final phone = data.storePhone.trim();
+      return phone.isEmpty ? '' : 'Telp: $phone';
+    case ReceiptHeaderField.transactionDate:
+      return data.printedAtLabel?.trim() ?? '';
+  }
+}
+
+/// Teks satu baris catatan kaki struk.
+String _footerFieldText(ReceiptImageData data, ReceiptFooterField field) {
+  switch (field) {
+    case ReceiptFooterField.note:
+      return data.footer.trim();
+    case ReceiptFooterField.storePhone:
+      final phone = data.storePhone.trim();
+      return phone.isEmpty ? '' : 'Telp: $phone';
+    case ReceiptFooterField.storeEmail:
+      return data.storeEmail.trim();
+    case ReceiptFooterField.storeLink:
+      return data.storeLink.trim();
+  }
+}
+
+/// Label tanggal transaksi untuk struk, mis. `23 Des 2026 11:32`.
+String formatReceiptDateLabel(DateTime at) {
+  const months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'Mei',
+    'Jun',
+    'Jul',
+    'Agu',
+    'Sep',
+    'Okt',
+    'Nov',
+    'Des',
+  ];
+  final local = at.toLocal();
+  final hour = local.hour.toString().padLeft(2, '0');
+  final minute = local.minute.toString().padLeft(2, '0');
+  return '${local.day} ${months[local.month - 1]} ${local.year} $hour:$minute';
 }
 
 double _divider(ui.Canvas? canvas, double y, double contentWidth) {

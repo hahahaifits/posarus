@@ -43,7 +43,7 @@ ReceiptImageData _imageData() => ReceiptImageData(
 );
 
 void main() {
-  testWidgets('tombol Gambar membuka pratinjau dan membagikan PNG', (
+  testWidgets('tombol Bagikan langsung membagikan PNG tanpa pratinjau', (
     WidgetTester tester,
   ) async {
     final png = await tester.runAsync(() => renderReceiptPng(_imageData()));
@@ -56,9 +56,8 @@ void main() {
       MaterialApp(
         home: Scaffold(
           body: ReceiptDialog(
-            storeName: 'Warung Ari',
-            cashierName: 'Siti',
             receipt: _receipt(),
+            imageData: _imageData(),
             renderImage: (_) async => png!,
             shareImage:
                 ({
@@ -79,14 +78,11 @@ void main() {
       ),
     );
 
-    await tester.tap(find.byKey(const Key('receipt-image')));
-    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('receipt-share')), findsOneWidget);
+    expect(find.byKey(const Key('receipt-wa')), findsNothing);
+    expect(find.byKey(const Key('receipt-image')), findsNothing);
 
-    expect(find.byKey(const Key('receipt-image-preview')), findsOneWidget);
-    expect(find.byKey(const Key('receipt-image-preview-png')), findsOneWidget);
-    expect(find.textContaining('Periksa gambar'), findsOneWidget);
-
-    await tester.tap(find.byKey(const Key('receipt-image-share')));
+    await tester.tap(find.byKey(const Key('receipt-share')));
     await tester.pumpAndSettle();
 
     expect(sharedBytes, png);
@@ -96,30 +92,81 @@ void main() {
     expect(find.text('Gambar struk siap dibagikan.'), findsOneWidget);
   });
 
-  testWidgets('gagal merender menampilkan pesan tanpa tombol bagikan', (
+  testWidgets('gagal merender menampilkan pesan dan tidak membagikan', (
     WidgetTester tester,
   ) async {
+    var shares = 0;
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
           body: ReceiptDialog(
-            storeName: 'Warung Ari',
             receipt: _receipt(),
+            imageData: _imageData(),
             renderImage: (_) async => throw Exception('boom'),
+            shareImage:
+                ({
+                  required Uint8List pngBytes,
+                  required String fileName,
+                  required String caption,
+                }) async {
+                  shares++;
+                  return const ReceiptImageShareResult(
+                    shared: true,
+                    message: 'Gambar struk siap dibagikan.',
+                  );
+                },
           ),
         ),
       ),
     );
 
-    await tester.tap(find.byKey(const Key('receipt-image')));
+    await tester.tap(find.byKey(const Key('receipt-share')));
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const Key('receipt-image-error')), findsOneWidget);
+    expect(shares, 0);
     expect(
       tester
-          .widget<FilledButton>(find.byKey(const Key('receipt-image-share')))
-          .onPressed,
-      isNull,
+          .widget<Text>(find.byKey(const Key('receipt-feedback')))
+          .data,
+      contains('gagal dibuat'),
     );
+  });
+
+  testWidgets('Salin struk menyalin teks tanpa membuka lembar berbagi', (
+    WidgetTester tester,
+  ) async {
+    String? copied;
+    var shares = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ReceiptDialog(
+            receipt: _receipt(),
+            imageData: _imageData(),
+            copyText: (text) async => copied = text,
+            shareImage:
+                ({
+                  required Uint8List pngBytes,
+                  required String fileName,
+                  required String caption,
+                }) async {
+                  shares++;
+                  return const ReceiptImageShareResult(
+                    shared: true,
+                    message: 'Gambar struk siap dibagikan.',
+                  );
+                },
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.byKey(const Key('receipt-copy')));
+    await tester.pumpAndSettle();
+
+    expect(shares, 0);
+    expect(copied, contains('Struk AB12-261222-0001'));
+    expect(copied, contains('Total: Rp 10.000'));
+    expect(find.text('Struk disalin ke papan klip.'), findsOneWidget);
   });
 }

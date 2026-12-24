@@ -44,6 +44,7 @@ Legenda: ✅ selesai | ▶ sedang dikerjakan | ⏭ berikutnya | ⬜ nanti | ⛔ 
 | `0.11.0-alpha+10` | Skema v003 (nomor HP pelanggan) + struk WhatsApp | ✅ di branch, uji fisik ✅ | 563/563; `bd78bb2` + branch `feat/wa-receipt`; APK arm64 30.923.301 byte (`versionCode` 2010) |
 | `0.12.0-alpha+11` | RBAC 4 peran, 4 beranda, Kelola Staf + pemisahan Pengaturan/Cadangan | ✅ di branch, uji fisik menunggu | 613/613; `feat/rbac-role-home`; APK arm64 31.055.433 byte (`versionCode` 2011) |
 | `0.16.0-alpha+16` | Bagian 8.5 struk PNG + berbagi WhatsApp; POS/katalog `C&W`; hapus lunak staf/perangkat (v006) | ✅ di branch, uji fisik menunggu | 755/756 (flake lama `auth_meta`); `2a4fc35` + `984f7d1` + `5dda1eb` + `39d6552` (versi); APK arm64 owner 31.672.609 byte, cw 29.627.657 byte (`versionCode` 2016) |
+| `1.0.0+17` | Bagian 8.6 polish pra-1.0 (7 butir) + kustomisasi struk + Bantuan | ✅ di branch, uji fisik menunggu | 772/773 (flake lama `auth_meta`: timeout KDF 30 dtk, lolos sendiri); detail build menyusul |
 
 ## Bagian 0: Scaffold proyek, folder, dependensi ✅
 - Proyek Flutter `kasir_app`: folder `docs/ spike/ lib/core lib/domain lib/features test/`.
@@ -1717,6 +1718,66 @@ Status: **selesai di branch `feat/finishing-pre-v1.0` pada versi
   logo/QR toko, dan ESC/POS Bluetooth/USB bila diperlukan; uji fisik Android
   (memilih WhatsApp dari lembar berbagi) menunggu pemilik.
 
+## ✅ Bagian 8.6 - Polish pra-1.0 & Kustomisasi Struk (24 Des 2026)
+
+Status: **selesai di branch `feat/finishing-pre-v1.0` pada versi
+`1.0.0+17` (keputusan pemilik 24 Des 2026); uji fisik pemilik menunggu.**
+
+- **Butir 1 - glyph sampah `a--` pada struk:** akar masalah karakter
+  perkalian versi mojibake di `lib/features/pos/receipt_image.dart`; diganti
+  `x` ASCII.
+- **Butir 2 - berbagi via WhatsApp:** satu aksi lembar berbagi sistem. Struk
+  dirender PNG lalu `shareReceiptData()` membuka share sheet; dialog pratinjau,
+  isian nomor, tombol kirim WhatsApp (`wa.me`), dan dependensi `url_launcher`
+  dihapus. **Salin struk** tetap ada sebagai cadangan teks.
+- **Butir 3 - login peran:** `O&A` langsung ke beranda admin/pemilik tanpa PIN
+  (`_ensureAdminOperator` di `lib/main_owner.dart`, dipakai `_stageForSession`
+  dan `_buildHome`); peran lain lewat **Ganti Staf** + PIN. `C&W` mengingat
+  peran terakhir (`cw_last_role.txt`) dan langsung membuka layar masuk staf;
+  tombol kembali mengantar ke pemilih peran (mis. Kasir -> Gudang).
+- **Butir 4 - Keystore `C&W` tanpa biometrik:** `kCwKeystoreAndroidOptions` di
+  `lib/domain/services/cw_temp_db_service.dart` eksplisit
+  `enforceBiometrics: false`/`requireBiometricsPerOperation: false`. Prompt
+  kunci layar hanya tersisa pada aksi destruktif (hapus petugas, putuskan
+  pairing) lewat `DeviceCredentialGuard`.
+- **Butir 5 - umpan balik cadangan:** popup beranimasi
+  (`lib/features/backup/backup_feedback_dialog.dart`): awan + panah naik
+  berulang saat bekerja, centang hijau saat berhasil, silang + awan merah saat
+  gagal. Aplikasi tidak pernah tertutup; pengguna menutup lewat **Tutup**.
+- **Butir 6 - PIN `C&W` seragam `O&A`:** isian titik (`PinDotField`) 4-6
+  digit, konfirmasi otomatis di 6 digit; pembuatan PIN 6 digit -> ulangi 6
+  digit. PIN salah memakai goyangan titik + popup, bukan teks di dasar layar.
+- **Butir 7 - galat `C&W` sebagai popup:** galat buka berkas, pairing, impor
+  undangan, dan masuk petugas memakai `_showErrorPopup`
+  (`cw-error-dialog`); tidak ada lagi pesan galat di ujung daftar yang tidak
+  terlihat. Teks penjelas di layar peran/buka berkas/pairing/beranda dipangkas.
+- **Kustomisasi struk (permintaan pemilik):** warna aksen dari palet, judul
+  struk, serta urutan baris header (nama toko, alamat, HP, tanggal transaksi)
+  dan catatan kaki (catatan, HP, email, tautan). Baris nomor struk & kasir
+  adalah konten tetap; hanya urutan keduanya yang bisa ditukar dan selalu
+  berada di bawah blok identitas toko. Bagian ini hanya tampil untuk
+  Admin/Pemilik dan punya pratinjau PNG sebelum simpan.
+- **Bantuan:** tombol `?` di kanan atas beranda (`home-help`) membuka
+  `help_dialog.dart` berisi panduan singkat sesuai peran.
+- **Berkas:** `lib/domain/services/receipt_template.dart` (tipe template,
+  palet, default), `lib/features/pos/receipt_image.dart` (tata letak baru),
+  `receipt_share.dart` (share sheet), `settings_screen.dart` (kartu Identitas
+  Struk + Kustomisasi Struk), `receipt_preview_dialog.dart`,
+  `lib/features/common/help_dialog.dart`.
+- **Data:** template disimpan sebagai kunci bebas di tabel `settings`; tidak
+  ada migrasi skema. `AppSession` memuat template saat buka dan
+  `updateReceiptSettings` menyegarkan tampilan tanpa membuka ulang database.
+- **Tes:** `test/domain/receipt_template_test.dart`,
+  `test/features/receipt_text_test.dart`, `receipt_dialog_test.dart`,
+  `cw_receipt_dialog_test.dart`, `settings_screen_test.dart`,
+  `home_shell_test.dart`, `backup_screen_test.dart`, `cw_gate_test.dart`,
+  `gate_session_flow_test.dart`, `cw_temp_db_service_test.dart`.
+  `flutter analyze` bersih.
+- **Versi (keputusan pemilik 24 Des 2026):** `0.16.0-alpha+16` ->
+  **`1.0.0+17`** (keluar dari alpha setelah butir polish dan kustomisasi
+  struk selesai). `pubspec.yaml`, `kAppVersion`, README, dan tes info sistem
+  disinkronkan.
+
 ## Backlog Lanjutan (di luar alur aktif Bagian 0–8)
 
 ### MVP ringan (rencana Bagian 5 & 7)
@@ -2155,8 +2216,11 @@ paket baru, tanpa `MethodChannel`/NDK kustom, dan tanpa menyentuh
 - **Bagian 8.5 — SELESAI 24 Des 2026 (dikerjakan sebelum v1.0):** Cetak struk
   gambar **PNG** (template yang bisa diperjelas nanti) untuk dibagikan ke
   WhatsApp di Android; lihat bagian
-  `## ✅ Bagian 8.5 - Struk Gambar PNG untuk WhatsApp`. ESC/POS Bluetooth/USB
-  menyusul bila perlu.
+  `## ✅ Bagian 8.5 - Struk Gambar PNG untuk WhatsApp`.
+- **Cetak struk ESC/POS di PC (Windows) — setelah v1.0 (keputusan pemilik
+  24 Des 2026):** sambungkan printer thermal lewat USB/Bluetooth dan cetak
+  struk langsung dari aplikasi Windows. Jangan dikerjakan sebelum rilis v1.0
+  selesai. Versi Android tetap memakai berbagi PNG.
 - **Bagian 9 — DIBATALKAN (keputusan pemilik 24 Des 2026):** Sistem
   hutang/kasbon tidak dikerjakan.
 - **Bagian 10+ (Fase Premium / Managed Service), setelah v1.0 rilis:** Cloud Sync
