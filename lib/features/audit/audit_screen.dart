@@ -148,7 +148,7 @@ class _AuditScreenState extends State<AuditScreen> {
     }
     await _savePairingBytes(
       invitation.fileBytes,
-      suggestedName: 'posarus-undangan-${invitation.deviceCode}.pair',
+      suggestedName: AuditService.invitationFileName(invitation.deviceCode),
       successPrefix: 'Undangan ${invitation.deviceCode} tersimpan',
     );
   }
@@ -197,7 +197,7 @@ class _AuditScreenState extends State<AuditScreen> {
     }
     await _savePairingBytes(
       invitation.fileBytes,
-      suggestedName: 'posarus-undangan-${invitation.deviceCode}.pair',
+      suggestedName: AuditService.invitationFileName(invitation.deviceCode),
       successPrefix: 'Undangan ${invitation.deviceCode} diekspor ulang',
     );
   }

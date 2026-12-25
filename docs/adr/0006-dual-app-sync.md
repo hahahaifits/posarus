@@ -221,7 +221,7 @@ membawa `catalog_version` lebih lama dari berkas temp ditolak agar katalog
 tidak mundur. `sent_events` ditulis idempoten (PK `event_id`) sehingga impor
 ulang berkas yang sama tidak bentrok; antrean `pending_events` baru dipangkas
 setelah katalog benar-benar diterapkan. Nama berkas yang disarankan:
-`posarus-katalog-<device_code>-<business_date>.enc`; jenis berkas tetap
+`<device_code>-katalog-<business_date>-Posarus.enc`; jenis berkas tetap
 ditentukan header, bukan ekstensi.
 
 ### 8. Void dua langkah (Q5)

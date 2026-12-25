@@ -178,7 +178,7 @@ void main() {
     expect(packet.businessDate, '2026-12-23');
     expect(packet.eventCount, 1);
     expect(packet.laterPendingCount, 0);
-    expect(packet.fileName, 'posarus-paket-KSR1-2026-12-23.enc');
+    expect(packet.fileName, 'KSR1-paket-2026-12-23-Posarus.enc');
     // Antrean tidak dipangkas sebelum katalog balik diterapkan.
     expect(service.pendingCount(), 1);
   });

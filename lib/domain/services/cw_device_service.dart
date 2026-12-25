@@ -17,6 +17,7 @@ import '../../core/utils/clock.dart';
 import '../services/cw_local_staff_service.dart';
 import '../services/cw_temp_db_service.dart';
 import '../services/domain_errors.dart';
+import '../services/export_file_names.dart';
 import '../sync/catalog_sync.dart' as catalog_sync;
 import '../sync/cw_pairing.dart';
 import '../sync/sync_errors.dart';
@@ -207,15 +208,15 @@ class CwDeviceService {
 
   /// Nama berkas undangan yang disarankan saat disimpan pengguna.
   static String invitationFileName(String deviceCode) =>
-      'posarus-undangan-$deviceCode.pair';
+      invitationExportFileName(deviceCode);
 
   /// Nama berkas balasan yang disarankan saat disimpan pengguna.
   static String responseFileName(String deviceCode) =>
-      'posarus-balasan-$deviceCode.pair';
+      responseExportFileName(deviceCode);
 
   /// Nama berkas paket data yang disarankan saat disimpan pengguna.
   static String packetFileName(String deviceCode, String businessDate) =>
-      'posarus-paket-$deviceCode-$businessDate$kSyncPacketFileExtension';
+      packetExportFileName(deviceCode, businessDate);
 
   /// Jumlah peristiwa menunggu dikirim (semua hari kerja).
   int pendingCount() =>

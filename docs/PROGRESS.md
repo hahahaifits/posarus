@@ -1657,7 +1657,7 @@ admin saat closing.
      `sealPendingDevicePacket` (`domain/sync/sync_export.dart`) dengan
      `pairing_secret` + seed Ed25519 berkas temp, memilih hari kerja tertua
      yang masih menunggu, lalu layar menyimpannya sebagai
-     `posarus-paket-<kode>-<tanggal>.enc` lewat `pairing_file_io.dart`
+     `<kode>-paket-<tanggal>-Posarus.enc` lewat `pairing_file_io.dart`
      (ekstensi `.enc` karena dialog impor `O&A` Windows hanya menerima
      `.enc`). Antrean **tidak** dipangkas sampai katalog balik diterapkan.
      Berkas itu diimpor di Menu Audit `O&A` (Impor paket data).
@@ -1676,7 +1676,7 @@ admin saat closing.
      `catalog_version` yang lebih lama. `sent_events` idempoten, antrean
      `pending_events` dipangkas setelah katalog diterapkan. UI: tombol
      **Katalog** per perangkat terpasang di Menu Audit `O&A` (dialog hari
-     kerja, berkas `posarus-katalog-<kode>-<tanggal>.enc`) dan tombol
+     kerja, berkas `<kode>-katalog-<tanggal>-Posarus.enc`) dan tombol
      **Terima Katalog dari O&A** di beranda `C&W`. Restore/instal ulang `O&A`
      membuat kunci baru -> setiap `C&W` wajib dipasangkan ulang (rotasi kunci
      terencana, bukan bug).
@@ -1948,10 +1948,19 @@ dirilis sebagai tag `v1.1.0` (25 Des 2026).**
   `D:\Posarus-cache\pre-copilot-strip-1.1.0.bundle`.
 - **Versi `1.1.1+19` (25 Des 2026, perubahan kecil, belum dirilis):** tombol
   **Kirim Data ke O&A** di beranda `C&W` mengekspor amplop `PSREV01` sebagai
-  `posarus-paket-<kode>-<tanggal>.enc`; teks layar Gudang yang menyebut
+  `<kode>-paket-<tanggal>-Posarus.enc`; teks layar Gudang yang menyebut
   "ekspor lewat O&A" dikoreksi. `pubspec.yaml`, `kAppVersion`, README, dan
   tes info sistem disinkronkan; tidak ada APK/installer baru sampai pemilik
   memutuskan rilis.
+- **Nama berkas ekspor + ganti berkas (25 Des 2026, working tree `1.1.1+19`):**
+  semua berkas ekspor manual memakai pola `<kode>-<jenis>-Posarus.<ekstensi>`
+  (`undangan`, `balasan`, `paket-<tanggal>`, `katalog-<tanggal>`) lewat
+  `lib/domain/services/export_file_names.dart`. Android menulis langsung ke
+  `Download/posarus` sebelum dialog SAF, jadi menyimpan ulang nama yang sama
+  mengganti berkas lama (dialog SAF menambah ` (1)`); bila folder ditolak
+  scoped storage, alur kembali ke dialog. Windows tetap memakai dialog simpan
+  dan menimpa berkas yang dipilih. Tes `pairing_file_io_test.dart` menutup
+  kedua jalur.
 
 ## Backlog Lanjutan (di luar alur aktif Bagian 0–8)
 

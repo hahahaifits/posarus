@@ -3,6 +3,10 @@
 /// Abstraksi [PairingFileIo] dipisahkan dari plugin `file_selector` supaya
 /// widget test tidak memanggil channel platform asli. Batas ukuran berkas sama
 /// dengan `lib/core/crypto/pairing_envelope.dart` (256 KiB).
+///
+/// Android menulis langsung ke folder `Download/posarus` lebih dulu supaya
+/// berkas yang namanya sama diganti, bukan ditambah akhiran ` (1)` oleh dialog
+/// SAF. Bila folder itu ditolak scoped storage, alur kembali ke dialog SAF.
 library;
 
 import 'dart:io';
@@ -15,6 +19,15 @@ import '../../core/crypto/pairing_envelope.dart';
 
 /// Ekstensi berkas pasangan perangkat.
 const String kPairingFileExtension = '.pair';
+
+/// Folder ekspor Android yang ditulis lebih dulu.
+///
+/// Nama berkas stabil per kode + jenis, jadi menulis ulang menimpa berkas lama
+/// dan folder pengguna tidak menumpuk salinan.
+const String kAndroidPairingExportPath = '/storage/emulated/0/Download/posarus';
+
+/// Label folder ekspor Android yang aman ditampilkan ke pengguna.
+const String kAndroidPairingExportLabel = 'Download/posarus';
 
 /// Pesan penolakan berkas pasangan yang terlalu besar.
 const String kPairingFileTooLargeMessage =
@@ -56,11 +69,18 @@ abstract class PairingFileIo {
   /// Mengembalikan `null` bila pengguna membatalkan dialog.
   Future<PickedPairingFile?> pickPairingFile();
 
-  /// Membuka dialog simpan dan menulis [bytes] ke lokasi pilihan pengguna.
+  /// Menyimpan [bytes] ke lokasi ekspor.
+  ///
+  /// Android menulis langsung ke [kAndroidPairingExportPath]; bila folder itu
+  /// ditolak, alur kembali ke dialog SAF. Desktop/Windows membuka dialog simpan.
   ///
   /// [extension] memilih akhiran berkas yang dipakai dialog simpan di
   /// Windows/desktop: `.pair` untuk berkas pasangan, `.enc` untuk paket data
   /// `PSREV01`. Android tidak memakai filter ini.
+  ///
+  /// Berkas dengan nama sama diganti, bukan ditambah salinan: Android menulis
+  /// langsung ke [kAndroidPairingExportPath], Windows menimpa berkas hasil
+  /// dialog simpan.
   ///
   /// Mengembalikan path yang ditampilkan ke pengguna, atau `null` bila batal.
   Future<String?> savePairingFile({
@@ -83,9 +103,11 @@ class PlatformPairingFileIo implements PairingFileIo {
     })?
     saveLocation,
     Future<String?> Function(SaveFileDialogParams params)? androidSaveFile,
+    Future<String?> Function(String fileName, Uint8List bytes)? androidDirectSave,
   }) : _openFile = openFile ?? _openWithPlugin,
        _saveLocation = saveLocation ?? _saveWithPlugin,
-       _androidSaveFile = androidSaveFile ?? _saveWithAndroidDialog;
+       _androidSaveFile = androidSaveFile ?? _saveWithAndroidDialog,
+       _androidDirectSave = androidDirectSave ?? _saveToAndroidExportFolder;
 
   final TargetPlatform? platform;
 
@@ -102,6 +124,11 @@ class PlatformPairingFileIo implements PairingFileIo {
   /// Android memakai `flutter_file_dialog` karena `getSaveLocation`
   /// mengembalikan URI `content://` yang tidak bisa ditulis `dart:io`.
   final Future<String?> Function(SaveFileDialogParams params) _androidSaveFile;
+
+  /// Penulis langsung folder ekspor Android; `null` berarti folder ditolak dan
+  /// alur kembali ke dialog SAF. Tes menginjeksi versi tiruan.
+  final Future<String?> Function(String fileName, Uint8List bytes)
+  _androidDirectSave;
 
   static Future<XFile?> _openWithPlugin(List<XTypeGroup> groups) =>
       openFile(acceptedTypeGroups: groups);
@@ -121,6 +148,36 @@ class PlatformPairingFileIo implements PairingFileIo {
   static Future<String?> _saveWithAndroidDialog(
     SaveFileDialogParams params,
   ) => FlutterFileDialog.saveFile(params: params);
+
+  /// Menulis [bytes] ke [kAndroidPairingExportPath], mengganti berkas lama.
+  ///
+  /// `File.writeAsBytes` memotong berkas yang sudah ada, jadi nama berkas yang
+  /// stabil cukup: tidak ada salinan ` (1)`. Bila folder tidak dapat dibuat
+  /// atau ditulis (scoped storage ketat), berkas parsial dibuang dan
+  /// pemanggil memakai dialog SAF.
+  static Future<String?> _saveToAndroidExportFolder(
+    String fileName,
+    Uint8List bytes,
+  ) async {
+    final directory = Directory(kAndroidPairingExportPath);
+    final file = File(
+      '${directory.path}${Platform.pathSeparator}$fileName',
+    );
+    try {
+      await directory.create(recursive: true);
+      await file.writeAsBytes(bytes, flush: true);
+      return '$kAndroidPairingExportLabel/$fileName';
+    } on Object {
+      try {
+        if (await file.exists()) {
+          await file.delete();
+        }
+      } on Object {
+        // Berkas parsial yang gagal dihapus tidak boleh menutupi kegagalan.
+      }
+      return null;
+    }
+  }
 
   @override
   Future<PickedPairingFile?> pickPairingFile() async {
@@ -160,6 +217,15 @@ class PlatformPairingFileIo implements PairingFileIo {
     String extension = kPairingFileExtension,
   }) async {
     if ((platform ?? defaultTargetPlatform) == TargetPlatform.android) {
+      String? direct;
+      try {
+        direct = await _androidDirectSave(suggestedName, bytes);
+      } on Object {
+        direct = null;
+      }
+      if (direct != null) {
+        return direct;
+      }
       final String? saved;
       try {
         saved = await _androidSaveFile(
@@ -196,6 +262,8 @@ class PlatformPairingFileIo implements PairingFileIo {
       return null;
     }
     try {
+      // Ditulis dengan `FileMode.write` bawaan: berkas lama dipotong, jadi
+      // memilih nama yang sudah ada mengganti berkas, bukan menambah salinan.
       final file = File(location.path);
       await file.writeAsBytes(bytes, flush: true);
       return location.path;

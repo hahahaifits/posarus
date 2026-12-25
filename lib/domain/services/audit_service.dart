@@ -25,6 +25,7 @@ import '../sync/sync_errors.dart';
 import '../sync/sync_import.dart';
 import 'app_bootstrap.dart';
 import 'domain_errors.dart';
+import 'export_file_names.dart';
 import 'owner_signing_service.dart';
 import 'session_guard.dart';
 import 'staff_roles.dart';
@@ -289,6 +290,10 @@ class AuditService {
 
   Database get _db => session.database;
 
+  /// Nama berkas undangan `<kode>-undangan-Posarus.pair`.
+  static String invitationFileName(String deviceCode) =>
+      invitationExportFileName(deviceCode);
+
   /// Hari kerja terbaru yang punya karantina/batch.
   List<AuditDayRow> days() {
     requireCapability(session, Capability.auditBatchClosing);
@@ -513,8 +518,7 @@ class AuditService {
         businessDate: packet.businessDate,
         eventCount: packet.eventCount,
         fileBytes: packet.bytes,
-        fileName:
-            'posarus-katalog-${packet.deviceCode}-${packet.businessDate}.enc',
+        fileName: catalogExportFileName(packet.deviceCode, packet.businessDate),
       );
     } on SyncException catch (error) {
       throw AuditServiceException(error.message);

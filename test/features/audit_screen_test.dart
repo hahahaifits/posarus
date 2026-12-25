@@ -440,7 +440,7 @@ void main() {
     await tester.tap(find.byKey(const Key('audit-catalog-day-$_day')));
     await tester.pumpAndSettle();
 
-    expect(io.savedName, 'posarus-katalog-KSR1-$_day.enc');
+    expect(io.savedName, 'KSR1-katalog-$_day-Posarus.enc');
     expect(io.savedBytes, isNotNull);
     expect(
       find.textContaining('Paket katalog KSR1 $_day'),

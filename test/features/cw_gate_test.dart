@@ -224,7 +224,7 @@ void main() {
       tester,
       () => find.byKey(const Key('cw-login-staff-step')).evaluate().isNotEmpty,
     );
-    expect(pairingIo.savedName, 'posarus-balasan-KSR2.pair');
+    expect(pairingIo.savedName, 'KSR2-balasan-Posarus.pair');
     expect(pairingIo.savedBytes, isNotNull);
     expect(readCwDeviceIdentity(tempDb)?.deviceCode, 'KSR2');
 
@@ -588,7 +588,7 @@ void main() {
       () => find.byKey(const Key('cw-home-notice')).evaluate().isNotEmpty,
     );
 
-    expect(io.savedName, 'posarus-paket-KSR1-2026-12-23.enc');
+    expect(io.savedName, 'KSR1-paket-2026-12-23-Posarus.enc');
     expect(io.savedExtension, '.enc');
     expect(utf8.decode(io.savedBytes!.sublist(0, 7)), 'PSREV01');
     expect(

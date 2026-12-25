@@ -134,7 +134,7 @@ void main() {
     await tester.tap(find.byKey(const Key('pairing-device-create')));
     await pumpUntil(tester, () => io.savedBytes != null);
 
-    expect(io.savedName, 'posarus-undangan-KSR2.pair');
+    expect(io.savedName, 'KSR2-undangan-Posarus.pair');
     final invitationBytes = io.savedBytes!;
     expect(controller.error, isNull);
     final row = session.database

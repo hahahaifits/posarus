@@ -248,7 +248,7 @@ class _SyncScreenState extends State<SyncScreen> {
         return;
       }
       final path = await _pairingIo.savePairingFile(
-        suggestedName: 'posarus-undangan-${invitation.deviceCode}.pair',
+        suggestedName: AuditService.invitationFileName(invitation.deviceCode),
         bytes: invitation.fileBytes,
       );
       if (path == null || !mounted) {
