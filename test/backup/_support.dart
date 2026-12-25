@@ -237,24 +237,72 @@ void seedBackupData(
 
   final clock = fixtureClock();
   final ids = UuidV7Generator(random: Random(7), clock: clock);
-  postPurchase(
-    db,
-    const PostPurchaseRequest(
-      purchaseRefId: '01900000-0000-7000-8000-000000000001',
-      warehouseId: 'w1',
-      staffId: 's1',
-      lines: [
-        PurchaseLineInput(
-          productId: 'p1',
-          productUnitId: 'u1',
-          qty: 10,
-          unitCost: 10000,
-        ),
+  final hasPurchaseLedger = db
+      .select(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' "
+        "AND name = 'purchases' LIMIT 1",
+      )
+      .isNotEmpty;
+  if (hasPurchaseLedger) {
+    postPurchase(
+      db,
+      const PostPurchaseRequest(
+        purchaseRefId: '01900000-0000-7000-8000-000000000001',
+        supplierName: 'Pemasok Uji',
+        warehouseId: 'w1',
+        staffId: 's1',
+        lines: [
+          PurchaseLineInput(
+            productId: 'p1',
+            productUnitId: 'u1',
+            qty: 10,
+            unitCost: 10000,
+          ),
+        ],
+      ),
+      clock: clock,
+      ids: ids,
+    );
+  } else {
+    // Skema lama (v001/v002) belum punya `purchases`; catat mutasi + audit
+    // persis seperti pembelian satu baris era pra-v007.
+    db.execute(
+      'INSERT INTO stock_movements (id, product_id, warehouse_id, '
+      'movement_type, qty_delta, value_delta, ref_type, ref_id, created_by, '
+      'created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [
+        ids.nextId(),
+        'p1',
+        'w1',
+        'purchase',
+        10,
+        100000,
+        'purchase',
+        '01900000-0000-7000-8000-000000000001',
+        's1',
+        t,
       ],
-    ),
-    clock: clock,
-    ids: ids,
-  );
+    );
+    db.execute(
+      'UPDATE products SET stock_qty = 10, stock_value = 100000, '
+      'last_cost = 10000, cost_known = 1, updated_at = ? WHERE id = ?',
+      [t, 'p1'],
+    );
+    db.execute(
+      'INSERT INTO audit_log (id, event_type, entity_type, entity_id, '
+      'actor_id, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      [
+        ids.nextId(),
+        'purchase',
+        'purchase',
+        '01900000-0000-7000-8000-000000000001',
+        's1',
+        '{"lines":[{"product_id":"p1","product_unit_id":"u1","qty":10,'
+            '"unit_cost":10000}],"warehouse_id":"w1"}',
+        t,
+      ],
+    );
+  }
   postSale(
     db,
     const PostSaleRequest(

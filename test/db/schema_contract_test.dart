@@ -8,6 +8,7 @@ import 'package:kasir_app/core/db/migrations/v003_customer_phone.dart';
 import 'package:kasir_app/core/db/migrations/v004_staff_roles.dart';
 import 'package:kasir_app/core/db/migrations/v005_sync_staging.dart';
 import 'package:kasir_app/core/db/migrations/v006_soft_delete.dart';
+import 'package:kasir_app/core/db/migrations/v007_purchases.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 import '_support.dart';
@@ -25,7 +26,7 @@ void main() {
   tearDown(() => db.close());
 
   group('struktur skema', () {
-    test('1. 20 tabel ada dan semuanya STRICT', () {
+    test('1. 23 tabel ada dan semuanya STRICT', () {
       const expectedTables = {
         'products',
         'product_units',
@@ -47,6 +48,9 @@ void main() {
         'staging_product_units',
         'temp_entity_aliases',
         'applied_events',
+        'suppliers',
+        'purchases',
+        'purchase_items',
       };
       final rows = db.select(
         "SELECT name, sql FROM sqlite_master "
@@ -54,7 +58,7 @@ void main() {
       );
       final names = {for (final row in rows) row['name'] as String};
       expect(names, expectedTables);
-      expect(rows, hasLength(20));
+      expect(rows, hasLength(23));
       for (final row in rows) {
         expect(
           (row['sql'] as String).toUpperCase(),
@@ -64,7 +68,7 @@ void main() {
       }
     });
 
-    test('2. 18 indeks wajib ada', () {
+    test('2. 21 indeks wajib ada', () {
       const expected = {
         'idx_product_units_one_base_per_product',
         'idx_product_units_product_id',
@@ -84,6 +88,9 @@ void main() {
         'idx_staging_events_status_business_date',
         'idx_applied_events_device',
         'idx_staff_users_live_name',
+        'idx_purchases_business_date',
+        'idx_purchases_supplier_id',
+        'idx_purchase_items_product_id',
       };
       final rows = db.select(
         "SELECT name FROM sqlite_master "
@@ -93,7 +100,7 @@ void main() {
       expect(names, expected);
     });
 
-    test('3. 22 trigger imutabilitas ada', () {
+    test('3. 26 trigger imutabilitas ada', () {
       const expected = {
         'trg_stock_movements_reject_update',
         'trg_stock_movements_reject_delete',
@@ -117,17 +124,21 @@ void main() {
         'trg_staff_users_reject_delete',
         'trg_staff_users_deleted_at_once',
         'trg_paired_devices_reject_delete',
+        'trg_purchases_reject_update',
+        'trg_purchases_reject_delete',
+        'trg_purchase_items_reject_update',
+        'trg_purchase_items_reject_delete',
       };
       final rows = db.select(
         "SELECT name FROM sqlite_master WHERE type = 'trigger'",
       );
       final names = {for (final row in rows) row['name'] as String};
       expect(names, expected);
-      expect(names, hasLength(22));
+      expect(names, hasLength(26));
     });
 
     test(
-      '4. DDL v001 + v002 + v003 + v004 + v005 + v006 identik dengan docs/schema_v2.sql',
+      '4. DDL v001-v007 identik dengan docs/schema_v2.sql',
       () {
         final file = File('docs/schema_v2.sql');
         expect(file.existsSync(), isTrue);
@@ -141,6 +152,7 @@ void main() {
           ...v004Statements,
           ...v005Statements,
           ...v006Statements,
+          ...v007Statements,
         ].map(normalizeSql).toList();
 
         expect(actual, hasLength(expected.length));

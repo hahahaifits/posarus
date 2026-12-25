@@ -45,12 +45,17 @@ void migrateTemporaryDb(Database db) {
   if (from == kTemporarySchemaVersion) {
     return;
   }
-  if (from != 0) {
+  if (from != 0 && from != 1) {
     throw MigrationException('Versi berkas temp tidak dikenal: $from.');
   }
 
   db.inTransaction(() {
-    for (final statement in temporarySchemaV1Statements) {
+    if (from == 0) {
+      for (final statement in temporarySchemaV1Statements) {
+        db.execute(statement);
+      }
+    }
+    for (final statement in temporarySchemaV2Statements) {
       db.execute(statement);
     }
     db.userVersion = kTemporarySchemaVersion;

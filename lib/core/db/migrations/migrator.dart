@@ -12,9 +12,10 @@ import 'v003_customer_phone.dart';
 import 'v004_staff_roles.dart';
 import 'v005_sync_staging.dart';
 import 'v006_soft_delete.dart';
+import 'v007_purchases.dart';
 
 /// Versi skema terbaru yang dikenal aplikasi ini.
-const int currentSchemaVersion = v006Version;
+const int currentSchemaVersion = v007Version;
 
 /// Menaikkan `PRAGMA user_version` dari versi saat ini ke
 /// [currentSchemaVersion].
@@ -94,6 +95,28 @@ void migrate(Database db) {
         v006CreatePairedDevicesRestrictUpdateSql,
         v006CreatePairedDevicesRejectDeleteSql,
       ],
+    );
+  }
+
+  if (from < v007Version) {
+    // Batch pembelian + snapshot pemasok di karantina. `staging_events`
+    // dibangun ulang agar kolom `supplier_name` ikut; tabel baru dibuat di
+    // transaksi yang sama supaya versi skema tidak tertinggal dari DDL.
+    rebuildTable(
+      db,
+      table: 'staging_events',
+      createTableSql: v007CreateStagingEventsSql,
+      copyDataSql: v007CopyStagingEventsSql,
+      beforeCopy: (db) {
+        for (final statement in v007Statements.take(10)) {
+          db.execute(statement);
+        }
+      },
+      statementsAfterRename: const [
+        v007CreateStagingEventsIndexSql,
+        v007CreateStagingEventsRejectDeleteSql,
+      ],
+      setUserVersion: v007Version,
     );
   }
 

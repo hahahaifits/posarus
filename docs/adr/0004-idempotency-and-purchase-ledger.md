@@ -1,9 +1,28 @@
 # ADR 0004: Idempotensi transaksi dan buku pembelian
 
-- **Status:** Diterima (aktif sejak pra-0.8)
+- **Status:** Diterima (aktif sejak pra-0.8); **diamandemen v007** (25 Des 2026):
+  tabel `purchases`/`purchase_items` ditambahkan setelah pemilik meminta riwayat
+  restok per batch/pemasok.
 - **Tanggal:** 20 Desember 2026
 - **Rujukan:** `docs/rules.md` §12.1; `docs/PROGRESS.md` Temuan Bagian 5 dan
   "Keputusan terkunci"; `ROADMAP.md` §3 (Idempotensi pembelian).
+
+## Amendemen v007 (25 Desember 2026)
+
+Pemilik menyetujui penambahan tabel `suppliers`, `purchases`, dan
+`purchase_items` untuk fitur restok berbatch + riwayat per pemasok. Keputusan
+pembelian pada ADR ini tetap berlaku, dengan perubahan:
+
+- `purchases.id` = `purchase_ref_id`; seluruh `stock_movements` dan
+  `audit_log.entity_id` memakai ID yang sama.
+- Idempotensi pembelian kini **dijamin DB**: PK `purchases.id`, trigger
+  append-only, dan pengecekan payload di service. Retry dengan payload berbeda
+  ditolak tanpa menulis apa pun.
+- Baris item disimpan di `purchase_items`; `purchases` juga mencatat
+  `supplier_id`, `business_date`, `total_amount`, dan `source` (`owner`/`cw`).
+- Data historis pra-v007 tidak diisi ulang; dokumen baru mulai v007. Riwayat
+  lama tetap terbaca dari `stock_movements` + `audit_log`.
+
 
 ## Konteks
 

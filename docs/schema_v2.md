@@ -177,6 +177,24 @@ memakai `INSERT ... ON CONFLICT("key") DO UPDATE`. Nilai `last_invoice_seq`
 wajib divalidasi di layer domain sebagai digit non-negatif sebelum ditulis;
 skema tidak memaksa tipe angka karena kolomnya `TEXT`.
 
+### `suppliers` (v007)
+
+Master pemasok untuk batch restok. Nama unik agar replay dari perangkat `C&W`
+bisa melakukan upsert berdasarkan nama tanpa membuat duplikat.
+
+| Kolom | Tipe | Null | Default | Constraint |
+|---|---|---|---|---|
+| `id` | `TEXT` | tidak | — | PK |
+| `name` | `TEXT` | tidak | — | `UNIQUE`, non-kosong divalidasi domain |
+| `phone` | `TEXT` | ya | — | — |
+| `address` | `TEXT` | ya | — | — |
+| `note` | `TEXT` | ya | — | — |
+| `is_active` | `INTEGER` | tidak | `1` | `CHECK (is_active IN (0,1))` |
+| `created_at`, `updated_at` | `TEXT` | tidak | — | — |
+
+Pemasok tidak dihapus fisik saat masih dirujuk `purchases`; nonaktifkan dengan
+`is_active = 0` agar riwayat tetap terbaca.
+
 ## Lapisan buku besar (append-only)
 
 ### `stock_movements`
@@ -204,16 +222,17 @@ Trigger menolak perubahan dan penghapusan:
 - `trg_stock_movements_reject_update` — `BEFORE UPDATE`, `RAISE(ABORT, ...)`.
 - `trg_stock_movements_reject_delete` — `BEFORE DELETE`, `RAISE(ABORT, ...)`.
 
-Pembelian tidak punya tabel dokumen terpisah pada draf ini. Satu pembelian =
-satu DB transaction yang menulis `stock_movements` dengan `ref_type =
-'purchase'` dan `ref_id` UUIDv7 yang sama untuk seluruh baris, ditambah
-`audit_log` dengan `entity_id = ref_id`. Penjualan memakai
-`ref_type = 'transaction'` dan `ref_id = transactions.id`.
+Satu pembelian = satu DB transaction yang menulis header `purchases`, baris
+`purchase_items`, `stock_movements` dengan `ref_type = 'purchase'` dan `ref_id =
+purchases.id` yang sama untuk seluruh baris, ditambah `audit_log` dengan
+`entity_id = purchases.id`. Penjualan memakai `ref_type = 'transaction'` dan
+`ref_id = transactions.id`.
 
-Batas jujur: tanpa tabel `purchases`/`purchase_items`, mutasi pembelian **tidak
-dijamin idempoten** di level DB. Idempotensi pembelian (memakai `ref_id` yang
-sama untuk retry) harus ditegakkan di service; skema hanya menjamin `ref_id`
-wajib terisi dan FK/append-only konsisten.
+Sejak v007 mutasi pembelian **dijamin idempoten** di level DB: `purchases.id`
+adalah kunci idempotensi, seluruh baris dan mutasi memakai `ref_id` yang sama,
+dan trigger menolak perubahan/penghapusan dokumen. Retry dengan ID yang sama
+mengembalikan hasil lama; payload berbeda untuk ID yang sama ditolak service.
+
 
 ## Lapisan dokumen
 
@@ -322,6 +341,44 @@ Transfer `draft` tidak menyentuh stok. Transfer `completed` menulis dua mutasi
 (`transfer_out`, `transfer_in`) dengan `ref_id` yang sama dalam satu DB
 transaction. Transfer tidak bisa dibatalkan; koreksi lewat transfer balik.
 
+### `purchases` (v007)
+
+Header batch restok. `id` adalah UUIDv7 yang juga dipakai sebagai
+`stock_movements.ref_id` dan kunci idempotensi.
+
+| Kolom | Tipe | Null | Default | Constraint |
+|---|---|---|---|---|
+| `id` | `TEXT` | tidak | — | PK; UUIDv7 |
+| `supplier_id` | `TEXT` | tidak | — | FK -> `suppliers.id` `ON DELETE RESTRICT` |
+| `warehouse_id` | `TEXT` | tidak | — | FK -> `warehouses.id` `ON DELETE RESTRICT` |
+| `staff_id` | `TEXT` | tidak | — | FK -> `staff_users.id` `ON DELETE RESTRICT` |
+| `business_date` | `TEXT` | tidak | — | `YYYY-MM-DD` (zona toko) |
+| `total_amount` | `INTEGER` | tidak | — | `CHECK (total_amount >= 0)` |
+| `note` | `TEXT` | ya | — | — |
+| `source` | `TEXT` | tidak | `'owner'` | `CHECK IN ('owner','cw')` |
+| `created_at` | `TEXT` | tidak | — | — |
+
+Trigger `trg_purchases_reject_update` dan `trg_purchases_reject_delete`
+menjadikan dokumen ini append-only.
+
+### `purchase_items` (v007)
+
+| Kolom | Tipe | Null | Constraint |
+|---|---|---|---|
+| `purchase_id` | `TEXT` | tidak | FK -> `purchases.id` RESTRICT; PK bersama `line_no` |
+| `line_no` | `INTEGER` | tidak | `CHECK (line_no >= 1)` |
+| `product_id` | `TEXT` | tidak | FK -> `products.id` RESTRICT |
+| `product_unit_id` | `TEXT` | tidak | FK -> `product_units.id` RESTRICT |
+| `qty` | `INTEGER` | tidak | `CHECK (qty > 0)` |
+| `conversion_factor` | `INTEGER` | tidak | `CHECK (conversion_factor > 0)`; snapshot |
+| `qty_base` | `INTEGER` | tidak | `CHECK (qty_base > 0)` |
+| `unit_cost` | `INTEGER` | tidak | `CHECK (unit_cost >= 0)` |
+| `line_total` | `INTEGER` | tidak | `CHECK (line_total >= 0)` |
+| `note` | `TEXT` | ya | — |
+
+Constraint: `CHECK (qty_base = qty * conversion_factor)` dan
+`CHECK (line_total = qty * unit_cost)`. Trigger menolak `UPDATE`/`DELETE`.
+
 ### `audit_log`
 
 | Kolom | Tipe | Null | Default | Constraint |
@@ -411,6 +468,7 @@ Satu baris per peristiwa (header nota); item ada di `staging_event_lines`.
 | `payment_method` | `TEXT` | ya | `cash`/`qris`/`transfer` |
 | `total_amount`, `paid_amount`, `change_amount` | `INTEGER` | ya | `>= 0` |
 | `total_bayar` | `INTEGER` | ya | `>= 0` (harga beli nota) |
+| `supplier_name` | `TEXT` | ya | snapshot pemasok batch `purchase` (v007) |
 | `void_ref_id` | `TEXT` | ya | referensi `event_id` penjualan |
 | `reason` | `TEXT` | ya | wajib non-kosong untuk `adjustment` |
 | `closing_id` | `TEXT` | ya | FK -> `batch_closings.id` RESTRICT |
@@ -497,6 +555,9 @@ restore akan menggandakan stok bila registry hilang.
 | `idx_staging_events_status_business_date` | `staging_events` | `(status, business_date)` | v005 |
 | `idx_applied_events_device` | `applied_events` | `(device_id, applied_at)` | v005 |
 | `idx_staff_users_live_name` | `staff_users` | `(name)` | v006; unik parsial `WHERE deleted_at IS NULL` |
+| `idx_purchases_business_date` | `purchases` | `(business_date)` | v007 |
+| `idx_purchases_supplier_id` | `purchases` | `(supplier_id)` | v007 |
+| `idx_purchase_items_product_id` | `purchase_items` | `(product_id)` | v007 |
 
 Indeks otomatis tambahan dibuat SQLite untuk setiap `PRIMARY KEY` dan `UNIQUE`.
 
@@ -526,6 +587,10 @@ Indeks otomatis tambahan dibuat SQLite untuk setiap `PRIMARY KEY` dan `UNIQUE`.
 | `trg_staff_users_reject_delete` | `staff_users` | `BEFORE DELETE` | Tolak hapus fisik; pakai `deleted_at` |
 | `trg_staff_users_deleted_at_once` | `staff_users` | `BEFORE UPDATE OF deleted_at` saat `OLD.deleted_at IS NOT NULL` | `deleted_at` satu arah |
 | `trg_paired_devices_reject_delete` | `paired_devices` | `BEFORE DELETE` | Tolak hapus fisik; pakai `deleted_at` |
+| `trg_purchases_reject_update` | `purchases` | `BEFORE UPDATE` | Tolak ubah dokumen pembelian |
+| `trg_purchases_reject_delete` | `purchases` | `BEFORE DELETE` | Tolak hapus dokumen pembelian |
+| `trg_purchase_items_reject_update` | `purchase_items` | `BEFORE UPDATE` | Tolak ubah baris pembelian |
+| `trg_purchase_items_reject_delete` | `purchase_items` | `BEFORE DELETE` | Tolak hapus baris pembelian |
 
 `trg_transactions_only_void` mengunci seluruh kolom historis dengan
 `NEW.<kolom> IS OLD.<kolom>`: `id`, `invoice_number`, `warehouse_id`,
@@ -548,6 +613,9 @@ staff_users 1---N stock_transfers (created_by)
 staff_users 1---N audit_log (actor_id, approved_by)
 transactions 1---N transaction_items
 stock_transfers 1---N stock_transfer_items
+suppliers 1---N purchases
+purchases 1---N purchase_items
+purchases 1---N stock_movements (ref_id)
 customers 1---N transactions
 paired_devices 1---N staging_events
 paired_devices 1---N staging_products

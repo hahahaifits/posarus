@@ -241,9 +241,11 @@ Aturan tambahan:
 - Constraint PK/UNIQUE di DB adalah jaring pengaman terakhir, bukan alasan untuk
   menulis item lebih dulu.
 - Pembelian memakai `ref_id` UUIDv7 yang sama untuk seluruh `stock_movements`
-  dengan `ref_type = 'purchase'`; `audit_log.entity_id` memakai `ref_id` itu.
-  Tanpa tabel `purchases`/`purchase_items`, idempotensi pembelian tidak dijamin
-  DB dan wajib ditegakkan di service.
+  dengan `ref_type = 'purchase'`; `audit_log.entity_id` dan `purchases.id`
+  memakai `ref_id` itu. Sejak skema v007 header + baris pembelian disimpan di
+  `purchases`/`purchase_items`, sehingga retry dengan ID sama dicek langsung di
+  level DB; payload berbeda untuk ID yang sama wajib ditolak tanpa menulis apa
+  pun.
 
 ## 13. Waktu: UTC vs zona toko
 

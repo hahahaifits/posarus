@@ -9,7 +9,10 @@
 library;
 
 /// Versi skema berkas temp terbaru.
-const int kTemporarySchemaVersion = 1;
+const int kTemporarySchemaVersion = 2;
+
+/// Versi skema temp yang menyimpan snapshot pemasok pada batch pembelian.
+const int kTemporarySchemaV2 = 2;
 
 /// Nama berkas temp untuk peran [role]; `null` bila peran tidak dikenal.
 String? temporaryDbFileNameForRole(String role) {
@@ -286,4 +289,17 @@ const List<String> temporarySchemaV1Statements = <String>[
   tempCreatePendingEventsPurgeTriggerSql,
   tempCreatePendingEventLinesNoUpdateTriggerSql,
   tempCreatePendingEventLinesPurgeTriggerSql,
+];
+
+/// Snapshot nama pemasok untuk batch pembelian (v2).
+///
+/// Kolom nullable karena peristiwa `sale`/`void_sale`/`adjustment`/`transfer`
+/// tidak punya pemasok dan berkas v1 tidak menyimpannya.
+const String tempAlterPendingEventsSupplierSql = r'''
+ALTER TABLE pending_events ADD COLUMN supplier_name TEXT;
+''';
+
+/// Statement migrasi temp v1 -> v2.
+const List<String> temporarySchemaV2Statements = <String>[
+  tempAlterPendingEventsSupplierSql,
 ];

@@ -2420,6 +2420,39 @@ paket baru, tanpa `MethodChannel`/NDK kustom, dan tanpa menyentuh
   kategori menjadi pemilih dua tingkat. Tidak ada perubahan skema pada
   gelombang revisi UI/UX di bawah.
 
+### Revisi katalog + batch restok + struk `C&W` (permintaan pemilik 25 Des 2026, selesai di repo)
+- **Katalog mandiri:** menu **Katalog** menjadi entri utama `HomeShell` untuk
+  kedua peran `C&W`; isi dikelompokkan per kategori (kategori kosong ->
+  "Tanpa kategori") dan bisa dicari lewat nama, kategori, atau barcode. Daftar
+  katalog dilepas dari layar Kasir/Gudang.
+- **Gudang `C&W`:** halaman awal kini menampilkan **barang yang masuk di batch
+  saat ini** plus riwayat batch sampai sinkron/paket katalog berikutnya; satu
+  baris per batch dengan rincian yang bisa dibuka. Pola riwayat batch yang sama
+  dipakai layar Kasir `C&W`.
+- **Restok multi-baris:** `O&A` dan `C&W` mewajibkan pemasok/penitip sebelum
+  barang boleh ditambahkan, lalu mendukung satu batch berisi banyak barang
+  (qty, harga, catatan per baris, total batch). Skema v007 (`suppliers`,
+  `purchases`, `purchase_items`) menjadi dokumen batch resmi; `purchases.id`
+  = `stock_movements.ref_id` sekaligus kunci idempotensi.
+- **`O&A`:** metode bayar POS menjadi **tunai/QRIS/transfer** (non-tunai
+  dianggap uang pas dan kolom dibayar disembunyikan).
+- **Struk `C&W` = `O&A`:** paket katalog membawa blok `store` (identitas toko +
+  judul/aksen/urutan field/catatan kaki), lalu `CwPosFacade` mengekspos
+  `storeName`, `receiptIdentity`, `receiptTemplate`. Urutan gambar struk:
+  judul -> identitas toko -> nomor struk/kasir -> item -> total -> catatan
+  kaki. Tidak ada lagi baris "Terima kasih sudah berbelanja." otomatis, jadi
+  catatan kaki kosong tidak menghasilkan baris apa pun. Bagian header dan
+  catatan kaki di Pengaturan dipisah `Divider` + label "Tambah baris ..."
+  agar baris yang dihapus tidak tampak berpindah bagian.
+- **Barcode usul barang baru:** dialog "Usul barang baru" di Gudang `C&W`
+  punya isian barcode + tombol kamera (pemindai yang sama dengan POS).
+- **Verifikasi:** `flutter analyze` = **No issues found!**; `flutter test` =
+  **817/817 lulus**. Uji baru: paket katalog membawa identitas toko + tampilan
+  struk, catatan kaki kosong tidak menambah baris, katalog `C&W`, batch restok
+  `O&A`/`C&W`, QRIS/transfer POS.
+- **Belum:** uji alur penuh di perangkat dan kenaikan versi (menunggu
+  persetujuan pemilik; lihat usulan di laporan).
+
 ### Pasca-v1.0
 - **Bagian 8.5 - SELESAI 24 Des 2026 (dikerjakan sebelum v1.0):** Cetak struk
   gambar **PNG** (template yang bisa diperjelas nanti) untuk dibagikan ke
@@ -2507,6 +2540,12 @@ int divRoundHalfUp(int a, int b) {
   mutasi penjualan asli (`value_applied` dikembalikan persis).
 - `docs/schema_v2.sql` = sumber utama skema DB yang dijalankan di tes;
   `docs/schema_v2.md` wajib selaras dengan `.sql`.
+- **v007 (disetujui pemilik 25 Des 2026):** tabel `suppliers`, `purchases`, dan
+  `purchase_items` menjadi dokumen resmi batch restok; `purchases.id` = ref id
+  `stock_movements` dan kunci idempotensi. Pemasok wajib per batch. Trigger
+  append-only menolak `UPDATE`/`DELETE` pada dokumen dan baris pembelian.
+  `staging_events` menyimpan snapshot `supplier_name` untuk replay `C&W`.
+  Data historis pra-v007 tidak diisi ulang.
 
 **Keputusan terkunci lama (tetap berlaku):**
 - **3 aturan besi:** (1) stok dan `stock_value` = `SUM(qty_delta)` /

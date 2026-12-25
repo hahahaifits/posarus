@@ -6,7 +6,7 @@ import 'package:kasir_app/core/db/migrations/v002_product_price.dart';
 import 'package:kasir_app/core/db/migrations/v003_customer_phone.dart';
 import 'package:kasir_app/core/db/migrations/v004_staff_roles.dart';
 import 'package:kasir_app/core/db/migrations/v005_sync_staging.dart';
-import 'package:kasir_app/core/db/migrations/v006_soft_delete.dart';
+import 'package:kasir_app/core/db/migrations/v007_purchases.dart';
 import 'package:kasir_app/core/errors.dart';
 import 'package:sqlite3/sqlite3.dart';
 
@@ -120,7 +120,7 @@ void _seedV001Data(Database db) {
 }
 
 void main() {
-  test('migrate menaikkan user_version 0 -> 6 dan membuat 20 tabel', () {
+  test('migrate menaikkan user_version 0 -> 7 dan membuat 23 tabel', () {
     final db = sqlite3.openInMemory();
     addTearDown(db.close);
     db.execute('PRAGMA foreign_keys = ON');
@@ -129,9 +129,9 @@ void main() {
     migrate(db);
 
     expect(db.userVersion, currentSchemaVersion);
-    expect(db.userVersion, v006Version);
-    expect(_count(db, 'table'), 20);
-    expect(_count(db, 'trigger'), 22);
+    expect(db.userVersion, v007Version);
+    expect(_count(db, 'table'), 23);
+    expect(_count(db, 'trigger'), 26);
     expect(foreignKeyViolations(db), isEmpty);
   });
 
@@ -208,7 +208,7 @@ void main() {
     migrate(db);
 
     expect(db.userVersion, currentSchemaVersion);
-    expect(db.userVersion, v006Version);
+    expect(db.userVersion, v007Version);
 
     // Data v001 tidak boleh berubah sedikit pun.
     expect(_rows(db, 'SELECT * FROM products ORDER BY id'), productsBefore);
@@ -259,7 +259,7 @@ void main() {
 
     expect(foreignKeyViolations(db), isEmpty);
     expect(db.select('PRAGMA integrity_check').first.columnAt(0), 'ok');
-    expect(db.select('PRAGMA user_version').first.columnAt(0), 6);
+    expect(db.select('PRAGMA user_version').first.columnAt(0), 7);
   });
 
   test('migrate 2 -> 6 menormalkan phone dan memasang batas unik', () {
@@ -310,7 +310,7 @@ void main() {
 
     migrate(db);
 
-    expect(db.userVersion, v006Version);
+    expect(db.userVersion, v007Version);
     expect(
       _rows(
         db,
@@ -381,7 +381,7 @@ void main() {
 
     migrate(db);
 
-    expect(db.userVersion, v006Version);
+    expect(db.userVersion, v007Version);
     expect(_rows(db, 'SELECT id, name, role FROM staff_users ORDER BY id'), [
       {'id': 's1', 'name': 'Admin', 'role': 'owner'},
       {'id': 's2', 'name': 'Kasir', 'role': 'cashier'},
@@ -451,7 +451,7 @@ void main() {
 
     migrate(db);
 
-    expect(db.userVersion, v006Version);
+    expect(db.userVersion, v007Version);
     expect(
       _rows(
         db,
