@@ -8,6 +8,7 @@ import 'package:kasir_app/core/db/temp/temp_database.dart';
 import 'package:kasir_app/core/utils/clock.dart';
 import 'package:kasir_app/domain/services/cw_pos_facade.dart';
 import 'package:kasir_app/domain/services/cw_temp_db_service.dart';
+import 'package:kasir_app/domain/services/receipt_template.dart';
 import 'package:kasir_app/domain/sync/catalog_sync.dart';
 import 'package:kasir_app/domain/sync/sync_errors.dart';
 
@@ -434,6 +435,75 @@ void main() {
       temp.select('SELECT COUNT(*) AS c FROM catalog_items').first['c'],
       isPositive,
     );
+  });
+
+  test('paket katalog membawa identitas toko dan tampilan struk', () {
+    final main = openDomainDb();
+    addTearDown(main.close);
+    seedSyncVector(main);
+    const t = '2026-12-22T00:00:00.000Z';
+    void write(String key, String value) {
+      main.execute(
+        'INSERT INTO settings (id, "key", value, updated_at) VALUES (?, ?, ?, ?) '
+        'ON CONFLICT("key") DO UPDATE SET value = excluded.value, '
+        'updated_at = excluded.updated_at',
+        ['set-receipt-$key', key, value, t],
+      );
+    }
+
+    write('store_name', 'Warung Ari');
+    write('store_address', 'Jl. Merdeka 1');
+    write('store_phone', '6281234567890');
+    write('store_email', 'toko@example.com');
+    write('store_link', 'warungari.id');
+    write('receipt_footer', 'Terima kasih sudah mampir.');
+    write('receipt_title', 'NOTA WARUNG');
+    write('receipt_accent_color', '#2E7D32');
+    write('receipt_header_fields', 'store_name,store_address');
+    write('receipt_meta_order', 'cashier_first');
+    write('receipt_footer_fields', 'note,store_phone');
+
+    final snapshot = buildCatalogSnapshot(main);
+    expect(snapshot.receiptProfile.storeName, 'Warung Ari');
+    expect(snapshot.receiptProfile.identity.address, 'Jl. Merdeka 1');
+    final payloadText = String.fromCharCodes(snapshot.toPayload());
+    expect(payloadText, contains('Warung Ari'));
+    expect(payloadText, contains('NOTA WARUNG'));
+
+    final path = '${dir.path}/cashier-receipt.db';
+    final temp = openCwDb(path);
+    addTearDown(temp.close);
+    seedCwSettings(temp, role: 'cashier');
+    applyCatalogPayload(temp, snapshot.toPayload());
+
+    expect(readTemporarySetting(temp, 'store_name'), 'Warung Ari');
+    expect(readTemporarySetting(temp, 'receipt_title'), 'NOTA WARUNG');
+
+    final clock = Clock.fixed(DateTime.utc(2026, 12, 23, 4));
+    final facade = CwPosFacade(
+      temp: CwTempDb(role: 'cashier', path: path, database: temp),
+      clock: clock,
+      ids: fixtureIds(clock: clock),
+    );
+    expect(facade.storeName, 'Warung Ari');
+    final identity = facade.receiptIdentity;
+    expect(identity.address, 'Jl. Merdeka 1');
+    expect(identity.phone, '6281234567890');
+    expect(identity.email, 'toko@example.com');
+    expect(identity.link, 'warungari.id');
+    expect(identity.footer, 'Terima kasih sudah mampir.');
+    final template = facade.receiptTemplate;
+    expect(template.title, 'NOTA WARUNG');
+    expect(template.accentColor, 0xFF2E7D32);
+    expect(template.metaOrder, ReceiptMetaOrder.cashierFirst);
+    expect(template.headerFields, [
+      ReceiptHeaderField.storeName,
+      ReceiptHeaderField.storeAddress,
+    ]);
+    expect(template.footerFields, [
+      ReceiptFooterField.note,
+      ReceiptFooterField.storePhone,
+    ]);
   });
 
   test('paket katalog untuk perangkat lain ditolak', () async {

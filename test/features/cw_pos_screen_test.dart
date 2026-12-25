@@ -92,10 +92,15 @@ void main() {
     expect(find.byKey(const Key('cw-pos-line-u-kopi-pcs')), findsOneWidget);
   });
 
-  testWidgets('katalog tampil lalu bayar menulis antrean lokal', (
+  testWidgets('cari katalog lalu bayar menulis antrean lokal', (
     WidgetTester tester,
   ) async {
     await pumpScreen(tester);
+    await tester.enterText(
+      find.byKey(const Key('cw-pos-search')),
+      'indomie',
+    );
+    await tester.pumpAndSettle();
     expect(find.text('Indomie Goreng'), findsOneWidget);
     expect(find.text('Rp 3.500'), findsOneWidget);
 
@@ -139,6 +144,8 @@ void main() {
 
     await tester.tap(find.byKey(const Key('cw-pos-receipt-done')));
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('cw-pos-history')));
+    await tester.pumpAndSettle();
     expect(
       find.byKey(const Key('cw-pos-sale-KSR1-261223-0001')),
       findsOneWidget,
@@ -149,6 +156,11 @@ void main() {
     WidgetTester tester,
   ) async {
     await pumpScreen(tester);
+    await tester.enterText(
+      find.byKey(const Key('cw-pos-search')),
+      'indomie',
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('cw-pos-product-p-indomie')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('cw-pos-paid')), '1000');
@@ -172,11 +184,15 @@ void main() {
       ],
     );
     await pumpScreen(tester);
+    await tester.tap(find.byKey(const Key('cw-pos-history')));
+    await tester.pumpAndSettle();
     expect(
       find.byKey(Key('cw-pos-sale-${sale.invoiceNumber}')),
       findsOneWidget,
     );
 
+    await tester.tap(find.byKey(Key('cw-pos-sale-${sale.invoiceNumber}')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(Key('cw-pos-void-${sale.invoiceNumber}')));
     await tester.pumpAndSettle();
     await tester.enterText(
@@ -194,7 +210,7 @@ void main() {
         .single;
     expect(voidRow['void_ref_id'], sale.eventId);
     expect(voidRow['reason'], 'Salah input');
-    expect(find.textContaining('Dibatalkan'), findsOneWidget);
+    expect(find.textContaining('Dibatalkan'), findsWidgets);
     expect(find.byKey(Key('cw-pos-void-${sale.invoiceNumber}')), findsNothing);
   });
 }

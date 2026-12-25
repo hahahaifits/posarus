@@ -14,6 +14,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../domain/services/cw_pos_facade.dart';
 import '../common/barcode_scan_sheet.dart';
 import '../pos/receipt_image.dart';
+import 'cw_history_screen.dart';
 import 'cw_receipt_dialog.dart';
 import '../products/money_format.dart';
 
@@ -43,8 +44,6 @@ class _CwPosScreenState extends State<CwPosScreen> {
   final _paid = TextEditingController();
   final List<_CartLine> _cart = <_CartLine>[];
   List<CwCatalogProduct> _catalog = const <CwCatalogProduct>[];
-  List<CwLocalSale> _sales = const <CwLocalSale>[];
-  String _businessDate = '';
   String _method = 'cash';
   String? _error;
   String? _notice;
@@ -69,20 +68,16 @@ class _CwPosScreenState extends State<CwPosScreen> {
 
   void _reload() {
     try {
-      final businessDate = widget.facade.businessDateNow();
       setState(() {
         _catalog = widget.facade.catalog(
           query: _search.text,
           sellableOnly: true,
         );
-        _sales = widget.facade.salesForBusinessDate(businessDate);
-        _businessDate = businessDate;
         _error = null;
       });
     } on CwPosFacadeException catch (error) {
       setState(() {
         _catalog = const <CwCatalogProduct>[];
-        _sales = const <CwLocalSale>[];
         _error = error.message;
       });
     }
@@ -275,7 +270,14 @@ class _CwPosScreenState extends State<CwPosScreen> {
     List<_CartLine> soldLines,
     int paidAmount,
   ) {
+    final identity = widget.facade.receiptIdentity;
+    final template = widget.facade.receiptTemplate;
     final imageData = ReceiptImageData(
+      storeName: widget.facade.storeName,
+      storeAddress: identity.address,
+      storePhone: identity.phone,
+      storeEmail: identity.email,
+      storeLink: identity.link,
       invoiceNumber: outcome.invoiceNumber,
       cashierName: widget.staffName,
       lines: [
@@ -291,6 +293,13 @@ class _CwPosScreenState extends State<CwPosScreen> {
       totalAmount: outcome.totalAmount,
       paidAmount: paidAmount,
       changeAmount: outcome.changeAmount,
+      footer: identity.footer,
+      printedAtLabel: formatReceiptDateLabel(DateTime.now()),
+      accentColor: template.accentColor,
+      title: template.title,
+      headerFields: template.headerFields,
+      metaOrder: template.metaOrder,
+      footerFields: template.footerFields,
     );
     final caption = 'Struk ${outcome.invoiceNumber}';
     return showDialog<void>(
@@ -299,80 +308,19 @@ class _CwPosScreenState extends State<CwPosScreen> {
     );
   }
 
-  Future<void> _voidSale(CwLocalSale sale) async {
-    final reason = await _askVoidReason(sale);
-    if (reason == null || !mounted) {
-      return;
-    }
-    setState(() {
-      _busy = true;
-      _error = null;
-      _notice = null;
-    });
-    try {
-      await widget.facade.voidSale(
-        staffId: widget.staffId,
-        voidRefId: sale.eventId,
-        reason: reason,
-      );
-      if (!mounted) return;
-      setState(() {
-        _busy = false;
-        _notice = 'Penjualan ${sale.invoiceNumber} dibatalkan lokal.';
-      });
-      _reload();
-    } on CwPosFacadeException catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _busy = false;
-        _error = error.message;
-      });
-    }
-  }
-
-  Future<String?> _askVoidReason(CwLocalSale sale) {
-    var reason = '';
-    return showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        key: const Key('cw-pos-void-dialog'),
-        title: Text('Batalkan ${sale.invoiceNumber}?'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Void hanya berlaku untuk penjualan hari kerja yang sama dan '
-              'tetap ditinjau Admin saat Tutup Buku.',
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              key: const Key('cw-pos-void-reason'),
-              onChanged: (value) => reason = value,
-              decoration: const InputDecoration(labelText: 'Alasan void'),
-            ),
-          ],
+  /// Membuka riwayat penjualan lokal (pojok kanan atas, pola `O&A`).
+  Future<void> _openHistory() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => CwHistoryScreen(
+          facade: widget.facade,
+          staffId: widget.staffId,
         ),
-        actions: [
-          TextButton(
-            key: const Key('cw-pos-void-cancel'),
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Batal'),
-          ),
-          FilledButton(
-            key: const Key('cw-pos-void-confirm'),
-            onPressed: () {
-              final text = reason.trim();
-              if (text.isEmpty) {
-                return;
-              }
-              Navigator.of(context).pop(text);
-            },
-            child: const Text('Batalkan penjualan'),
-          ),
-        ],
       ),
     );
+    if (!mounted) return;
+    _reload();
   }
 
   @override
@@ -383,6 +331,12 @@ class _CwPosScreenState extends State<CwPosScreen> {
       appBar: AppBar(
         title: Text('Kasir · ${widget.staffName}'),
         actions: [
+          IconButton(
+            key: const Key('cw-pos-history'),
+            tooltip: 'Riwayat penjualan hari ini',
+            onPressed: _busy ? null : _openHistory,
+            icon: const Icon(Icons.history_rounded),
+          ),
           IconButton(
             key: const Key('cw-pos-refresh'),
             tooltip: 'Muat ulang katalog',
@@ -433,41 +387,49 @@ class _CwPosScreenState extends State<CwPosScreen> {
                   ),
                 ],
                 const SizedBox(height: 12),
-                Text('Katalog', style: theme.textTheme.titleMedium),
-                if (_catalog.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 12),
-                    child: Text(
-                      'Belum ada barang resmi. Terima katalog dari O&A lewat '
-                      'menu Sinkronisasi setelah Tutup Buku.',
-                    ),
+                if (_search.text.trim().isEmpty)
+                  Text(
+                    'Cari nama/barcode untuk menambah barang, atau buka '
+                    'menu Katalog di beranda.',
+                    style: theme.textTheme.bodySmall,
                   )
-                else
-                  for (final product in _catalog)
-                    Card(
-                      child: ListTile(
-                        key: Key('cw-pos-product-${product.id}'),
-                        title: Text(product.name),
-                        subtitle: Text(
-                          product.units.length > 1
-                              ? product.units
-                                    .map(
-                                      (unit) =>
-                                          '${unit.name} '
-                                          '${formatRupiah(unit.sellPrice)}',
-                                    )
-                                    .join(' · ')
-                              : 'Stok snapshot: ${product.qtySnapshot}',
-                        ),
-                        trailing: Text(
-                          product.baseUnit == null
-                              ? '-'
-                              : formatRupiah(product.baseUnit!.sellPrice),
-                          style: theme.textTheme.titleMedium,
-                        ),
-                        onTap: _busy ? null : () => _addProduct(product),
+                else ...[
+                  Text('Hasil pencarian', style: theme.textTheme.titleMedium),
+                  if (_catalog.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 12),
+                      child: Text(
+                        'Belum ada barang resmi yang cocok. Terima katalog '
+                        'dari O&A bila barang baru.',
                       ),
-                    ),
+                    )
+                  else
+                    for (final product in _catalog.take(8))
+                      Card(
+                        child: ListTile(
+                          key: Key('cw-pos-product-${product.id}'),
+                          title: Text(product.name),
+                          subtitle: Text(
+                            product.units.length > 1
+                                ? product.units
+                                      .map(
+                                        (unit) =>
+                                            '${unit.name} '
+                                            '${formatRupiah(unit.sellPrice)}',
+                                      )
+                                      .join(' · ')
+                                : 'Stok snapshot: ${product.qtySnapshot}',
+                          ),
+                          trailing: Text(
+                            product.baseUnit == null
+                                ? '-'
+                                : formatRupiah(product.baseUnit!.sellPrice),
+                            style: theme.textTheme.titleMedium,
+                          ),
+                          onTap: _busy ? null : () => _addProduct(product),
+                        ),
+                      ),
+                ],
                 const SizedBox(height: 16),
                 Row(
                   children: [
@@ -585,35 +547,6 @@ class _CwPosScreenState extends State<CwPosScreen> {
                   ),
                 ),
                 const SizedBox(height: 16),
-                Text(
-                  'Penjualan hari ini ($_businessDate)',
-                  style: theme.textTheme.titleMedium,
-                ),
-                if (_sales.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 8),
-                    child: Text('Belum ada penjualan lokal hari ini.'),
-                  )
-                else
-                  for (final sale in _sales)
-                    Card(
-                      key: Key('cw-pos-sale-${sale.invoiceNumber}'),
-                      child: ListTile(
-                        title: Text(sale.invoiceNumber),
-                        subtitle: Text(
-                          '${_paymentLabel(sale.paymentMethod)} · '
-                          '${formatRupiah(sale.totalAmount)}'
-                          '${sale.voided ? ' · Dibatalkan' : ''}',
-                        ),
-                        trailing: sale.voided
-                            ? const Icon(Icons.block)
-                            : TextButton(
-                                key: Key('cw-pos-void-${sale.invoiceNumber}'),
-                                onPressed: _busy ? null : () => _voidSale(sale),
-                                child: const Text('Batalkan'),
-                              ),
-                      ),
-                    ),
               ],
             ),
           ),

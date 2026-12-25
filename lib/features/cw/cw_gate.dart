@@ -21,6 +21,7 @@ import '../../domain/services/device_credential_guard.dart';
 import '../backup/backup_file_picker.dart';
 import '../common/pin_dot_field.dart';
 import '../pairing/pairing_file_io.dart';
+import 'cw_catalog_screen.dart';
 import 'cw_pos_screen.dart';
 import 'cw_sensitive_dialogs.dart';
 import 'cw_warehouse_screen.dart';
@@ -976,6 +977,25 @@ class _CwGateState extends State<CwGate> {
     setState(() {});
   }
 
+  /// Membuka layar Katalog (tersedia untuk peran Kasir maupun Gudang).
+  Future<void> _openCatalog() async {
+    final temp = _temp;
+    if (temp == null || _busy) {
+      return;
+    }
+    final role = _role ?? 'cashier';
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            CwCatalogScreen(facade: CwPosFacade(temp: temp), role: role),
+      ),
+    );
+    if (!mounted) {
+      return;
+    }
+    setState(() {});
+  }
+
   void _lock() {
     _temp?.close();
     setState(() {
@@ -1051,6 +1071,7 @@ class _CwGateState extends State<CwGate> {
           catalogReady: _service?.canImportCatalog ?? false,
           notice: _notice,
           onOpen: _openPos,
+          onOpenCatalog: _openCatalog,
           onExportPacket: _exportPacket,
           onImportCatalog: _importCatalog,
           onSync: () => _openPairing(returnStage: _CwStage.home),
@@ -1949,6 +1970,7 @@ class _HomeScreen extends StatelessWidget {
     required this.catalogReady,
     required this.notice,
     required this.onOpen,
+    required this.onOpenCatalog,
     required this.onExportPacket,
     required this.onImportCatalog,
     required this.onSync,
@@ -1967,6 +1989,7 @@ class _HomeScreen extends StatelessWidget {
   final bool catalogReady;
   final String? notice;
   final VoidCallback onOpen;
+  final VoidCallback onOpenCatalog;
   final VoidCallback onExportPacket;
   final VoidCallback onImportCatalog;
   final VoidCallback onSync;
@@ -2034,11 +2057,26 @@ class _HomeScreen extends StatelessWidget {
                     ),
                     subtitle: Text(
                       role == 'warehouse'
-                          ? 'Katalog, stok masuk, usul barang baru.'
+                          ? 'Batch stok masuk, usul barang baru, riwayat batch.'
                           : 'Cari barang, bayar, void hari ini.',
                     ),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: onOpen,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Card(
+                  child: ListTile(
+                    key: const Key('cw-home-catalog'),
+                    leading: const Icon(Icons.menu_book_outlined),
+                    title: const Text('Katalog'),
+                    subtitle: Text(
+                      role == 'warehouse'
+                          ? 'Semua barang per kategori, termasuk usulan.'
+                          : 'Barang resmi per kategori beserta harga jual.',
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: onOpenCatalog,
                   ),
                 ),
                 const SizedBox(height: 12),

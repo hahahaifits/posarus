@@ -63,7 +63,7 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('scan barcode Gudang membuka stok masuk', (
+  testWidgets('scan barcode Gudang membuka baris stok masuk', (
     WidgetTester tester,
   ) async {
     seedCwCatalog(
@@ -87,16 +87,40 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    await tester.enterText(
+      find.byKey(const Key('cw-wh-supplier')),
+      'PT Sumber Rejeki',
+    );
     await tester.tap(find.byKey(const Key('cw-wh-scan-camera')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('cw-wh-stock-dialog')), findsOneWidget);
-    expect(find.textContaining('Stok masuk Kopi Sachet'), findsOneWidget);
+    expect(find.textContaining('Tambah Kopi Sachet'), findsOneWidget);
   });
 
-  testWidgets('stok masuk barang resmi menulis peristiwa purchase', (
+  testWidgets('pemasok wajib diisi sebelum barang ditambahkan', (
     WidgetTester tester,
   ) async {
     await pumpScreen(tester);
+    await tester.enterText(find.byKey(const Key('cw-wh-search')), 'indomie');
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('cw-wh-product-p-indomie')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('cw-wh-stock-dialog')), findsNothing);
+    expect(find.textContaining('Isi pemasok'), findsOneWidget);
+  });
+
+  testWidgets('batch stok masuk menulis satu peristiwa purchase', (
+    WidgetTester tester,
+  ) async {
+    await pumpScreen(tester);
+    await tester.enterText(
+      find.byKey(const Key('cw-wh-supplier')),
+      'PT Sumber Rejeki',
+    );
+    await tester.enterText(find.byKey(const Key('cw-wh-search')), 'indomie');
+    await tester.pumpAndSettle();
     expect(find.text('Indomie Goreng'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('cw-wh-product-p-indomie')));
@@ -106,20 +130,26 @@ void main() {
     await tester.enterText(find.byKey(const Key('cw-wh-stock-qty')), '5');
     await tester.enterText(find.byKey(const Key('cw-wh-stock-price')), '2500');
     await tester.pump();
-    expect(find.text('Total bayar: Rp 12.500'), findsOneWidget);
+    expect(find.text('Total baris: Rp 12.500'), findsOneWidget);
     await tester.tap(find.byKey(const Key('cw-wh-stock-submit')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('cw-wh-draft-0')), findsOneWidget);
+    expect(find.byKey(const Key('cw-wh-draft-total')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('cw-wh-save-batch')));
     await tester.pumpAndSettle();
 
     final event = db
         .select(
-          "SELECT event_type, total_bayar FROM pending_events "
+          "SELECT event_type, total_bayar, supplier_name FROM pending_events "
           "WHERE event_type = 'purchase'",
         )
         .single;
     expect(event['total_bayar'], 12500);
+    expect(event['supplier_name'], 'PT Sumber Rejeki');
     final line = db
         .select(
-          'SELECT product_id, unit_id, qty, unit_price, line_total '
+          'SELECT product_id, unit_id, qty, unit_price, line_total, note '
           'FROM pending_event_lines',
         )
         .single;
@@ -127,14 +157,31 @@ void main() {
     expect(line['unit_id'], 'u-indomie-pcs');
     expect(line['qty'], 5);
     expect(line['unit_price'], 2500);
-    expect(find.textContaining('Stok masuk Indomie Goreng'), findsOneWidget);
+    expect(find.textContaining('Batch dari PT Sumber Rejeki tersimpan'), findsOneWidget);
     expect(find.textContaining('1 peristiwa menunggu'), findsOneWidget);
+    expect(find.byKey(const Key('cw-wh-draft-0')), findsNothing);
+
+    final batchId = db
+        .select('SELECT event_id FROM pending_events')
+        .single['event_id'];
+    final tile = find.descendant(
+      of: find.byKey(Key('cw-wh-batch-$batchId')),
+      matching: find.byType(ExpansionTile),
+    );
+    await tester.ensureVisible(tile);
+    await tester.tap(tile);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('5 × Rp 2.500'), findsOneWidget);
   });
 
   testWidgets('usul barang baru tersimpan sebagai local_temp', (
     WidgetTester tester,
   ) async {
     await pumpScreen(tester);
+    await tester.enterText(
+      find.byKey(const Key('cw-wh-supplier')),
+      'CV Kopi Nusantara',
+    );
     await tester.tap(find.byKey(const Key('cw-wh-new-product')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('cw-wh-new-dialog')), findsOneWidget);
@@ -146,6 +193,10 @@ void main() {
     await tester.enterText(
       find.byKey(const Key('cw-wh-new-category')),
       'Minuman',
+    );
+    await tester.enterText(
+      find.byKey(const Key('cw-wh-new-barcode')),
+      '8991002102002',
     );
     await tester.enterText(find.byKey(const Key('cw-wh-new-sell')), '15000');
     await tester.enterText(find.byKey(const Key('cw-wh-new-qty')), '10');
@@ -166,8 +217,8 @@ void main() {
     expect(product['is_active'], 1);
     final unit = db
         .select(
-          'SELECT i.name, i.conversion_factor, i.is_base_unit, i.sell_price '
-          'FROM catalog_items i JOIN catalog_products p '
+          'SELECT i.name, i.conversion_factor, i.is_base_unit, i.sell_price, '
+          'i.barcode FROM catalog_items i JOIN catalog_products p '
           'ON p.id = i.product_id WHERE p.name = ?',
           ['Kopi Bubuk'],
         )
@@ -175,13 +226,15 @@ void main() {
     expect(unit['conversion_factor'], 1);
     expect(unit['is_base_unit'], 1);
     expect(unit['sell_price'], 15000);
+    expect(unit['barcode'], '8991002102002');
     final event = db
         .select(
-          "SELECT event_type, total_bayar FROM pending_events "
+          "SELECT event_type, total_bayar, supplier_name FROM pending_events "
           "WHERE event_type = 'purchase'",
         )
         .single;
     expect(event['total_bayar'], 90000);
+    expect(event['supplier_name'], 'CV Kopi Nusantara');
     expect(find.textContaining('Usulan Kopi Bubuk tersimpan'), findsOneWidget);
   });
 }

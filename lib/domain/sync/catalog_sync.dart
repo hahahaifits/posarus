@@ -21,7 +21,9 @@ import '../../core/db/temp/temp_database.dart';
 import '../../core/utils/clock.dart';
 import '../../core/utils/invoice_gen.dart';
 import '../services/app_bootstrap.dart';
+import '../services/receipt_template.dart';
 import '../services/service_support.dart';
+import '../services/store_settings_service.dart';
 import 'sync_errors.dart';
 
 /// Satu peristiwa yang sudah diterima DB Utama (registry `sent_events`).
@@ -37,6 +39,42 @@ final class SentEventRef {
   final String sentAt;
 }
 
+/// Identitas toko + tampilan struk yang ikut dikirim ke `C&W` agar struk
+/// perangkat kasir sama dengan `O&A`.
+///
+/// Semua field opsional: paket katalog lama (tanpa blok `store`) tetap bisa
+/// diterapkan dan perangkat memakai nilai yang sudah ada.
+final class CatalogReceiptProfile {
+  const CatalogReceiptProfile({
+    this.storeName = '',
+    this.identity = const StoreReceiptIdentity(),
+    this.template = const ReceiptTemplate(),
+  });
+
+  /// Nama toko (`settings.store_name`).
+  final String storeName;
+
+  /// Alamat, kontak, dan catatan kaki toko.
+  final StoreReceiptIdentity identity;
+
+  /// Warna, judul, serta urutan baris header/kaki struk.
+  final ReceiptTemplate template;
+
+  Map<String, Object?> toJson() => {
+    'store_name': storeName,
+    'store_address': identity.address,
+    'store_phone': identity.phone,
+    'store_email': identity.email,
+    'store_link': identity.link,
+    'receipt_footer': identity.footer,
+    'receipt_title': template.title,
+    'receipt_accent_color': template.accentColorValue,
+    'receipt_header_fields': template.headerFieldsValue,
+    'receipt_meta_order': template.metaOrder.value,
+    'receipt_footer_fields': template.footerFieldsValue,
+  };
+}
+
 /// Snapshot katalog yang boleh dilihat `C&W` (tanpa uang modal).
 final class CatalogSyncSnapshot {
   const CatalogSyncSnapshot({
@@ -45,12 +83,16 @@ final class CatalogSyncSnapshot {
     required this.products,
     required this.customers,
     required this.sentEvents,
+    this.receiptProfile = const CatalogReceiptProfile(),
   });
 
   final int catalogVersion;
 
   /// Zona waktu toko `O&A`; `C&W` memakainya menghitung tanggal kerja lokal.
   final String storeTimezone;
+
+  /// Identitas toko + tampilan struk untuk perangkat `C&W`.
+  final CatalogReceiptProfile receiptProfile;
   final List<CatalogSyncProduct> products;
   final List<CatalogSyncCustomer> customers;
   final List<SentEventRef> sentEvents;
@@ -61,6 +103,7 @@ final class CatalogSyncSnapshot {
       canonicalJson({
         'catalog_version': catalogVersion,
         'store_timezone': storeTimezone,
+        'store': receiptProfile.toJson(),
         'products': products.map((product) => product.toJson()).toList(),
         'customers': customers.map((customer) => customer.toJson()).toList(),
         'sent_events': sentEvents
@@ -263,10 +306,82 @@ CatalogSyncSnapshot buildCatalogSnapshot(
   return CatalogSyncSnapshot(
     catalogVersion: catalogVersion,
     storeTimezone: readSetting(db, 'store_timezone') ?? kDefaultStoreTimezone,
+    receiptProfile: _readReceiptProfile(db),
     products: products,
     customers: customers,
     sentEvents: sentEvents,
   );
+}
+
+/// Identitas toko + tampilan struk dari `settings` DB Utama.
+CatalogReceiptProfile _readReceiptProfile(Database db) {
+  String setting(String key) => readSetting(db, key) ?? '';
+  return CatalogReceiptProfile(
+    storeName: setting(kSettingStoreName),
+    identity: StoreReceiptIdentity(
+      address: setting(kSettingStoreAddress),
+      phone: setting(kSettingStorePhone),
+      email: setting(kSettingStoreEmail),
+      link: setting(kSettingStoreLink),
+      footer: setting(kSettingReceiptFooter),
+    ),
+    template: ReceiptTemplate.fromValues(
+      accentColor: readSetting(db, kSettingReceiptAccent),
+      title: readSetting(db, kSettingReceiptTitle),
+      headerFields: readSetting(db, kSettingReceiptHeaderFields),
+      metaOrder: readSetting(db, kSettingReceiptMetaOrder),
+      footerFields: readSetting(db, kSettingReceiptFooterFields),
+    ),
+  );
+}
+
+/// Membaca blok `store` payload katalog; paket lama tanpa blok ini tidak
+/// memanggil fungsi ini.
+CatalogReceiptProfile _parseReceiptProfile(Map<String, Object?> map) {
+  String? text(String key) => _optionalText(map, key)?.trim();
+  final template = ReceiptTemplate.fromValues(
+    accentColor: text('receipt_accent_color'),
+    title: text('receipt_title'),
+    headerFields: text('receipt_header_fields'),
+    metaOrder: text('receipt_meta_order'),
+    footerFields: text('receipt_footer_fields'),
+  );
+  return CatalogReceiptProfile(
+    storeName: text('store_name') ?? '',
+    identity: StoreReceiptIdentity(
+      address: text('store_address') ?? '',
+      phone: text('store_phone') ?? '',
+      email: text('store_email') ?? '',
+      link: text('store_link') ?? '',
+      footer: text('receipt_footer') ?? '',
+    ),
+    template: template,
+  );
+}
+
+/// Menyimpan identitas toko + tampilan struk ke `local_settings` temp.
+void _writeReceiptProfile(
+  Database db,
+  CatalogReceiptProfile profile,
+  String now,
+) {
+  void write(String key, String value) => writeTemporarySetting(
+    db,
+    key: key,
+    value: value,
+    updatedAt: now,
+  );
+  write(kSettingStoreName, profile.storeName);
+  write(kSettingStoreAddress, profile.identity.address);
+  write(kSettingStorePhone, profile.identity.phone);
+  write(kSettingStoreEmail, profile.identity.email);
+  write(kSettingStoreLink, profile.identity.link);
+  write(kSettingReceiptFooter, profile.identity.footer);
+  write(kSettingReceiptTitle, profile.template.title);
+  write(kSettingReceiptAccent, profile.template.accentColorValue);
+  write(kSettingReceiptHeaderFields, profile.template.headerFieldsValue);
+  write(kSettingReceiptMetaOrder, profile.template.metaOrder.value);
+  write(kSettingReceiptFooterFields, profile.template.footerFieldsValue);
 }
 
 /// Membungkus payload katalog menjadi amplop `PSREV01` bertanda tangan.
@@ -648,6 +763,15 @@ CatalogApplyResult applyCatalogPayload(
       );
     }
   }
+  final rawStore = map['store'];
+  if (rawStore != null && rawStore is! Map) {
+    throw const SyncValidationException('"store" katalog harus objek.');
+  }
+  final receiptProfile = rawStore == null
+      ? null
+      : _parseReceiptProfile(
+          Map<String, Object?>.from(rawStore as Map<Object?, Object?>),
+        );
 
   return db.inTransaction(() {
     final now = formatUtcIso8601((clock ?? Clock()).nowUtc());
@@ -730,6 +854,9 @@ CatalogApplyResult applyCatalogPayload(
         value: storeTimezone,
         updatedAt: now,
       );
+    }
+    if (receiptProfile != null) {
+      _writeReceiptProfile(db, receiptProfile, now);
     }
     return CatalogApplyResult(
       catalogVersion: catalogVersion,
