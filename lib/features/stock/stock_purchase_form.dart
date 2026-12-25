@@ -1,4 +1,8 @@
 /// Formulir restok / pembelian (`postPurchase`).
+///
+/// Alur batch: isi pemasok dulu, lalu tambahkan beberapa barang (produk,
+/// satuan, qty, harga beli, catatan) ke daftar batch. Satu batch disimpan
+/// sebagai satu dokumen pembelian dengan satu pemasok.
 library;
 
 import 'package:material_ui/material_ui.dart';
@@ -11,7 +15,7 @@ import '../../domain/services/stock_service.dart';
 import '../products/money_format.dart';
 import 'stock_controllers.dart';
 
-/// Formulir restok satu baris: produk, satuan, gudang, qty, total bayar.
+/// Formulir restok berbatch: satu pemasok, banyak baris barang.
 class StockPurchaseForm extends StatefulWidget {
   const StockPurchaseForm({
     super.key,
@@ -28,9 +32,31 @@ class StockPurchaseForm extends StatefulWidget {
   State<StockPurchaseForm> createState() => _StockPurchaseFormState();
 }
 
+/// Satu baris draft batch restok (belum disimpan).
+final class _PurchaseDraftLine {
+  const _PurchaseDraftLine({
+    required this.product,
+    required this.unit,
+    required this.qty,
+    required this.unitPrice,
+    this.note,
+  });
+
+  final ProductCatalogRow product;
+  final ProductUnitRow unit;
+  final int qty;
+  final int unitPrice;
+  final String? note;
+
+  int get totalAmount => qty * unitPrice;
+}
+
 class _StockPurchaseFormState extends State<StockPurchaseForm> {
+  final _supplier = TextEditingController();
   final _qty = TextEditingController();
-  final _total = TextEditingController();
+  final _price = TextEditingController();
+  final _note = TextEditingController();
+  final List<_PurchaseDraftLine> _draft = <_PurchaseDraftLine>[];
   List<ProductCatalogRow> _products = const [];
   List<WarehouseRow> _warehouses = const [];
   String? _productId;
@@ -48,8 +74,10 @@ class _StockPurchaseFormState extends State<StockPurchaseForm> {
   @override
   void dispose() {
     widget.controller.removeListener(_onControllerChanged);
+    _supplier.dispose();
     _qty.dispose();
-    _total.dispose();
+    _price.dispose();
+    _note.dispose();
     super.dispose();
   }
 
@@ -86,47 +114,117 @@ class _StockPurchaseFormState extends State<StockPurchaseForm> {
 
   ProductCatalogRow? get _selectedProduct => _findProduct(_productId);
 
-  Future<void> _save() async {
-    FocusScope.of(context).unfocus();
-    if (widget.controller.isBusy) return;
-    final product = _selectedProduct;
-    final qty = int.tryParse(_qty.text.trim());
-    final total = parseRupiah(_total.text);
-    if (product == null || _warehouseId == null) {
-      setState(() {
-        _error = 'Pilih produk dan gudang tujuan terlebih dahulu.';
-      });
-      return;
+  ProductUnitRow? _findUnit(ProductCatalogRow? product, String? id) {
+    if (product == null) return null;
+    for (final unit in product.units) {
+      if (unit.id == id) return unit;
     }
-    if (_unitId == null) {
-      setState(() => _error = 'Produk ini belum punya satuan.');
+    return product.baseUnit;
+  }
+
+  ProductUnitRow? get _selectedUnit => _findUnit(_selectedProduct, _unitId);
+
+  int get _draftTotal {
+    var total = 0;
+    for (final line in _draft) {
+      total += line.totalAmount;
+    }
+    return total;
+  }
+
+  /// Pemasok wajib terisi sebelum barang boleh masuk batch.
+  String? _requireSupplier() {
+    final supplierName = _supplier.text.trim();
+    if (supplierName.isEmpty) {
+      setState(() => _error = 'Nama pemasok wajib diisi sebelum menambah '
+          'barang.');
+      return null;
+    }
+    return supplierName;
+  }
+
+  void _addLine() {
+    if (widget.controller.isBusy) return;
+    if (_requireSupplier() == null) return;
+    final product = _selectedProduct;
+    final unit = _selectedUnit;
+    final qty = int.tryParse(_qty.text.trim());
+    final price = parseRupiah(_price.text);
+    if (product == null || unit == null) {
+      setState(() => _error = 'Pilih produk dan satuannya dulu.');
       return;
     }
     if (qty == null || qty <= 0) {
       setState(() => _error = 'Jumlah beli wajib angka lebih dari 0.');
       return;
     }
-    if (total == null || total < 0) {
-      setState(() => _error = 'Total bayar wajib angka rupiah.');
+    if (price == null) {
+      setState(() => _error = 'Harga beli per satuan wajib diisi.');
+      return;
+    }
+    setState(() {
+      _error = null;
+      _draft.add(
+        _PurchaseDraftLine(
+          product: product,
+          unit: unit,
+          qty: qty,
+          unitPrice: price,
+          note: _note.text.trim().isEmpty ? null : _note.text.trim(),
+        ),
+      );
+      _qty.clear();
+      _price.clear();
+      _note.clear();
+    });
+    widget.controller.markPayloadChanged();
+  }
+
+  void _removeLine(int index) {
+    setState(() {
+      _draft.removeAt(index);
+      _error = null;
+    });
+    widget.controller.markPayloadChanged();
+  }
+
+  Future<void> _save() async {
+    FocusScope.of(context).unfocus();
+    if (widget.controller.isBusy) return;
+    final supplierName = _requireSupplier();
+    if (supplierName == null) return;
+    if (_warehouseId == null) {
+      setState(() => _error = 'Pilih gudang tujuan terlebih dahulu.');
+      return;
+    }
+    if (_draft.isEmpty) {
+      setState(() => _error = 'Batch restok masih kosong. Tambah barang dulu.');
       return;
     }
     setState(() => _error = null);
+    final lineCount = _draft.length;
     try {
-      final result = await widget.controller.submit(
-        productId: product.id,
-        productUnitId: _unitId!,
+      final result = await widget.controller.submitBatch(
+        supplierName: supplierName,
         warehouseId: _warehouseId!,
-        qty: qty,
-        totalAmount: total,
+        lines: [
+          for (final line in _draft)
+            StockPurchaseLineInput(
+              productId: line.product.id,
+              productUnitId: line.unit.id,
+              qty: line.qty,
+              totalAmount: line.totalAmount,
+              note: line.note,
+            ),
+        ],
       );
       if (!mounted) return;
-      _qty.clear();
-      _total.clear();
+      setState(() => _draft.clear());
       widget.onSaved();
       _showMessage(
         result.reusedExisting
             ? 'Restok ini sudah tercatat sebelumnya. Stok tidak ditambah lagi.'
-            : 'Restok tercatat: $qty unit, modal '
+            : 'Batch restok tercatat: $lineCount barang, modal '
                   '${formatRupiah(result.totalAmount)}.',
       );
     } on IdempotencyConflictException {
@@ -169,6 +267,9 @@ class _StockPurchaseFormState extends State<StockPurchaseForm> {
       );
     }
     final product = _selectedProduct;
+    final unit = _selectedUnit;
+    final qty = int.tryParse(_qty.text.trim()) ?? 0;
+    final price = parseRupiah(_price.text) ?? 0;
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 700),
@@ -180,13 +281,56 @@ class _StockPurchaseFormState extends State<StockPurchaseForm> {
               child: Padding(
                 padding: const EdgeInsets.all(12),
                 child: Text(
-                  'Catat barang masuk dari supplier. Stok dan nilai modal '
-                  'persediaan dihitung otomatis.',
+                  'Catat barang masuk dari supplier. Isi pemasok dulu, '
+                  'tambahkan beberapa barang, lalu simpan satu batch. Stok '
+                  'dan nilai modal dihitung otomatis.',
                   style: theme.textTheme.bodyMedium,
                 ),
               ),
             ),
             const SizedBox(height: 12),
+            TextField(
+              key: const Key('purchase-supplier'),
+              controller: _supplier,
+              enabled: !widget.controller.isBusy,
+              textCapitalization: TextCapitalization.words,
+              onChanged: (_) {
+                widget.controller.markPayloadChanged();
+                setState(() => _error = null);
+              },
+              decoration: const InputDecoration(
+                labelText: 'Pemasok (wajib)',
+                hintText: 'Nama toko / pemasok barang',
+                border: OutlineInputBorder(),
+                helperText: 'Wajib diisi sebelum barang ditambahkan.',
+              ),
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              key: ValueKey('purchase-warehouse-$_warehouseId'),
+              initialValue: _warehouseId,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Gudang tujuan',
+                border: OutlineInputBorder(),
+              ),
+              items: [
+                for (final warehouse in _warehouses)
+                  DropdownMenuItem(
+                    value: warehouse.id,
+                    child: Text(warehouse.name),
+                  ),
+              ],
+              onChanged: widget.controller.isBusy
+                  ? null
+                  : (value) {
+                      setState(() => _warehouseId = value);
+                      widget.controller.markPayloadChanged();
+                    },
+            ),
+            const SizedBox(height: 16),
+            Text('Tambah barang', style: theme.textTheme.titleMedium),
+            const SizedBox(height: 8),
             DropdownButtonFormField<String>(
               key: ValueKey('purchase-product-${product?.id}'),
               initialValue: product?.id,
@@ -213,20 +357,20 @@ class _StockPurchaseFormState extends State<StockPurchaseForm> {
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
               key: ValueKey('purchase-unit-${product?.id}-$_unitId'),
-              initialValue: _unitId,
+              initialValue: unit?.id,
               isExpanded: true,
               decoration: const InputDecoration(
                 labelText: 'Satuan beli',
                 border: OutlineInputBorder(),
               ),
               items: [
-                for (final unit in product?.units ?? const <ProductUnitRow>[])
+                for (final item in product?.units ?? const <ProductUnitRow>[])
                   DropdownMenuItem(
-                    value: unit.id,
+                    value: item.id,
                     child: Text(
-                      unit.conversionFactor == 1
-                          ? unit.name
-                          : '${unit.name} (isi ${unit.conversionFactor})',
+                      item.conversionFactor == 1
+                          ? item.name
+                          : '${item.name} (isi ${item.conversionFactor})',
                     ),
                   ),
               ],
@@ -234,29 +378,6 @@ class _StockPurchaseFormState extends State<StockPurchaseForm> {
                   ? null
                   : (value) {
                       setState(() => _unitId = value);
-                      widget.controller.markPayloadChanged();
-                    },
-            ),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
-              key: ValueKey('purchase-warehouse-$_warehouseId'),
-              initialValue: _warehouseId,
-              isExpanded: true,
-              decoration: const InputDecoration(
-                labelText: 'Gudang tujuan',
-                border: OutlineInputBorder(),
-              ),
-              items: [
-                for (final warehouse in _warehouses)
-                  DropdownMenuItem(
-                    value: warehouse.id,
-                    child: Text(warehouse.name),
-                  ),
-              ],
-              onChanged: widget.controller.isBusy
-                  ? null
-                  : (value) {
-                      setState(() => _warehouseId = value);
                       widget.controller.markPayloadChanged();
                     },
             ),
@@ -284,8 +405,8 @@ class _StockPurchaseFormState extends State<StockPurchaseForm> {
                 const SizedBox(width: 12),
                 Expanded(
                   child: TextField(
-                    key: const Key('purchase-total'),
-                    controller: _total,
+                    key: const Key('purchase-price'),
+                    controller: _price,
                     enabled: !widget.controller.isBusy,
                     keyboardType: TextInputType.number,
                     inputFormatters: const [RupiahInputFormatter()],
@@ -294,7 +415,7 @@ class _StockPurchaseFormState extends State<StockPurchaseForm> {
                       setState(() {});
                     },
                     decoration: const InputDecoration(
-                      labelText: 'Total bayar',
+                      labelText: 'Harga beli / satuan',
                       prefixText: 'Rp ',
                       border: OutlineInputBorder(),
                       isDense: true,
@@ -303,12 +424,82 @@ class _StockPurchaseFormState extends State<StockPurchaseForm> {
                 ),
               ],
             ),
-            if (product != null) ...[
+            const SizedBox(height: 12),
+            TextField(
+              key: const Key('purchase-note'),
+              controller: _note,
+              enabled: !widget.controller.isBusy,
+              decoration: const InputDecoration(
+                labelText: 'Catatan baris (opsional)',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            if (product != null && unit != null) ...[
               const SizedBox(height: 8),
               Text(
                 'Stok sekarang ${_productQty(product.id)}. '
-                '${_conversionNote(product)}',
+                '${_conversionNote(product, unit, qty)}',
                 style: theme.textTheme.bodySmall,
+              ),
+            ],
+            const SizedBox(height: 8),
+            Text(
+              'Total baris: ${formatRupiah(qty * price)}',
+              key: const Key('purchase-line-total'),
+            ),
+            const SizedBox(height: 8),
+            FilledButton.tonalIcon(
+              key: const Key('purchase-add-line'),
+              onPressed: widget.controller.isBusy ? null : _addLine,
+              icon: const Icon(Icons.add_circle_outline),
+              label: const Text('Tambah ke batch'),
+            ),
+            const SizedBox(height: 16),
+            Text('Barang di batch ini', style: theme.textTheme.titleMedium),
+            if (_draft.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 8),
+                child: Text(
+                  'Batch masih kosong. Tambahkan barang di atas.',
+                ),
+              )
+            else
+              for (var index = 0; index < _draft.length; index++)
+                Card(
+                  child: ListTile(
+                    key: Key('purchase-draft-$index'),
+                    title: Text(
+                      '${_draft[index].product.name} · '
+                      '${_draft[index].unit.name}',
+                    ),
+                    subtitle: Text(
+                      '${_draft[index].qty} × '
+                      '${formatRupiah(_draft[index].unitPrice)} = '
+                      '${formatRupiah(_draft[index].totalAmount)}'
+                      '${_draft[index].note == null ? '' : ' · ${_draft[index].note}'}',
+                    ),
+                    trailing: IconButton(
+                      key: Key('purchase-draft-remove-$index'),
+                      tooltip: 'Hapus baris',
+                      onPressed: widget.controller.isBusy
+                          ? null
+                          : () => _removeLine(index),
+                      icon: const Icon(Icons.delete_outline),
+                    ),
+                  ),
+                ),
+            if (_draft.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Text('Total batch', style: theme.textTheme.titleMedium),
+                  const Spacer(),
+                  Text(
+                    formatRupiah(_draftTotal),
+                    key: const Key('purchase-draft-total'),
+                    style: theme.textTheme.titleMedium,
+                  ),
+                ],
               ),
             ],
             if (_error != null) ...[
@@ -349,24 +540,21 @@ class _StockPurchaseFormState extends State<StockPurchaseForm> {
     return 0;
   }
 
-  String _conversionNote(ProductCatalogRow product) {
-    final unitId = _unitId;
-    if (unitId == null) return '';
-    for (final unit in product.units) {
-      if (unit.id != unitId || unit.conversionFactor == 1) continue;
-      final qty = int.tryParse(_qty.text.trim());
-      if (qty == null || qty <= 0) {
-        return '1 ${unit.name} = ${unit.conversionFactor} '
-            '${product.baseUnit?.name ?? 'satuan dasar'}.';
-      }
-      try {
-        final baseQty = multiplyInt64(qty, unit.conversionFactor);
-        return 'Masuk ke stok: $baseQty '
-            '${product.baseUnit?.name ?? 'satuan dasar'}.';
-      } on DomainException {
-        return 'Jumlah terlalu besar. Periksa lagi.';
-      }
+  String _conversionNote(
+    ProductCatalogRow product,
+    ProductUnitRow unit,
+    int qty,
+  ) {
+    if (unit.conversionFactor == 1) return '';
+    final baseName = product.baseUnit?.name ?? 'satuan dasar';
+    if (qty <= 0) {
+      return '1 ${unit.name} = ${unit.conversionFactor} $baseName.';
     }
-    return '';
+    try {
+      final baseQty = multiplyInt64(qty, unit.conversionFactor);
+      return 'Masuk ke stok: $baseQty $baseName.';
+    } on DomainException {
+      return 'Jumlah terlalu besar. Periksa lagi.';
+    }
   }
 }

@@ -283,6 +283,7 @@ class PosController extends ChangeNotifier {
   Future<PostSaleResult> checkout({
     required int paidAmount,
     required bool rejectIfInsufficientStock,
+    String paymentMethod = 'cash',
   }) async {
     if (_busy) {
       throw const PosServiceException('Pembayaran sedang diproses.');
@@ -313,6 +314,7 @@ class PosController extends ChangeNotifier {
               ),
           ],
           paidAmount: paidAmount,
+          paymentMethod: paymentMethod,
           rejectIfInsufficientStock: rejectIfInsufficientStock,
         ),
       );

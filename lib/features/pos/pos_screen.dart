@@ -29,6 +29,20 @@ import 'receipt_text.dart';
 /// mengganggu kasir yang sedang mengetik nama produk.
 const Duration kPosScanAutoAddDelay = Duration(milliseconds: 150);
 
+/// Metode pembayaran yang didukung domain `postSale`.
+const List<String> _posPaymentMethods = <String>['cash', 'qris', 'transfer'];
+
+String _posPaymentLabel(String method) {
+  switch (method) {
+    case 'qris':
+      return 'QRIS';
+    case 'transfer':
+      return 'Transfer';
+    default:
+      return 'Tunai';
+  }
+}
+
 class PosScreen extends StatefulWidget {
   const PosScreen({
     super.key,
@@ -71,6 +85,7 @@ class _PosScreenState extends State<PosScreen> {
   String? _scanError;
   String? _payError;
   bool _rejectInsufficientStock = false;
+  String _paymentMethod = 'cash';
 
   /// Desktop memakai fokus tetap di kolom scan agar scanner USB langsung
   /// bekerja setelah dialog ditutup.
@@ -312,7 +327,9 @@ class _PosScreenState extends State<PosScreen> {
   Future<void> _pay() async {
     FocusScope.of(context).unfocus();
     if (_controller.isBusy) return;
-    final paid = parseRupiah(_paid.text);
+    final total = _controller.total;
+    final isCash = _paymentMethod == 'cash';
+    final paid = isCash ? parseRupiah(_paid.text) : total;
     if (paid == null) {
       setState(() => _payError = 'Isi uang dibayar terlebih dahulu.');
       _restoreScanFocusSoon();
@@ -321,11 +338,15 @@ class _PosScreenState extends State<PosScreen> {
     try {
       await _controller.checkout(
         paidAmount: paid,
+        paymentMethod: _paymentMethod,
         rejectIfInsufficientStock: _rejectInsufficientStock,
       );
       if (!mounted) return;
       _paid.clear();
-      setState(() => _payError = null);
+      setState(() {
+        _payError = null;
+        _paymentMethod = 'cash';
+      });
       await _showReceipt();
     } on DomainException catch (error) {
       if (!mounted) return;
@@ -628,8 +649,9 @@ class _PosScreenState extends State<PosScreen> {
   Widget _buildPaymentPanel(BuildContext context) {
     final theme = Theme.of(context);
     final total = _controller.total;
-    final paid = parseRupiah(_paid.text);
-    final change = paid == null ? null : paid - total;
+    final isCash = _paymentMethod == 'cash';
+    final paid = isCash ? parseRupiah(_paid.text) : total;
+    final change = isCash ? (paid == null ? null : paid - total) : 0;
     return Material(
       elevation: 8,
       child: SingleChildScrollView(
@@ -653,24 +675,53 @@ class _PosScreenState extends State<PosScreen> {
                 ],
               ),
               const SizedBox(height: 8),
-              TextField(
-                key: const Key('paid-amount'),
-                controller: _paid,
-                focusNode: _paidFocus,
-                enabled: !_controller.isBusy,
-                keyboardType: TextInputType.number,
-                textInputAction: TextInputAction.done,
-                inputFormatters: const [RupiahInputFormatter()],
-                onChanged: (_) => setState(() {}),
-                onSubmitted: (_) => _pay(),
-                decoration: InputDecoration(
-                  labelText: 'Uang dibayar',
-                  prefixText: 'Rp ',
-                  border: const OutlineInputBorder(),
-                  isDense: true,
-                  errorText: _payError,
-                ),
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  for (final method in _posPaymentMethods)
+                    ChoiceChip(
+                      key: Key('pos-method-$method'),
+                      label: Text(_posPaymentLabel(method)),
+                      selected: _paymentMethod == method,
+                      onSelected: _controller.isBusy
+                          ? null
+                          : (_) => setState(() {
+                              _paymentMethod = method;
+                              _payError = null;
+                            }),
+                    ),
+                ],
               ),
+              const SizedBox(height: 8),
+              if (isCash)
+                TextField(
+                  key: const Key('paid-amount'),
+                  controller: _paid,
+                  focusNode: _paidFocus,
+                  enabled: !_controller.isBusy,
+                  keyboardType: TextInputType.number,
+                  textInputAction: TextInputAction.done,
+                  inputFormatters: const [RupiahInputFormatter()],
+                  onChanged: (_) => setState(() {}),
+                  onSubmitted: (_) => _pay(),
+                  decoration: InputDecoration(
+                    labelText: 'Uang dibayar',
+                    prefixText: 'Rp ',
+                    border: const OutlineInputBorder(),
+                    isDense: true,
+                    errorText: _payError,
+                  ),
+                )
+              else
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: Text(
+                    'Pembayaran ${_posPaymentLabel(_paymentMethod)} '
+                    'dianggap uang pas ${formatRupiah(total)}.',
+                    key: const Key('pos-noncash-note'),
+                  ),
+                ),
               Builder(
                 // `MediaQuery.viewInsetsOf` didaftarkan di subtree kecil ini
                 // saja, jadi keyboard yang muncul/turun tidak me-rebuild seluruh
@@ -699,31 +750,32 @@ class _PosScreenState extends State<PosScreen> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 4,
-                        children: [
-                          ActionChip(
-                            label: const Text('Uang pas'),
-                            onPressed: _controller.lines.isEmpty
-                                ? null
-                                : () {
-                                    _paid.text = total.toString();
-                                    setState(() => _payError = null);
-                                  },
-                          ),
-                          for (final nominal in const [20000, 50000, 100000])
+                      if (isCash)
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          children: [
                             ActionChip(
-                              label: Text(formatRupiah(nominal)),
+                              label: const Text('Uang pas'),
                               onPressed: _controller.lines.isEmpty
                                   ? null
                                   : () {
-                                      _paid.text = nominal.toString();
+                                      _paid.text = total.toString();
                                       setState(() => _payError = null);
                                     },
                             ),
-                        ],
-                      ),
+                            for (final nominal in const [20000, 50000, 100000])
+                              ActionChip(
+                                label: Text(formatRupiah(nominal)),
+                                onPressed: _controller.lines.isEmpty
+                                    ? null
+                                    : () {
+                                        _paid.text = nominal.toString();
+                                        setState(() => _payError = null);
+                                      },
+                              ),
+                          ],
+                        ),
                       Row(
                         children: [
                           Expanded(

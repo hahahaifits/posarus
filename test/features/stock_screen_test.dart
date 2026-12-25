@@ -82,8 +82,16 @@ void main() {
     await tester.tap(find.text('Restok'));
     await tester.pumpAndSettle();
 
+    await tester.enterText(
+      find.byKey(const Key('purchase-supplier')),
+      'Pemasok Uji',
+    );
     await tester.enterText(find.byKey(const Key('purchase-qty')), '5');
-    await tester.enterText(find.byKey(const Key('purchase-total')), '25000');
+    await tester.enterText(find.byKey(const Key('purchase-price')), '5000');
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('purchase-add-line')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('purchase-draft-0')), findsOneWidget);
     await tester.tap(find.byKey(const Key('purchase-save')));
     await tester.pumpAndSettle();
 

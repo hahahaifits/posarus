@@ -100,11 +100,14 @@ class PosService {
     return listPosTransactionItems(_db, transactionId);
   }
 
-  /// Menjalankan penjualan tunai atomik dengan idempotency key [transactionId].
+  /// Menjalankan penjualan atomik dengan idempotency key [transactionId].
+  ///
+  /// [paymentMethod] mengikuti domain `postSale`: `cash`, `qris`, `transfer`.
   PostSaleResult checkout({
     required String transactionId,
     required List<PosCheckoutLine> lines,
     required int paidAmount,
+    String paymentMethod = 'cash',
     bool rejectIfInsufficientStock = false,
   }) {
     requireCapability(session, Capability.sell);
@@ -126,7 +129,7 @@ class PosService {
         transactionId: transactionId,
         warehouseId: warehouseId,
         staffId: staffId,
-        paymentMethod: 'cash',
+        paymentMethod: paymentMethod,
         paidAmount: paidAmount,
         lines: [
           for (final line in lines)

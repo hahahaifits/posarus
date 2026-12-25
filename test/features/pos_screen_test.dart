@@ -488,6 +488,56 @@ void main() {
     expect(scanField().focusNode.hasFocus, isTrue);
   });
 
+  testWidgets('QRIS dan transfer tercatat sebagai pembayaran non-tunai', (
+    WidgetTester tester,
+  ) async {
+    await pumpPos(tester);
+    await tester.enterText(find.byKey(const Key('pos-scan')), '8991234567890');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('pos-method-qris')), findsOneWidget);
+    expect(find.byKey(const Key('pos-method-transfer')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('pos-method-qris')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('paid-amount')), findsNothing);
+    expect(find.byKey(const Key('pos-noncash-note')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('pay-button')));
+    await tester.pumpAndSettle();
+    expect(find.text('Struk Pembayaran'), findsOneWidget);
+    await tester.tap(find.text('Selesai'));
+    await tester.pumpAndSettle();
+
+    final row = setup.session.database.select(
+      'SELECT payment_method, total_amount, paid_amount, change_amount '
+      'FROM transactions ORDER BY created_at DESC LIMIT 1',
+    ).single;
+    expect(row['payment_method'], 'qris');
+    expect(row['total_amount'], 5000);
+    expect(row['paid_amount'], 5000);
+    expect(row['change_amount'], 0);
+
+    await tester.enterText(find.byKey(const Key('pos-scan')), '8991234567890');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('pos-method-transfer')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('pay-button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Selesai'));
+    await tester.pumpAndSettle();
+
+    final transfer = setup.session.database.select(
+      'SELECT payment_method, paid_amount, change_amount FROM transactions '
+      'ORDER BY created_at DESC LIMIT 1',
+    ).single;
+    expect(transfer['payment_method'], 'transfer');
+    expect(transfer['paid_amount'], 5000);
+    expect(transfer['change_amount'], 0);
+  });
+
   testWidgets('Kasir Android hanya menampilkan satu tombol kamera scan', (
     WidgetTester tester,
   ) async {
