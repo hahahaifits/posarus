@@ -182,6 +182,15 @@ Future<CwPairingResult> pairCwDevice({
       value: '${invitation.sessionTimeoutMinutes}',
       updatedAt: pairedAt,
     );
+    final storeTimezone = invitation.storeTimezone;
+    if (storeTimezone != null) {
+      writeTemporarySetting(
+        db,
+        key: 'store_timezone',
+        value: storeTimezone,
+        updatedAt: pairedAt,
+      );
+    }
     writeCwPairingPin(
       db,
       salt: invitation.pairingPinSalt,

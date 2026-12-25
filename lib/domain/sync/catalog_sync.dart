@@ -19,6 +19,8 @@ import '../../core/crypto/sync_envelope.dart';
 import '../../core/db/database.dart';
 import '../../core/db/temp/temp_database.dart';
 import '../../core/utils/clock.dart';
+import '../../core/utils/invoice_gen.dart';
+import '../services/app_bootstrap.dart';
 import '../services/service_support.dart';
 import 'sync_errors.dart';
 
@@ -39,12 +41,16 @@ final class SentEventRef {
 final class CatalogSyncSnapshot {
   const CatalogSyncSnapshot({
     required this.catalogVersion,
+    required this.storeTimezone,
     required this.products,
     required this.customers,
     required this.sentEvents,
   });
 
   final int catalogVersion;
+
+  /// Zona waktu toko `O&A`; `C&W` memakainya menghitung tanggal kerja lokal.
+  final String storeTimezone;
   final List<CatalogSyncProduct> products;
   final List<CatalogSyncCustomer> customers;
   final List<SentEventRef> sentEvents;
@@ -54,6 +60,7 @@ final class CatalogSyncSnapshot {
     utf8.encode(
       canonicalJson({
         'catalog_version': catalogVersion,
+        'store_timezone': storeTimezone,
         'products': products.map((product) => product.toJson()).toList(),
         'customers': customers.map((customer) => customer.toJson()).toList(),
         'sent_events': sentEvents
@@ -255,6 +262,7 @@ CatalogSyncSnapshot buildCatalogSnapshot(
 
   return CatalogSyncSnapshot(
     catalogVersion: catalogVersion,
+    storeTimezone: readSetting(db, 'store_timezone') ?? kDefaultStoreTimezone,
     products: products,
     customers: customers,
     sentEvents: sentEvents,
@@ -623,6 +631,23 @@ CatalogApplyResult applyCatalogPayload(
   if (rawProducts is! List) {
     throw const SyncValidationException('Payload wajib memuat "products".');
   }
+  final rawTimezone = map['store_timezone'];
+  if (rawTimezone != null &&
+      (rawTimezone is! String || rawTimezone.trim().isEmpty)) {
+    throw const SyncValidationException(
+      'store_timezone katalog wajib teks tidak kosong.',
+    );
+  }
+  final storeTimezone = rawTimezone as String?;
+  if (storeTimezone != null) {
+    try {
+      StoreOffset.parse(storeTimezone);
+    } on ArgumentError {
+      throw const SyncValidationException(
+        'store_timezone katalog tidak dikenal.',
+      );
+    }
+  }
 
   return db.inTransaction(() {
     final now = formatUtcIso8601((clock ?? Clock()).nowUtc());
@@ -698,6 +723,14 @@ CatalogApplyResult applyCatalogPayload(
       value: '$catalogVersion',
       updatedAt: now,
     );
+    if (storeTimezone != null) {
+      writeTemporarySetting(
+        db,
+        key: 'store_timezone',
+        value: storeTimezone,
+        updatedAt: now,
+      );
+    }
     return CatalogApplyResult(
       catalogVersion: catalogVersion,
       productCount: productCount,

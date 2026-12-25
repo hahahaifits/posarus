@@ -74,7 +74,8 @@ kasir/gudang hanya memegang katalog + antrean peristiwa.
      `device_id`, `device_code`, `allowed_role`, `warehouse_id`,
      `pairing_secret` (32 byte acak), `device_label`, `staff[]` (roster resmi
      Kelola Staf: `id`/`name` unik, peran wajib = `allowed_role`),
-     `session_timeout_minutes`, dan verifier `pairing_pin`
+     `session_timeout_minutes`, `store_timezone` (opsional), dan verifier
+     `pairing_pin`
      (`algo = pbkdf2-hmac-sha256`, iterasi dikunci 25.000, salt 16 byte, hash
      32 byte). PIN pairing diisi Admin saat membuat undangan dan **hanya** untuk
      impor/ekspor berkas pasangan; undangan lama tanpa field itu ditolak saat
@@ -92,6 +93,13 @@ kasir/gudang hanya memegang katalog + antrean peristiwa.
      `pairing_secret` di `local_settings` (SQLCipher, DEK perangkat) karena
      perangkat harus menyegel `PSREV01` saat masih offline; DB Utama tetap
      pemilik otoritatif dan salinan temp tidak pernah dikirim ke perangkat lain.
+- **Zona waktu toko ikut undangan (25 Des 2026).** `PSRPAIR1` juga membawa
+  `store_timezone` (opsional; string yang dipahami `StoreOffset.parse`), dan
+  `C&W` menulisnya ke `local_settings.store_timezone` saat pairing. Tanpa
+  nilai itu POS temp tidak bisa menghitung tanggal kerja lokal sebelum paket
+  katalog pertama tiba, sehingga katalog tampak kosong dan penjualan ditolak.
+  Undangan lama tanpa field tetap terbaca; berkas yang terlanjur kosong
+  dipulihkan lewat paket katalog (lihat §7).
 - **Kunci tanda tangan instalasi `O&A` (25 Des 2026).** `O&A` membuat satu
   pasangan kunci Ed25519 per instalasi (seed 32 byte di
   `flutter_secure_storage` dengan kunci penyimpanan sendiri, terpisah dari
@@ -220,7 +228,12 @@ tangan memakai `owner_sign_public_key` yang tersimpan saat pairing. Paket yang
 membawa `catalog_version` lebih lama dari berkas temp ditolak agar katalog
 tidak mundur. `sent_events` ditulis idempoten (PK `event_id`) sehingga impor
 ulang berkas yang sama tidak bentrok; antrean `pending_events` baru dipangkas
-setelah katalog benar-benar diterapkan. Nama berkas yang disarankan:
+setelah katalog benar-benar diterapkan. Payload membawa `store_timezone` toko
+(field opsional; paket lama tanpa field tetap diterima) dan `C&W`
+menulisnya ke `local_settings` saat katalog diterapkan. Karena versi yang
+**sama** tidak ditolak, perangkat yang sudah dipasangkan sebelum field ini
+ada dapat memulihkan zona waktunya dengan mengimpor ulang **Katalog
+terkini**, tanpa menunggu Tutup Buku. Nama berkas yang disarankan:
 `<device_code>-katalog-<business_date>-Posarus.enc`; jenis berkas tetap
 ditentukan header, bukan ekstensi.
 

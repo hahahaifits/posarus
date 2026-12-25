@@ -6,9 +6,13 @@
 /// admin di DB Utama.
 library;
 
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/services/cw_pos_facade.dart';
+import '../common/barcode_scan_sheet.dart';
 import '../products/money_format.dart';
 
 /// Layar Gudang offline berkas temp `C&W`.
@@ -18,11 +22,15 @@ class CwWarehouseScreen extends StatefulWidget {
     required this.facade,
     required this.staffId,
     required this.staffName,
+    this.scanBarcode,
   });
 
   final CwPosFacade facade;
   final String staffId;
   final String staffName;
+
+  /// Pembuka kamera scan barcode; tes boleh menggantinya.
+  final BarcodeScanLauncher? scanBarcode;
 
   @override
   State<CwWarehouseScreen> createState() => _CwWarehouseScreenState();
@@ -68,10 +76,16 @@ class _CwWarehouseScreenState extends State<CwWarehouseScreen> {
     }
   }
 
-  Future<void> _stockIn(CwCatalogProduct product) async {
+  Future<void> _stockIn(
+    CwCatalogProduct product, {
+    CwCatalogUnit? scannedUnit,
+  }) async {
     final request = await showDialog<_StockInRequest>(
       context: context,
-      builder: (context) => _StockInDialog(product: product),
+      builder: (context) => _StockInDialog(
+        product: product,
+        initialUnit: scannedUnit,
+      ),
     );
     if (request == null || !mounted) {
       return;
@@ -106,6 +120,28 @@ class _CwWarehouseScreenState extends State<CwWarehouseScreen> {
         _error = error.message;
       });
     }
+  }
+
+  /// Membuka stok masuk untuk barang yang barcode-nya dibaca kamera/scanner.
+  void _handleBarcode(String rawCode) {
+    final code = rawCode.trim();
+    if (code.isEmpty) return;
+    final match = widget.facade.findByBarcode(code, sellableOnly: false);
+    if (match == null) {
+      setState(
+        () => _error =
+            'Barcode $code tidak ditemukan di katalog Gudang. Muat ulang '
+            'katalog bila perlu.',
+      );
+      return;
+    }
+    unawaited(_stockIn(match.product, scannedUnit: match.unit));
+  }
+
+  Future<void> _openScanSheet() async {
+    final code = await (widget.scanBarcode ?? showBarcodeScanSheet)(context);
+    if (code == null || !mounted) return;
+    _handleBarcode(code);
   }
 
   Future<void> _proposeNewProduct() async {
@@ -174,9 +210,19 @@ class _CwWarehouseScreenState extends State<CwWarehouseScreen> {
                 TextField(
                   key: const Key('cw-wh-search'),
                   controller: _search,
-                  decoration: const InputDecoration(
+                  textInputAction: TextInputAction.search,
+                  onSubmitted: _handleBarcode,
+                  decoration: InputDecoration(
                     labelText: 'Cari barang / barcode',
-                    prefixIcon: Icon(Icons.search),
+                    prefixIcon: const Icon(Icons.search),
+                    suffixIcon: defaultTargetPlatform == TargetPlatform.android
+                        ? IconButton(
+                            key: const Key('cw-wh-scan-camera'),
+                            tooltip: 'Scan barcode',
+                            onPressed: _busy ? null : _openScanSheet,
+                            icon: const Icon(Icons.photo_camera_outlined),
+                          )
+                        : null,
                   ),
                 ),
                 if (_error != null) ...[
@@ -277,9 +323,12 @@ final class _StockInRequest {
 }
 
 class _StockInDialog extends StatefulWidget {
-  const _StockInDialog({required this.product});
+  const _StockInDialog({required this.product, this.initialUnit});
 
   final CwCatalogProduct product;
+
+  /// Satuan yang dipilih dari hasil scan barcode; `null` = satuan dasar.
+  final CwCatalogUnit? initialUnit;
 
   @override
   State<_StockInDialog> createState() => _StockInDialogState();
@@ -289,7 +338,7 @@ class _StockInDialogState extends State<_StockInDialog> {
   final _qty = TextEditingController();
   final _price = TextEditingController();
   final _note = TextEditingController();
-  late CwCatalogUnit? _unit = widget.product.baseUnit;
+  late CwCatalogUnit? _unit = widget.initialUnit ?? widget.product.baseUnit;
   String? _error;
 
   @override

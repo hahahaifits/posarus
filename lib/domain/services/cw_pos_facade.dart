@@ -165,6 +165,14 @@ final class CwSaleIdentity {
   final String warehouseId;
 }
 
+/// Hasil pencarian barcode: barang beserta satuan yang cocok persis.
+final class CwBarcodeMatch {
+  const CwBarcodeMatch({required this.product, required this.unit});
+
+  final CwCatalogProduct product;
+  final CwCatalogUnit unit;
+}
+
 /// Layanan baca/tulis POS dan katalog berkas temp aktif.
 class CwPosFacade {
   CwPosFacade({
@@ -217,12 +225,7 @@ class CwPosFacade {
 
   /// Tanggal kerja lokal toko saat ini (`YYYY-MM-DD`).
   String businessDateNow() {
-    final timezone = readTemporarySetting(temp.database, 'store_timezone');
-    if (timezone == null || timezone.trim().isEmpty) {
-      throw const CwPosFacadeException(
-        'Zona waktu toko belum diatur di berkas ini.',
-      );
-    }
+    final timezone = resolveCwStoreTimezone(temp.database);
     final StoreOffset offset;
     try {
       offset = StoreOffset.parse(timezone);
@@ -294,6 +297,36 @@ class CwPosFacade {
     return result;
   }
 
+  /// Mencari barang + satuan yang barcode-nya **sama persis** dengan [barcode].
+  ///
+  /// [sellableOnly] `true` untuk layar kasir (hanya barang resmi + aktif),
+  /// `false` untuk Gudang yang juga boleh mencatat stok barang usulan.
+  CwBarcodeMatch? findByBarcode(
+    String barcode, {
+    bool sellableOnly = true,
+  }) {
+    final code = barcode.trim();
+    if (code.isEmpty) return null;
+    final rows = temp.database.select(
+      'SELECT i.id AS unit_id, i.product_id FROM catalog_items i '
+      'JOIN catalog_products p ON p.id = i.product_id '
+      'WHERE i.barcode = ? ORDER BY i.is_base_unit DESC LIMIT 1',
+      [code],
+    );
+    if (rows.isEmpty) return null;
+    final unitId = rows.first['unit_id'] as String;
+    final productId = rows.first['product_id'] as String;
+    for (final product in catalog(sellableOnly: sellableOnly)) {
+      if (product.id != productId) continue;
+      for (final unit in product.units) {
+        if (unit.id == unitId) {
+          return CwBarcodeMatch(product: product, unit: unit);
+        }
+      }
+    }
+    return null;
+  }
+
   /// Penjualan lokal satu hari kerja, terbaru lebih dulu.
   List<CwLocalSale> salesForBusinessDate(String businessDate) {
     final rows = temp.database.select(
@@ -337,12 +370,7 @@ class CwPosFacade {
         'Kode perangkat belum ada; pasangkan perangkat dulu.',
       );
     }
-    final timezone = readTemporarySetting(temp.database, 'store_timezone');
-    if (timezone == null || timezone.trim().isEmpty) {
-      throw const CwPosFacadeException(
-        'Zona waktu toko belum diatur di berkas ini.',
-      );
-    }
+    final timezone = resolveCwStoreTimezone(temp.database);
     final offset = StoreOffset.parse(timezone);
     final raw = readTemporarySetting(temp.database, 'last_invoice_seq');
     final last = raw == null ? 0 : int.tryParse(raw) ?? 0;

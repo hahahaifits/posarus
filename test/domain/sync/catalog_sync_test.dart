@@ -6,6 +6,8 @@ import 'package:kasir_app/core/crypto/device_signing.dart';
 import 'package:kasir_app/core/crypto/hex_codec.dart';
 import 'package:kasir_app/core/db/temp/temp_database.dart';
 import 'package:kasir_app/core/utils/clock.dart';
+import 'package:kasir_app/domain/services/cw_pos_facade.dart';
+import 'package:kasir_app/domain/services/cw_temp_db_service.dart';
 import 'package:kasir_app/domain/sync/catalog_sync.dart';
 import 'package:kasir_app/domain/sync/sync_errors.dart';
 
@@ -91,6 +93,64 @@ void main() {
     final next = buildCatalogSnapshot(main);
     applyCatalogPayload(temp, next.toPayload());
     expect(readTemporarySetting(temp, 'catalog_version'), '11');
+  });
+
+  test('zona waktu katalog dipakai POS walau berkas belum pernah diisi', () async {
+    final main = openDomainDb();
+    addTearDown(main.close);
+    seedSyncVector(main);
+    final snapshot = buildCatalogSnapshot(main);
+    expect(snapshot.storeTimezone, 'Asia/Jakarta');
+
+    final path = '${dir.path}/cashier_tz.db';
+    final temp = openCwDb(path);
+    addTearDown(temp.close);
+    seedCwSettings(temp, role: 'cashier');
+    temp.execute('DELETE FROM local_settings WHERE "key" = ?', [
+      'store_timezone',
+    ]);
+    writeTemporarySetting(
+      temp,
+      key: 'device_id',
+      value: 'dev-ksr',
+      updatedAt: cwFixtureTime,
+    );
+    writeTemporarySetting(
+      temp,
+      key: 'warehouse_id',
+      value: 'wh-01',
+      updatedAt: cwFixtureTime,
+    );
+    temp.execute(
+      'INSERT INTO local_staff (id, name, role, pin_hash, pin_salt, '
+      'created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      ['st-ksr', 'Kasir', 'cashier', '', '', cwFixtureTime, cwFixtureTime],
+    );
+
+    applyCatalogPayload(temp, snapshot.toPayload());
+    expect(readTemporarySetting(temp, 'store_timezone'), 'Asia/Jakarta');
+
+    final clock = Clock.fixed(DateTime.utc(2026, 12, 23, 4));
+    final facade = CwPosFacade(
+      temp: CwTempDb(role: 'cashier', path: path, database: temp),
+      clock: clock,
+      ids: fixtureIds(clock: clock),
+    );
+    expect(facade.businessDateNow(), '2026-12-23');
+    final products = facade.catalog(sellableOnly: true);
+    expect(products, hasLength(1));
+    expect(products.single.name, 'Indomie Goreng');
+
+    final sale = await facade.sell(
+      staffId: 'st-ksr',
+      paymentMethod: 'cash',
+      paidAmount: 10000,
+      lines: const [
+        CwCartLine(productId: 'p-indomie', unitId: 'u-indomie-pcs', qty: 1),
+      ],
+    );
+    expect(sale.totalAmount, 3500);
+    expect(sale.changeAmount, 6500);
   });
 
   test('sent_events memangkas antrean hanya setelah tercatat', () {

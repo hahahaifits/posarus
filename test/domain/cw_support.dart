@@ -50,6 +50,7 @@ void seedCwCatalog(
   int conversionFactor = 1,
   bool isBaseUnit = true,
   String status = 'synced',
+  String? barcode,
 }) {
   db.execute(
     'INSERT INTO catalog_products (id, name, status, is_active, '
@@ -57,13 +58,14 @@ void seedCwCatalog(
     [productId, name, status, cwFixtureTime, cwFixtureTime],
   );
   db.execute(
-    'INSERT INTO catalog_items (id, product_id, name, conversion_factor, '
-    'is_base_unit, sell_price, created_at, updated_at) '
-    'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO catalog_items (id, product_id, name, barcode, '
+    'conversion_factor, is_base_unit, sell_price, created_at, updated_at) '
+    'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
     [
       unitId,
       productId,
       'pcs',
+      barcode,
       conversionFactor,
       isBaseUnit ? 1 : 0,
       sellPrice,

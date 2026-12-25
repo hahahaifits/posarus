@@ -15,6 +15,7 @@ import '../../core/db/temp/temp_database.dart';
 import '../../core/utils/clock.dart';
 import '../../core/utils/id_gen.dart';
 import '../../core/utils/invoice_gen.dart';
+import 'app_bootstrap.dart';
 import 'costing.dart';
 import 'cw_local_staff_service.dart';
 import 'domain_errors.dart';
@@ -658,6 +659,19 @@ void _requireStaff(Database db, String staffId, {required String role}) {
   }
 }
 
+/// Zona waktu toko dari `local_settings.store_timezone`.
+///
+/// Berkas temp buatan versi lama belum pernah menerima zona waktu dari `O&A`.
+/// Nilai baku `+07:00` dipakai agar POS/Gudang tetap bisa dibuka, lalu undangan
+/// pairing atau paket katalog berikutnya menimpa dengan zona toko sebenarnya.
+String resolveCwStoreTimezone(Database db) {
+  final stored = readTemporarySetting(db, 'store_timezone');
+  if (stored != null && stored.trim().isNotEmpty) {
+    return stored;
+  }
+  return kDefaultStoreTimezone;
+}
+
 final class _StoreContext {
   const _StoreContext({required this.businessDate, required this.storeOffset});
 
@@ -666,12 +680,7 @@ final class _StoreContext {
 }
 
 _StoreContext _storeContext(Database db, String createdAt) {
-  final timezone = readTemporarySetting(db, 'store_timezone');
-  if (timezone == null || timezone.trim().isEmpty) {
-    throw const DomainValidationException(
-      'local_settings.store_timezone belum diatur.',
-    );
-  }
+  final timezone = resolveCwStoreTimezone(db);
   final StoreOffset offset;
   try {
     offset = StoreOffset.parse(timezone);
@@ -707,12 +716,7 @@ String _nextInvoiceNumber(Database db, {required String createdAt}) {
       'local_settings.device_code wajib 4 karakter alfanumerik.',
     );
   }
-  final timezone = readTemporarySetting(db, 'store_timezone');
-  if (timezone == null) {
-    throw const DomainValidationException(
-      'local_settings.store_timezone belum diatur.',
-    );
-  }
+  final timezone = resolveCwStoreTimezone(db);
   final offset = StoreOffset.parse(timezone);
   final raw = readTemporarySetting(db, 'last_invoice_seq');
   final last = raw == null ? 0 : int.tryParse(raw);

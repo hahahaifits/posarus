@@ -46,7 +46,7 @@ Legenda: ✅ selesai | ▶ sedang dikerjakan | ⏭ berikutnya | ⬜ nanti | ⛔ 
 | `0.16.0-alpha+16` | Bagian 8.5 struk PNG + berbagi WhatsApp; POS/katalog `C&W`; hapus lunak staf/perangkat (v006) | ✅ di branch, diuji lewat `1.1.0` | 755/756 (flake lama `auth_meta`); `5b815b7` + `26547a3` + `839fbd4` + `d77ca86` (versi); APK arm64 owner 31.672.609 byte, cw 29.627.657 byte (`versionCode` 2016) |
 | `1.0.0+17` | Bagian 8.6 polish pra-1.0 (7 butir) + kustomisasi struk + Bantuan | ✅ (digantikan `1.1.0+18`) | 772/773 (flake lama `auth_meta`: timeout KDF 30 dtk, lolos sendiri); `351047d`; APK arm64 owner 31.655.942 byte, cw 29.610.178 byte (`versionCode` 2017) |
 | `1.1.0+18` | Bagian 8.7 polish beranda/laci/pemisahan halaman + Bantuan penuh + installer Windows | ✅ dirilis 25 Des 2026 | 778/778; tag `v1.1.0` (`7eb7907`); APK arm64 owner 31.721.858 byte, cw 29.610.174 byte (`versionCode` 2018); installer 13.879.792 byte |
-| `1.1.1+19` | Tombol **Kirim Data ke O&A** di beranda `C&W` (ekspor amplop `PSREV01` `.enc`) + koreksi teks layar Gudang | ▶ belum dirilis (branch `main`) | 785/785; tes baru `test/domain/cw_sync_export_test.dart` + 2 tes widget `cw_gate_test.dart`; belum ada APK/installer baru |
+| `1.1.1+19` | Tombol **Kirim Data ke O&A** di beranda `C&W`, paket katalog balik bertanda tangan `O&A`, **Katalog terkini**, scan barcode kamera di layar Kasir/Gudang `C&W`, dan perbaikan zona waktu toko | ▶ belum dirilis (branch `main`) | 807/807; tes baru `cw_sync_export_test.dart`, `cw_gate_test.dart`, pairing/katalog zona waktu, dan 2 tes widget scan; APK arm64 owner+cw + Windows `1.1.1+19` dibangun ulang 25 Des 2026 |
 
 **Usulan versi (MENUNGGU keputusan pemilik, belum diubah diam-diam):**
 kunci tanda tangan instalasi `O&A` + paket katalog balik `O&A -> C&W`
@@ -1975,6 +1975,15 @@ dirilis sebagai tag `v1.1.0` (25 Des 2026).**
   `importCatalogPacket` tetap jalur impor yang sama. Tes domain
   `catalog_sync_test.dart` dan widget `audit_screen_test.dart` menutup kasus
   ini.
+- **Zona waktu toko ikut pairing/katalog (25 Des 2026, working tree
+  `1.1.1+19`):** berkas temp `C&W` produksi belum pernah menerima
+  `store_timezone` (hanya tes yang menyemainya), sehingga setelah katalog
+  diimpor pun `businessDateNow()`/`postCwSale` gagal menghitung tanggal kerja
+  dan POS tampak kosong. `PSRPAIR1` kini membawa `store_timezone` (opsional)
+  dan payload katalog ikut membawanya; `C&W` menulisnya ke `local_settings`
+  saat pairing atau katalog diterapkan. Berkas yang terlanjur kosong cukup
+  mengimpor ulang **Katalog terkini** (versi sama diterima). Tes pairing dan
+  katalog menutup jalur ini sampai penjualan pertama berhasil.
 
 ## Backlog Lanjutan (di luar alur aktif Bagian 0–8)
 

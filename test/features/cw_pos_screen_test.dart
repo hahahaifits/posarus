@@ -63,6 +63,35 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('scan barcode kamera menambah barang ke keranjang', (
+    WidgetTester tester,
+  ) async {
+    seedCwCatalog(
+      db,
+      productId: 'p-kopi',
+      unitId: 'u-kopi-pcs',
+      name: 'Kopi Sachet',
+      sellPrice: 2000,
+      barcode: '8991002101001',
+    );
+    useTallViewport(tester);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CwPosScreen(
+          facade: facade,
+          staffId: 'st-siti',
+          staffName: 'Siti',
+          scanBarcode: (_) async => '8991002101001',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('cw-pos-scan-camera')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('cw-pos-line-u-kopi-pcs')), findsOneWidget);
+  });
+
   testWidgets('katalog tampil lalu bayar menulis antrean lokal', (
     WidgetTester tester,
   ) async {

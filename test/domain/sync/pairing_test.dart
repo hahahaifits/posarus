@@ -124,6 +124,51 @@ void main() {
     );
   });
 
+  test('undangan membawa zona waktu toko dan ditulis saat pairing', () async {
+    final db = openDomainDb();
+    addTearDown(db.close);
+    seedSyncVector(db);
+    final temp = openCwDb('${dir.path}${Platform.pathSeparator}cashier_tz.db');
+    addTearDown(temp.close);
+    seedCwSettings(temp, role: 'cashier');
+    temp.execute('DELETE FROM local_settings WHERE "key" = ?', [
+      'store_timezone',
+    ]);
+
+    final file = await createPairingInvitation(
+      db,
+      deviceCode: 'KSR7',
+      allowedRole: 'cashier',
+      warehouseId: 'wh-01',
+      pairingPin: '1357',
+      pinService: const TestPinService(),
+      clock: clock,
+      ids: syncIds(426),
+      random: _fixedRandom(),
+    );
+    expect(decodePairingInvitation(file.fileBytes).storeTimezone, 'Asia/Jakarta');
+
+    await pairCwDevice(
+      db: temp,
+      pairingPin: '1357',
+      pinService: const TestPinService(),
+      invitationBytes: file.fileBytes,
+      store: _MemorySigningStore(),
+      appVersion: '0.13.0-alpha',
+      clock: clock,
+      ids: syncIds(427),
+    );
+    expect(
+      temp
+          .select(
+            'SELECT value FROM local_settings WHERE "key" = ?',
+            ['store_timezone'],
+          )
+          .single['value'],
+      'Asia/Jakarta',
+    );
+  });
+
   test('balasan sah menyimpan kunci publik dan jejak audit', () async {
     final db = openDomainDb();
     addTearDown(db.close);

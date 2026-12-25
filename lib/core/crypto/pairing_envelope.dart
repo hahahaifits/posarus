@@ -23,6 +23,7 @@ import 'dart:typed_data';
 import 'package:cryptography/cryptography.dart';
 
 import '../errors.dart';
+import '../utils/invoice_gen.dart';
 import 'hex_codec.dart';
 import 'kdf.dart';
 import 'pin_service.dart';
@@ -101,6 +102,7 @@ final class DevicePairingInvitation {
     required List<int> pairingPinHash,
     this.pairingPinIterations = kCwPinPbkdf2Iterations,
     this.ownerSignPublicKeyHex,
+    this.storeTimezone,
   }) : pairingSecret = Uint8List.fromList(pairingSecret),
        staff = List<PairingStaffMember>.unmodifiable(staff),
        pairingPinSalt = Uint8List.fromList(pairingPinSalt),
@@ -160,6 +162,12 @@ final class DevicePairingInvitation {
   /// yang ditandatangani identitas instalasi `O&A` (ADR `0006` §7).
   /// `null` pada undangan lama/tes yang belum menyiapkan kunci.
   final String? ownerSignPublicKeyHex;
+
+  /// Zona waktu toko `O&A` (`settings.store_timezone`) saat undangan dibuat.
+  ///
+  /// `C&W` memakainya untuk menghitung tanggal kerja lokal sebelum paket
+  /// katalog pertama tiba. `null` pada undangan versi lama.
+  final String? storeTimezone;
 }
 
 /// Balasan pasangan perangkat yang sudah lolos HMAC.
@@ -207,6 +215,10 @@ Uint8List encodePairingInvitation(DevicePairingInvitation invitation) {
       'owner_sign_public_key harus hex 64 karakter.',
     );
   }
+  final storeTimezone = invitation.storeTimezone;
+  if (storeTimezone != null) {
+    _requireValidTimezone(storeTimezone);
+  }
   final body = <String, Object?>{
     'format': kPairingInvitationFormat,
     'format_version': kPairingFormatVersion,
@@ -219,6 +231,7 @@ Uint8List encodePairingInvitation(DevicePairingInvitation invitation) {
     'created_at': invitation.createdAt,
     'session_timeout_minutes': invitation.sessionTimeoutMinutes,
     'owner_sign_public_key': ?ownerKey,
+    'store_timezone': ?storeTimezone,
     'staff': [
       for (final member in invitation.staff)
         {'id': member.id, 'name': member.name, 'role': member.role},
@@ -275,6 +288,13 @@ DevicePairingInvitation decodePairingInvitation(List<int> fileBytes) {
       'owner_sign_public_key harus hex 64 karakter.',
     );
   }
+  final storeTimezone = body['store_timezone'];
+  if (storeTimezone != null) {
+    if (storeTimezone is! String) {
+      throw const PairingFormatException('store_timezone harus teks.');
+    }
+    _requireValidTimezone(storeTimezone);
+  }
   return DevicePairingInvitation(
     deviceId: deviceId,
     deviceCode: deviceCode,
@@ -289,6 +309,7 @@ DevicePairingInvitation decodePairingInvitation(List<int> fileBytes) {
     pairingPinHash: pin.hash,
     pairingPinIterations: pin.iterations,
     ownerSignPublicKeyHex: ownerKey as String?,
+    storeTimezone: storeTimezone as String?,
   );
 }
 
@@ -425,6 +446,18 @@ final RegExp _publicKeyPattern = RegExp(r'^[0-9a-f]{64}$');
 final RegExp _isoUtcPattern = RegExp(
   r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$',
 );
+
+/// Menolak `store_timezone` yang tidak bisa dipakai menghitung tanggal kerja.
+void _requireValidTimezone(String value) {
+  if (value.trim().isEmpty) {
+    throw const PairingFormatException('store_timezone wajib diisi.');
+  }
+  try {
+    StoreOffset.parse(value);
+  } on ArgumentError {
+    throw const PairingFormatException('store_timezone tidak dikenal.');
+  }
+}
 
 void _validateInvitationFields({
   required String deviceId,

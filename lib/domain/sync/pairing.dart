@@ -19,6 +19,7 @@ import '../../core/db/database.dart';
 import '../../core/errors.dart';
 import '../../core/utils/clock.dart';
 import '../../core/utils/id_gen.dart';
+import '../services/app_bootstrap.dart';
 import '../services/service_support.dart';
 import 'sync_errors.dart';
 
@@ -126,6 +127,7 @@ Future<PairingInvitationFile> createPairingInvitation(
     staffId: staffId,
   );
   final sessionMinutes = readCwSessionTimeoutMinutes(db);
+  final storeTimezone = _currentStoreTimezone(db);
   final pinRecord = await _createPairingPin(pairingPin, pinService: pinService);
 
   final id = idGen.nextId();
@@ -187,6 +189,7 @@ Future<PairingInvitationFile> createPairingInvitation(
       pairingPinHash: pinRecord.hash,
       pairingPinIterations: kCwPinPbkdf2Iterations,
       ownerSignPublicKeyHex: ownerSignPublicKeyHex,
+      storeTimezone: storeTimezone,
     );
     final fileBytes = encodePairingInvitation(invitation);
     return PairingInvitationFile(invitation: invitation, fileBytes: fileBytes);
@@ -241,6 +244,7 @@ Future<PairingInvitationFile> exportPairingInvitation(
     staffId: staffId,
   );
   final sessionMinutes = readCwSessionTimeoutMinutes(db);
+  final storeTimezone = _currentStoreTimezone(db);
   final pinRecord = await _createPairingPin(pairingPin, pinService: pinService);
   try {
     final invitation = DevicePairingInvitation(
@@ -257,6 +261,7 @@ Future<PairingInvitationFile> exportPairingInvitation(
       pairingPinHash: pinRecord.hash,
       pairingPinIterations: kCwPinPbkdf2Iterations,
       ownerSignPublicKeyHex: ownerSignPublicKeyHex,
+      storeTimezone: storeTimezone,
     );
     final fileBytes = encodePairingInvitation(invitation);
     insertAuditLog(
@@ -310,6 +315,13 @@ List<PairingStaffMember> listPairingStaff(
 }
 
 /// Batas sesi `C&W` dari `settings` DB Utama; baku 15 menit.
+/// Zona waktu toko yang ikut di undangan perangkat.
+///
+/// `C&W` memakainya menghitung tanggal kerja lokal sebelum paket katalog
+/// pertama tiba; nilai baku dipakai bila `settings` belum memuatnya.
+String _currentStoreTimezone(Database db) =>
+    readSetting(db, 'store_timezone') ?? kDefaultStoreTimezone;
+
 int readCwSessionTimeoutMinutes(Database db) {
   final rows = db.select(
     'SELECT value FROM settings WHERE "key" = ?',

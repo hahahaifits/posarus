@@ -6,9 +6,13 @@
 /// baru menjadi transaksi resmi setelah Tutup Buku.
 library;
 
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/services/cw_pos_facade.dart';
+import '../common/barcode_scan_sheet.dart';
 import '../pos/receipt_image.dart';
 import 'cw_receipt_dialog.dart';
 import '../products/money_format.dart';
@@ -20,11 +24,15 @@ class CwPosScreen extends StatefulWidget {
     required this.facade,
     required this.staffId,
     required this.staffName,
+    this.scanBarcode,
   });
 
   final CwPosFacade facade;
   final String staffId;
   final String staffName;
+
+  /// Pembuka kamera scan barcode; tes boleh menggantinya.
+  final BarcodeScanLauncher? scanBarcode;
 
   @override
   State<CwPosScreen> createState() => _CwPosScreenState();
@@ -88,7 +96,10 @@ class _CwPosScreenState extends State<CwPosScreen> {
     return total;
   }
 
-  Future<void> _addProduct(CwCatalogProduct product) async {
+  Future<void> _addProduct(
+    CwCatalogProduct product, {
+    CwCatalogUnit? scannedUnit,
+  }) async {
     if (!product.isSynced) {
       setState(
         () => _error =
@@ -96,9 +107,10 @@ class _CwPosScreenState extends State<CwPosScreen> {
       );
       return;
     }
-    final unit = product.units.length > 1
-        ? await _pickUnit(product)
-        : product.baseUnit;
+    final unit = scannedUnit ??
+        (product.units.length > 1
+            ? await _pickUnit(product)
+            : product.baseUnit);
     if (unit == null || !mounted) {
       return;
     }
@@ -112,6 +124,28 @@ class _CwPosScreenState extends State<CwPosScreen> {
         _cart.add(_CartLine(product: product, unit: unit, qty: 1));
       }
     });
+  }
+
+  /// Menambahkan barang yang barcode-nya dibaca kamera atau scanner.
+  void _handleBarcode(String rawCode) {
+    final code = rawCode.trim();
+    if (code.isEmpty) return;
+    final match = widget.facade.findByBarcode(code);
+    if (match == null) {
+      setState(
+        () => _error =
+            'Barcode $code tidak ditemukan. Terima katalog terbaru dari O&A '
+            'bila barang baru.',
+      );
+      return;
+    }
+    unawaited(_addProduct(match.product, scannedUnit: match.unit));
+  }
+
+  Future<void> _openScanSheet() async {
+    final code = await (widget.scanBarcode ?? showBarcodeScanSheet)(context);
+    if (code == null || !mounted) return;
+    _handleBarcode(code);
   }
 
   Future<CwCatalogUnit?> _pickUnit(CwCatalogProduct product) {
@@ -367,9 +401,19 @@ class _CwPosScreenState extends State<CwPosScreen> {
                 TextField(
                   key: const Key('cw-pos-search'),
                   controller: _search,
-                  decoration: const InputDecoration(
+                  textInputAction: TextInputAction.search,
+                  onSubmitted: _handleBarcode,
+                  decoration: InputDecoration(
                     labelText: 'Cari barang / barcode',
-                    prefixIcon: Icon(Icons.search),
+                    prefixIcon: const Icon(Icons.search),
+                    suffixIcon: defaultTargetPlatform == TargetPlatform.android
+                        ? IconButton(
+                            key: const Key('cw-pos-scan-camera'),
+                            tooltip: 'Scan barcode',
+                            onPressed: _busy ? null : _openScanSheet,
+                            icon: const Icon(Icons.photo_camera_outlined),
+                          )
+                        : null,
                   ),
                 ),
                 if (_error != null) ...[
