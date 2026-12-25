@@ -361,6 +361,33 @@ class AuditController extends ChangeNotifier {
     return null;
   }
 
+  /// Menyegel katalog terkini untuk perangkat yang belum punya batch `applied`.
+  ///
+  /// Dipakai saat perangkat `C&W` baru dipasangkan dan belum bisa menjual
+  /// karena katalognya kosong. Tidak memangkas antrean perangkat.
+  Future<CatalogPacketSummary?> exportBootstrapCatalogPacket({
+    required String deviceId,
+  }) async {
+    if (_busy) {
+      return null;
+    }
+    _busy = true;
+    _error = null;
+    _pairingFileImportBlocked = false;
+    notifyListeners();
+    try {
+      return await service.exportBootstrapCatalogPacket(deviceId: deviceId);
+    } on DomainException catch (error) {
+      _error = error.message;
+    } catch (_) {
+      _error = 'Katalog terkini tidak dapat dibuat. Coba lagi.';
+    } finally {
+      _busy = false;
+      notifyListeners();
+    }
+    return null;
+  }
+
   /// Mengimpor berkas balasan `PSRPAIR2` lalu memperbarui daftar perangkat.
   Future<DeviceConfirmationSummary?> importConfirmation(Uint8List bytes) async {
     if (_busy) {

@@ -1677,9 +1677,13 @@ admin saat closing.
      `pending_events` dipangkas setelah katalog diterapkan. UI: tombol
      **Katalog** per perangkat terpasang di Menu Audit `O&A` (dialog hari
      kerja, berkas `<kode>-katalog-<tanggal>-Posarus.enc`) dan tombol
-     **Terima Katalog dari O&A** di beranda `C&W`. Restore/instal ulang `O&A`
-     membuat kunci baru -> setiap `C&W` wajib dipasangkan ulang (rotasi kunci
-     terencana, bukan bug).
+     **Terima Katalog dari O&A** di beranda `C&W`. Perangkat yang belum punya
+     hari kerja `applied` (mis. baru dipasangkan) mendapat **Katalog terkini**:
+     snapshot katalog saat ini dengan `sent_events` kosong, jadi antreannya
+     tidak berubah dan katalog `C&W` tidak kosong saat pertama menjual. Ini
+     bukan sync tengah hari; katalog berikutnya tetap hanya dikirim setelah
+     Tutup Buku. Restore/instal ulang `O&A` membuat kunci baru -> setiap `C&W`
+     wajib dipasangkan ulang (rotasi kunci terencana, bukan bug).
 
 #### 6. Hapus permanen staf/perangkat DB Utama - SELESAI (skema v006, 24 Des 2026)
 - Sebelumnya aksi hanya mencabut (`revoked_at`) dan menghapus petugas lokal
@@ -1961,6 +1965,16 @@ dirilis sebagai tag `v1.1.0` (25 Des 2026).**
   scoped storage, alur kembali ke dialog. Windows tetap memakai dialog simpan
   dan menimpa berkas yang dipilih. Tes `pairing_file_io_test.dart` menutup
   kedua jalur.
+- **Katalog terkini untuk perangkat baru (25 Des 2026, working tree
+  `1.1.1+19`):** katalog balik sebelumnya hanya bisa dikirim untuk hari kerja
+  `applied` yang memuat transaksi perangkat itu, sehingga `C&W` yang baru
+  dipasangkan tidak pernah menerima katalog dan tidak bisa menjual (jalan
+  buntu). Menu Audit kini menampilkan **Katalog terkini** saat daftar hari
+  kerja kosong: `sealBootstrapCatalogPacketForDevice` menyegel snapshot
+  `buildCatalogSnapshot` tanpa `sent_events` dengan tanda tangan `O&A`, dan
+  `importCatalogPacket` tetap jalur impor yang sama. Tes domain
+  `catalog_sync_test.dart` dan widget `audit_screen_test.dart` menutup kasus
+  ini.
 
 ## Backlog Lanjutan (di luar alur aktif Bagian 0–8)
 

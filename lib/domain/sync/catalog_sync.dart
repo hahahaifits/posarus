@@ -389,6 +389,38 @@ Future<CatalogPacket> sealCatalogPacketForDevice(
     );
   }
   final businessDate = closings.first['business_date'] as String;
+  final device = _readCatalogDevice(db, deviceId);
+  final eventRows = db.select(
+    'SELECT event_id FROM applied_events '
+    'WHERE closing_id = ? AND device_id = ? ORDER BY replay_seq, event_id',
+    [closingId, deviceId],
+  );
+  if (eventRows.isEmpty) {
+    throw const SyncValidationException(
+      'Perangkat ini tidak punya peristiwa di batch tersebut.',
+    );
+  }
+
+  final openedAt = formatUtcIso8601((clock ?? Clock()).nowUtc());
+  final snapshot = buildCatalogSnapshot(
+    db,
+    sentEventIds: [for (final row in eventRows) row['event_id'] as String],
+    closingId: closingId,
+    sentAt: openedAt,
+  );
+  return _sealCatalogForDevice(
+    device,
+    deviceId: deviceId,
+    snapshot: snapshot,
+    ownerKey: ownerKey,
+    appVersion: appVersion,
+    businessDate: businessDate,
+    createdAt: openedAt,
+  );
+}
+
+/// Membaca baris perangkat yang masih boleh menerima katalog resmi.
+Map<String, Object?> _readCatalogDevice(Database db, String deviceId) {
   final devices = db.select(
     'SELECT device_code, allowed_role, warehouse_id, pairing_secret, '
     'sign_public_key, revoked_at, deleted_at FROM paired_devices WHERE id = ?',
@@ -410,24 +442,46 @@ Future<CatalogPacket> sealCatalogPacketForDevice(
       'Perangkat belum memasang kunci publik. Impor balasan pairing dulu.',
     );
   }
-  final eventRows = db.select(
-    'SELECT event_id FROM applied_events '
-    'WHERE closing_id = ? AND device_id = ? ORDER BY replay_seq, event_id',
-    [closingId, deviceId],
-  );
-  if (eventRows.isEmpty) {
-    throw const SyncValidationException(
-      'Perangkat ini tidak punya peristiwa di batch tersebut.',
-    );
-  }
+  return device;
+}
 
+/// Menyegel katalog terkini untuk perangkat yang belum punya batch `applied`.
+///
+/// Perangkat `C&W` baru dipasangkan belum menghasilkan peristiwa, sehingga
+/// tidak ada hari kerja yang bisa dikirim lewat [sealCatalogPacketForDevice].
+/// Snapshot ini memuat katalog resmi saat ini dengan `sent_events` kosong:
+/// antrean perangkat tidak tersentuh, dan katalog berikutnya tetap datang
+/// setelah Tutup Buku. Tanda tangan tetap kunci instalasi `O&A`.
+Future<CatalogPacket> sealBootstrapCatalogPacketForDevice(
+  Database db, {
+  required String deviceId,
+  required DeviceSigningKey ownerKey,
+  required String appVersion,
+  required String businessDate,
+  Clock? clock,
+}) async {
+  final device = _readCatalogDevice(db, deviceId);
   final openedAt = formatUtcIso8601((clock ?? Clock()).nowUtc());
-  final snapshot = buildCatalogSnapshot(
-    db,
-    sentEventIds: [for (final row in eventRows) row['event_id'] as String],
-    closingId: closingId,
-    sentAt: openedAt,
+  return _sealCatalogForDevice(
+    device,
+    deviceId: deviceId,
+    snapshot: buildCatalogSnapshot(db),
+    ownerKey: ownerKey,
+    appVersion: appVersion,
+    businessDate: businessDate,
+    createdAt: openedAt,
   );
+}
+
+Future<CatalogPacket> _sealCatalogForDevice(
+  Map<String, Object?> device, {
+  required String deviceId,
+  required CatalogSyncSnapshot snapshot,
+  required DeviceSigningKey ownerKey,
+  required String appVersion,
+  required String businessDate,
+  required String createdAt,
+}) async {
   final secret = hexToBytes(device['pairing_secret'] as String);
   try {
     final bytes = await sealCatalogPacket(
@@ -440,7 +494,7 @@ Future<CatalogPacket> sealCatalogPacketForDevice(
       pairingSecret: secret,
       deviceKey: ownerKey,
       appVersion: appVersion,
-      createdAt: openedAt,
+      createdAt: createdAt,
     );
     return CatalogPacket(
       bytes: bytes,

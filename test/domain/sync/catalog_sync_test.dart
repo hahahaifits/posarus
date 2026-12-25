@@ -327,6 +327,55 @@ void main() {
     );
   });
 
+  test('katalog terkini bisa diantar tanpa Tutup Buku', () async {
+    final main = openDomainDb();
+    addTearDown(main.close);
+    seedSyncVector(main);
+    const t = '2026-12-23T05:00:00.000Z';
+    main.execute(
+      "UPDATE paired_devices SET sign_public_key = ?, paired_at = ? "
+      "WHERE id = 'dev-ksr'",
+      ['c' * 64, t],
+    );
+
+    final ownerKey = await DeviceSigningKey.fromSeed(
+      List<int>.generate(32, (index) => (index + 7) & 0xFF),
+    );
+    addTearDown(ownerKey.destroy);
+
+    final packet = await sealBootstrapCatalogPacketForDevice(
+      main,
+      deviceId: 'dev-ksr',
+      ownerKey: ownerKey,
+      appVersion: '1.2.0-test',
+      businessDate: '2026-12-24',
+      clock: Clock.fixed(DateTime.utc(2026, 12, 24, 3)),
+    );
+    expect(packet.deviceCode, 'KSR1');
+    expect(packet.businessDate, '2026-12-24');
+    expect(packet.eventCount, 0);
+
+    final temp = openCwDb('${dir.path}/cashier-bootstrap.db');
+    addTearDown(temp.close);
+    seedCwSettings(temp, role: 'cashier');
+    final applied = await importCatalogPacket(
+      temp,
+      packet.bytes,
+      ownerSignPublicKey: hexToBytes(ownerKey.publicKeyHex),
+      pairingSecret: hexToBytes('a' * 64),
+      deviceId: 'dev-ksr',
+      clock: Clock.fixed(DateTime.utc(2026, 12, 24, 3)),
+    );
+    expect(applied.businessDate, '2026-12-24');
+    expect(applied.eventCount, 0);
+    expect(applied.productCount, 1);
+    expect(applied.purgedEvents, 0);
+    expect(
+      temp.select('SELECT COUNT(*) AS c FROM catalog_items').first['c'],
+      isPositive,
+    );
+  });
+
   test('paket katalog untuk perangkat lain ditolak', () async {
     final main = openDomainDb();
     addTearDown(main.close);

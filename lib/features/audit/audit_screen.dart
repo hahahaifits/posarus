@@ -29,6 +29,20 @@ import 'audit_controller.dart';
 const String kSyncPacketTooLargeMessage =
     'Ukuran paket melebihi batas 64 MiB. Pilih berkas lain.';
 
+/// Pilihan kirim katalog: satu hari kerja `applied` atau katalog terkini.
+///
+/// Katalog terkini dipakai perangkat baru yang belum punya transaksi, jadi
+/// belum ada hari kerja `applied` yang bisa dipilih.
+final class _CatalogTarget {
+  const _CatalogTarget.day(this.day);
+
+  const _CatalogTarget.bootstrap() : day = null;
+
+  final CatalogReturnDaySummary? day;
+
+  bool get bootstrap => day == null;
+}
+
 class AuditScreen extends StatefulWidget {
   const AuditScreen({
     super.key,
@@ -227,10 +241,14 @@ class _AuditScreenState extends State<AuditScreen> {
     );
   }
 
-  /// Mengirim katalog resmi hasil satu batch `applied` ke perangkat `C&W`.
+  /// Mengirim katalog resmi ke perangkat `C&W`.
   ///
-  /// Berkas ditandatangani kunci instalasi `O&A` dan dienkripsi dengan
-  /// `pairing_secret` perangkat tujuan, lalu diantar manual ke perangkat itu.
+  /// Daftar hari kerja `applied` hanya berisi hari yang punya transaksi dari
+  /// perangkat itu. Perangkat baru belum punya transaksi, jadi saat daftar itu
+  /// kosong dialog menawarkan **katalog terkini** (tanpa Tutup Buku) supaya
+  /// katalog `C&W` tidak kosong saat pertama dipakai. Katalog terkini tidak
+  /// memangkas antrean perangkat; paket hari kerja tetap dikirim setelah Tutup
+  /// Buku.
   Future<void> _sendCatalog(AuditDeviceRow device) async {
     final List<CatalogReturnDaySummary> days;
     try {
@@ -239,17 +257,10 @@ class _AuditScreenState extends State<AuditScreen> {
       _showMessage(error.message);
       return;
     }
-    if (days.isEmpty) {
-      _showMessage(
-        'Belum ada Tutup Buku diterapkan untuk perangkat ${device.deviceCode}. '
-        'Proses batch di hari kerja yang memuat paket perangkat ini dulu.',
-      );
-      return;
-    }
     if (!mounted) {
       return;
     }
-    final day = await showDialog<CatalogReturnDaySummary>(
+    final target = await showDialog<_CatalogTarget>(
       context: context,
       builder: (context) => SimpleDialog(
         key: const Key('audit-catalog-dialog'),
@@ -258,22 +269,37 @@ class _AuditScreenState extends State<AuditScreen> {
           for (final option in days)
             SimpleDialogOption(
               key: Key('audit-catalog-day-${option.businessDate}'),
-              onPressed: () => Navigator.of(context).pop(option),
+              onPressed: () =>
+                  Navigator.of(context).pop(_CatalogTarget.day(option)),
               child: Text(
                 '${_dayLabel(option.businessDate)} • '
                 '${option.eventCount} transaksi perangkat ini',
               ),
             ),
+          if (days.isEmpty)
+            SimpleDialogOption(
+              key: const Key('audit-catalog-bootstrap'),
+              onPressed: () =>
+                  Navigator.of(context).pop(const _CatalogTarget.bootstrap()),
+              child: const Text('Katalog terkini • belum ada Tutup Buku'),
+            ),
         ],
       ),
     );
-    if (day == null || !mounted) {
+    if (target == null || !mounted) {
       return;
     }
-    final packet = await _controller.exportCatalogPacket(
-      closingId: day.closingId,
-      deviceId: device.id,
-    );
+    final CatalogPacketSummary? packet;
+    if (target.bootstrap) {
+      packet = await _controller.exportBootstrapCatalogPacket(
+        deviceId: device.id,
+      );
+    } else {
+      packet = await _controller.exportCatalogPacket(
+        closingId: target.day!.closingId,
+        deviceId: device.id,
+      );
+    }
     if (!mounted) {
       return;
     }
@@ -296,10 +322,11 @@ class _AuditScreenState extends State<AuditScreen> {
       return;
     }
     if (path != null && mounted) {
-      _showMessage(
-        'Paket katalog ${packet.deviceCode} ${packet.businessDate} '
-        '(${packet.eventCount} transaksi) tersimpan: $path',
-      );
+      final label = target.bootstrap
+          ? 'Katalog terkini ${packet.deviceCode}'
+          : 'Paket katalog ${packet.deviceCode} ${packet.businessDate} '
+                '(${packet.eventCount} transaksi)';
+      _showMessage('$label tersimpan: $path');
     }
   }
 

@@ -224,6 +224,15 @@ setelah katalog benar-benar diterapkan. Nama berkas yang disarankan:
 `<device_code>-katalog-<business_date>-Posarus.enc`; jenis berkas tetap
 ditentukan header, bukan ekstensi.
 
+**Katalog awal (bootstrap).** Perangkat `C&W` yang baru dipasangkan belum
+punya peristiwa, jadi tidak ada batch `applied` yang bisa dikirim dan
+katalognya kosong. Untuk itu Menu Audit `O&A` menawarkan **Katalog terkini**
+saat perangkat belum punya hari kerja `applied`: snapshot katalog saat ini
+dengan `sent_events` kosong, sehingga antrean perangkat tidak tersentuh dan
+`catalog_version` yang dikirim adalah versi DB Utama saat itu. Ini satu kali
+bootstrap per pemasangan, bukan sync tengah hari; paket katalog berikutnya
+tetap hanya dibuat setelah Tutup Buku.
+
 ### 8. Void dua langkah (Q5)
 
 - Kasir membatalkan penjualan hari itu dengan **PIN kasir sendiri** di `C&W`;

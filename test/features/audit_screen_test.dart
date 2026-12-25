@@ -400,6 +400,54 @@ void main() {
     expect(controller.events, isEmpty);
   });
 
+  testWidgets('kirim katalog terkini saat belum ada Tutup Buku', (
+    WidgetTester tester,
+  ) async {
+    useTallViewport(tester);
+    final db = session.database;
+    db.execute(
+      'INSERT INTO paired_devices (id, device_code, label, allowed_role, '
+      'warehouse_id, sign_algo, sign_public_key, pairing_secret, paired_at, '
+      'revoked_at, last_event_at, created_at, updated_at) '
+      "VALUES ('dev-ksr', 'KSR1', 'Kasir', 'cashier', ?, 'ed25519', ?, ?, ?, "
+      'NULL, NULL, ?, ?)',
+      [warehouseId, 'a' * 64, 'a' * 64, _t, _t, _t],
+    );
+    final io = _CapturingPairingIo();
+    final controller = AuditController(
+      service: AuditService(
+        session: session,
+        clock: clock,
+        ownerSigning: ownerSigning,
+      ),
+    );
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AuditScreen(
+          session: session,
+          controller: controller,
+          pairingIo: io,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('audit-catalog-KSR1')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('audit-catalog-dialog')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('audit-catalog-bootstrap')));
+    await tester.pumpAndSettle();
+
+    expect(io.savedName, 'KSR1-katalog-$_day-Posarus.enc');
+    expect(io.savedBytes, isNotNull);
+    expect(
+      find.textContaining('Katalog terkini KSR1 tersimpan'),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('kirim katalog balik ke perangkat setelah Tutup Buku', (
     WidgetTester tester,
   ) async {

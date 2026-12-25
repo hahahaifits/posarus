@@ -16,6 +16,7 @@ import '../../core/crypto/pin_service.dart';
 import '../../core/errors.dart';
 import '../../core/utils/clock.dart';
 import '../../core/utils/id_gen.dart';
+import '../../core/utils/invoice_gen.dart';
 import '../queries/audit_queries.dart';
 import '../queries/product_queries.dart';
 import '../sync/batch_closing.dart';
@@ -527,6 +528,57 @@ class AuditService {
     } finally {
       key.destroy();
     }
+  }
+
+  /// Menyegel katalog terkini tanpa menunggu Tutup Buku.
+  ///
+  /// Dipakai perangkat `C&W` yang baru dipasangkan: belum ada peristiwa dari
+  /// perangkat itu, jadi [exportCatalogPacket] tidak punya batch untuk dikirim.
+  /// Snapshot berisi katalog resmi saat ini dengan `sent_events` kosong sehingga
+  /// antrean perangkat tidak berubah. Setelah Tutup Buku berikutnya, paket
+  /// katalog hari kerja tetap dikirim lewat [exportCatalogPacket].
+  Future<CatalogPacketSummary> exportBootstrapCatalogPacket({
+    required String deviceId,
+  }) async {
+    requireCapability(session, Capability.auditBatchClosing);
+    final DeviceSigningKey key;
+    try {
+      key = await ownerSigning.ensureKey();
+    } on CoreException catch (error) {
+      throw AuditServiceException(error.message);
+    }
+    try {
+      final packet = await sealBootstrapCatalogPacketForDevice(
+        _db,
+        deviceId: deviceId,
+        ownerKey: key,
+        appVersion: appVersion,
+        businessDate: _todayBusinessDate(),
+        clock: clock,
+      );
+      return CatalogPacketSummary(
+        deviceCode: packet.deviceCode,
+        businessDate: packet.businessDate,
+        eventCount: packet.eventCount,
+        fileBytes: packet.bytes,
+        fileName: catalogExportFileName(packet.deviceCode, packet.businessDate),
+      );
+    } on SyncException catch (error) {
+      throw AuditServiceException(error.message);
+    } on CoreException catch (error) {
+      throw AuditServiceException(error.message);
+    } finally {
+      key.destroy();
+    }
+  }
+
+  /// Tanggal kerja hari ini menurut zona waktu toko (`settings.store_timezone`).
+  String _todayBusinessDate() {
+    final offset = StoreOffset.parse(session.storeTimezone);
+    final local = offset.toStoreTime((clock ?? Clock()).nowUtc());
+    String two(int value) => value.toString().padLeft(2, '0');
+    return '${local.year.toString().padLeft(4, '0')}-${two(local.month)}-'
+        '${two(local.day)}';
   }
 
   DeviceInvitationSummary _summaryFrom(PairingInvitationFile file) {
