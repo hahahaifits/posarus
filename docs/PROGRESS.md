@@ -2449,7 +2449,11 @@ paket baru, tanpa `MethodChannel`/NDK kustom, dan tanpa menyentuh
 - **Verifikasi:** `flutter analyze` = **No issues found!**; `flutter test` =
   **817/817 lulus**. Uji baru: paket katalog membawa identitas toko + tampilan
   struk, catatan kaki kosong tidak menambah baris, katalog `C&W`, batch restok
-  `O&A`/`C&W`, QRIS/transfer POS.
+  `O&A`/`C&W`, QRIS/transfer POS. Bukti alur: masuk dengan kata sandi pemilik
+  `1234rewq` + PIN `111111` pada **salinan** data toko asli, lalu render struk
+  `01A2-261222-0007` (judul -> nama toko -> tanggal -> nomor struk/kasir ->
+  item -> total/dibayar/kembalian, tanpa catatan kaki karena kosong); berkas
+  PNG ada di folder temp sesi dan tidak ikut repo.
 - **Belum:** uji alur penuh di perangkat dan kenaikan versi (menunggu
   persetujuan pemilik; lihat usulan di laporan).
 
@@ -2458,16 +2462,15 @@ paket baru, tanpa `MethodChannel`/NDK kustom, dan tanpa menyentuh
   gambar **PNG** (template yang bisa diperjelas nanti) untuk dibagikan ke
   WhatsApp di Android; lihat bagian
   `## ✅ Bagian 8.5 - Struk Gambar PNG untuk WhatsApp`.
-- **Tata letak struk (permintaan pemilik 25 Des 2026, belum dikerjakan):**
-  nama kasir dan nomor struk dipindahkan ke **header struk yang bisa
-  dikustomisasi** (urutan/tampil field diatur pengguna), bukan baris tetap
-  di bawah judul. Susunan yang diminta: nomor struk, pemisah bagian
-  (garis/ruang), nama kasir, tanggal, lalu nomor register. Nomor register
-  adalah **id sambungan (junction) antara id transaksi dan id kasir** bila
-  memang diperlukan; jangan menampilkan UUID internal mentah ke pelanggan.
-  Wajib menjaga struk teks WhatsApp, templat `receipt_template.dart`, dan
-  gambar `receipt_image.dart` tetap sinkron, serta tetap tanpa harga
-  beli/modal.
+- **Tata letak struk (permintaan pemilik 25 Des 2026) - sebagian selesai:**
+  susunan gambar struk kini **judul -> identitas toko -> nomor struk/kasir ->
+  item -> total -> catatan kaki**, dan catatan kaki kosong tidak lagi memakai
+  baris "Terima kasih sudah berbelanja." otomatis. Yang **belum**: nomor
+  register. Nomor itu adalah id sambungan (junction) antara id transaksi dan id
+  kasir; jangan menampilkan UUID internal mentah ke pelanggan, jadi perlu
+  format nomor pendek yang disepakati dulu. Struk teks WhatsApp, templat
+  `receipt_template.dart`, dan gambar `receipt_image.dart` wajib tetap sinkron
+  dan tetap tanpa harga beli/modal.
 - **Cetak struk ESC/POS di PC (Windows) - setelah v1.0 (keputusan pemilik
   24 Des 2026):** sambungkan printer thermal lewat USB/Bluetooth dan cetak
   struk langsung dari aplikasi Windows. Jangan dikerjakan sebelum rilis v1.0
