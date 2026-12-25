@@ -32,6 +32,15 @@ List<ProductStockRow> listProductStock(Database db, {bool activeOnly = true}) {
   return [for (final row in rows) _mapStockRow(row)];
 }
 
+/// Nama pemasok aktif untuk saran formulir restok, urut nama.
+List<String> listActiveSupplierNames(Database db) {
+  final rows = selectQuery(
+    db,
+    'SELECT name FROM suppliers WHERE is_active = 1 ORDER BY name',
+  );
+  return [for (final row in rows) row['name'] as String];
+}
+
 /// Produk dengan stok global habis atau minus (`stock_qty <= 0`).
 List<ProductStockRow> listOutOfStockProducts(Database db) {
   final rows = selectQuery(

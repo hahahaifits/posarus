@@ -173,10 +173,7 @@ class StockService {
   /// Daftar nama pemasok aktif untuk saran formulir restok.
   List<String> supplierNames() {
     requireCapability(session, Capability.viewStock);
-    final rows = _db.select(
-      'SELECT name FROM suppliers WHERE is_active = 1 ORDER BY name',
-    );
-    return [for (final row in rows) row['name'] as String];
+    return listActiveSupplierNames(_db);
   }
 
   /// Restok satu baris demi kompatibilitas; lihat [purchaseBatch].
