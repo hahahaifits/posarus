@@ -46,7 +46,7 @@ Legenda: ✅ selesai | ▶ sedang dikerjakan | ⏭ berikutnya | ⬜ nanti | ⛔ 
 | `0.16.0-alpha+16` | Bagian 8.5 struk PNG + berbagi WhatsApp; POS/katalog `C&W`; hapus lunak staf/perangkat (v006) | ✅ di branch, diuji lewat `1.1.0` | 755/756 (flake lama `auth_meta`); `5b815b7` + `26547a3` + `839fbd4` + `d77ca86` (versi); APK arm64 owner 31.672.609 byte, cw 29.627.657 byte (`versionCode` 2016) |
 | `1.0.0+17` | Bagian 8.6 polish pra-1.0 (7 butir) + kustomisasi struk + Bantuan | ✅ (digantikan `1.1.0+18`) | 772/773 (flake lama `auth_meta`: timeout KDF 30 dtk, lolos sendiri); `351047d`; APK arm64 owner 31.655.942 byte, cw 29.610.178 byte (`versionCode` 2017) |
 | `1.1.0+18` | Bagian 8.7 polish beranda/laci/pemisahan halaman + Bantuan penuh + installer Windows | ✅ dirilis 25 Des 2026 | 778/778; tag `v1.1.0` (`7eb7907`); APK arm64 owner 31.721.858 byte, cw 29.610.174 byte (`versionCode` 2018); installer 13.879.792 byte |
-| `1.1.1+19` | Tombol **Kirim Data ke O&A** di beranda `C&W`, paket katalog balik bertanda tangan `O&A`, **Katalog terkini**, scan barcode kamera di layar Kasir/Gudang `C&W`, dan perbaikan zona waktu toko | ▶ belum dirilis (branch `main`) | 807/807; `954eee7`; APK arm64 owner 31.721.858 byte, cw 29.872.686 byte (`versionCode` 2019); Windows `1.1.1+19` |
+| `1.1.1+19` | Tombol **Kirim Data ke O&A** di beranda `C&W`, paket katalog balik bertanda tangan `O&A`, **Katalog terkini**, scan barcode kamera di layar Kasir/Gudang `C&W`, dan perbaikan zona waktu toko | ▶ belum dirilis (branch `main`) | 808/808; `954eee7`; APK arm64 owner 31.721.858 byte, cw 29.872.686 byte (`versionCode` 2019); Windows `1.1.1+19` |
 
 **Usulan versi (MENUNGGU keputusan pemilik, belum diubah diam-diam):**
 kunci tanda tangan instalasi `O&A` + paket katalog balik `O&A -> C&W`
