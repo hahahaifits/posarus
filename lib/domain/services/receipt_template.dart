@@ -4,8 +4,8 @@
 /// Batasan yang disengaja:
 /// - Nomor struk dan nama kasir **tidak bisa** diubah isinya maupun dihapus;
 ///   yang bisa diatur hanya urutan keduanya.
-/// - Blok nomor struk/kasir selalu digambar **di atas** identitas toko, jadi
-///   tidak bisa dipindah ke bawah nama toko/alamat/no. HP/tanggal.
+/// - Judul struk selalu di paling atas, diikuti identitas toko, lalu blok nomor
+///   struk/kasir, dan terakhir catatan kaki. Urutan antar blok itu tetap.
 ///
 /// Tipe di berkas ini murni Dart (tanpa Flutter/DB) agar bisa dipakai lapisan
 /// `domain/services` dan `features` sekaligus.

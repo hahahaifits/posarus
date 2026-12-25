@@ -1,7 +1,7 @@
 /// Dialog struk `C&W`: ringkasan penjualan lokal + satu aksi berbagi gambar.
 ///
-/// Berkas temp belum menyimpan nama toko/nomor HP/catatan kaki, jadi gambar
-/// hanya memuat invoice, kasir, item, total, dibayar, dan kembalian.
+/// Identitas toko dan tampilan struk ikut paket katalog dari `O&A`, jadi gambar
+/// `C&W` sama dengan struk `O&A` (nama toko, alamat, kontak, catatan kaki).
 library;
 
 import 'package:material_ui/material_ui.dart';

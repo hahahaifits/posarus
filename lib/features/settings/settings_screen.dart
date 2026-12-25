@@ -999,23 +999,34 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     .toList(),
               ),
             ),
-          Wrap(
-            spacing: 8,
-            children: [
-              for (final field in ReceiptHeaderField.values)
-                if (!_headerFields.contains(field))
-                  ActionChip(
-                    key: Key('settings-header-add-${field.value}'),
-                    label: Text(field.label),
-                    onPressed: _controller.busy
-                        ? null
-                        : () => setState(
-                            () => _headerFields = [..._headerFields, field],
-                          ),
-                  ),
-            ],
-          ),
-          const SizedBox(height: 16),
+          if (_headerFields.length < ReceiptHeaderField.values.length) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Tambah baris header',
+              style: theme.textTheme.bodySmall,
+              key: const Key('settings-header-add-label'),
+            ),
+            const SizedBox(height: 4),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final field in ReceiptHeaderField.values)
+                  if (!_headerFields.contains(field))
+                    ActionChip(
+                      key: Key('settings-header-add-${field.value}'),
+                      avatar: const Icon(Icons.add, size: 16),
+                      label: Text(field.label),
+                      onPressed: _controller.busy
+                          ? null
+                          : () => setState(
+                              () => _headerFields = [..._headerFields, field],
+                            ),
+                    ),
+              ],
+            ),
+          ],
+          const Divider(height: 32),
           Text('Catatan kaki', style: theme.textTheme.bodySmall),
           const SizedBox(height: 6),
           for (final field in _footerFields)
@@ -1032,22 +1043,33 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     .toList(),
               ),
             ),
-          Wrap(
-            spacing: 8,
-            children: [
-              for (final field in ReceiptFooterField.values)
-                if (!_footerFields.contains(field))
-                  ActionChip(
-                    key: Key('settings-footer-add-${field.value}'),
-                    label: Text(field.label),
-                    onPressed: _controller.busy
-                        ? null
-                        : () => setState(
-                            () => _footerFields = [..._footerFields, field],
-                          ),
-                  ),
-            ],
-          ),
+          if (_footerFields.length < ReceiptFooterField.values.length) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Tambah baris catatan kaki',
+              style: theme.textTheme.bodySmall,
+              key: const Key('settings-footer-add-label'),
+            ),
+            const SizedBox(height: 4),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final field in ReceiptFooterField.values)
+                  if (!_footerFields.contains(field))
+                    ActionChip(
+                      key: Key('settings-footer-add-${field.value}'),
+                      avatar: const Icon(Icons.add, size: 16),
+                      label: Text(field.label),
+                      onPressed: _controller.busy
+                          ? null
+                          : () => setState(
+                              () => _footerFields = [..._footerFields, field],
+                            ),
+                    ),
+              ],
+            ),
+          ],
           const SizedBox(height: 16),
           Wrap(
             spacing: 8,

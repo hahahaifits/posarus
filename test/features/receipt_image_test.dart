@@ -1,14 +1,22 @@
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kasir_app/domain/services/receipt_template.dart';
 import 'package:kasir_app/features/pos/receipt_image.dart';
 
-ReceiptImageData _data({int lineCount = 2}) => ReceiptImageData(
+int _pngHeight(Uint8List bytes) => ByteData.sublistView(bytes).getUint32(20);
+
+ReceiptImageData _data({
+  int lineCount = 2,
+  String footer = 'Barang yang sudah dibeli tidak dapat ditukar.',
+  List<ReceiptFooterField> footerFields = kReceiptDefaultFooterFields,
+}) => ReceiptImageData(
   storeName: 'Warung Ari',
   invoiceNumber: 'AB12-261222-0001',
   cashierName: 'Siti',
   printedAtLabel: '23 Des 2026 11:32',
-  footer: 'Barang yang sudah dibeli tidak dapat ditukar.',
+  footer: footer,
+  footerFields: footerFields,
   lines: [
     for (var i = 0; i < lineCount; i++)
       ReceiptImageLine(
@@ -60,5 +68,31 @@ void main() {
     expect(shortHeader.getUint32(16), 1200);
     expect(longHeader.getUint32(16), 1200);
     expect(longHeader.getUint32(20), greaterThan(shortHeader.getUint32(20)));
+  });
+
+  testWidgets('catatan kaki kosong tidak menambah baris apa pun', (
+    WidgetTester tester,
+  ) async {
+    final blankNote = await tester.runAsync(
+      () => renderReceiptPng(
+        _data(lineCount: 1, footer: ''),
+      ),
+    );
+    final noFooterFields = await tester.runAsync(
+      () => renderReceiptPng(
+        _data(
+          lineCount: 1,
+          footer: 'Barang yang sudah dibeli tidak dapat ditukar.',
+          footerFields: const [],
+        ),
+      ),
+    );
+    final withFooter = await tester.runAsync(() => renderReceiptPng(_data()));
+
+    expect(blankNote, isNotNull);
+    expect(noFooterFields, isNotNull);
+    expect(withFooter, isNotNull);
+    expect(_pngHeight(noFooterFields!), _pngHeight(blankNote!));
+    expect(_pngHeight(withFooter!), greaterThan(_pngHeight(blankNote)));
   });
 }

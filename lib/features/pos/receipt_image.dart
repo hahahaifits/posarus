@@ -237,8 +237,8 @@ String receiptPngFileName(String invoiceNumber, {DateTime? now}) {
 ///
 /// [canvas] `null` berarti hanya mengukur tinggi tanpa melukis.
 ///
-/// Urutan tetap: garis aksen -> judul -> nomor struk/kasir (bisa ditukar) ->
-/// identitas toko (bisa diurutkan) -> item -> total -> catatan kaki.
+/// Urutan tetap: garis aksen -> judul -> identitas toko (bisa diurutkan) ->
+/// nomor struk/kasir (bisa ditukar) -> item -> total -> catatan kaki.
 double _layoutReceipt(ui.Canvas? canvas, ReceiptImageData data) {
   const contentWidth = kReceiptImageWidth - _margin * 2;
   final accent = ui.Color(data.accentColor);
@@ -267,6 +267,24 @@ double _layoutReceipt(ui.Canvas? canvas, ReceiptImageData data) {
   final invoiceText = data.invoiceNumber.trim();
   final cashierText = data.cashierName?.trim() ?? '';
 
+  // Urutan tetap: judul -> identitas toko -> nomor struk/kasir -> item.
+  if (data.headerFields.isNotEmpty) {
+    for (final field in data.headerFields) {
+      final text = _headerFieldText(data, field);
+      if (text.isEmpty) {
+        continue;
+      }
+      final isStoreName = field == ReceiptHeaderField.storeName;
+      final painter = _text(
+        text,
+        isStoreName ? _storeStyle : _metaStyle,
+        contentWidth,
+      );
+      _paint(canvas, painter, _margin, y);
+      y += painter.height + (isStoreName ? 6 : 2);
+    }
+  }
+
   void paintInvoice() {
     if (invoiceText.isEmpty) {
       return;
@@ -292,24 +310,6 @@ double _layoutReceipt(ui.Canvas? canvas, ReceiptImageData data) {
     case ReceiptMetaOrder.cashierFirst:
       paintCashier();
       paintInvoice();
-  }
-
-  if (data.headerFields.isNotEmpty) {
-    y += 6;
-    for (final field in data.headerFields) {
-      final text = _headerFieldText(data, field);
-      if (text.isEmpty) {
-        continue;
-      }
-      final isStoreName = field == ReceiptHeaderField.storeName;
-      final painter = _text(
-        text,
-        isStoreName ? _storeStyle : _metaStyle,
-        contentWidth,
-      );
-      _paint(canvas, painter, _margin, y);
-      y += painter.height + (isStoreName ? 6 : 2);
-    }
   }
 
   y = _divider(canvas, y + 12, contentWidth);
@@ -376,14 +376,6 @@ double _layoutReceipt(ui.Canvas? canvas, ReceiptImageData data) {
     _paint(canvas, note, _margin, y);
     y += note.height + 8;
   }
-  final thanks = _text(
-    'Terima kasih sudah berbelanja.',
-    _footerStyle,
-    contentWidth,
-    ui.TextAlign.center,
-  );
-  _paint(canvas, thanks, _margin, y);
-  y += thanks.height;
 
   return (y + _margin).ceilToDouble();
 }
