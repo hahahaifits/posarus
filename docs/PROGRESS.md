@@ -46,15 +46,14 @@ Legenda: ✅ selesai | ▶ sedang dikerjakan | ⏭ berikutnya | ⬜ nanti | ⛔ 
 | `0.16.0-alpha+16` | Bagian 8.5 struk PNG + berbagi WhatsApp; POS/katalog `C&W`; hapus lunak staf/perangkat (v006) | ✅ di branch, diuji lewat `1.1.0` | 755/756 (flake lama `auth_meta`); `5b815b7` + `26547a3` + `839fbd4` + `d77ca86` (versi); APK arm64 owner 31.672.609 byte, cw 29.627.657 byte (`versionCode` 2016) |
 | `1.0.0+17` | Bagian 8.6 polish pra-1.0 (7 butir) + kustomisasi struk + Bantuan | ✅ (digantikan `1.1.0+18`) | 772/773 (flake lama `auth_meta`: timeout KDF 30 dtk, lolos sendiri); `351047d`; APK arm64 owner 31.655.942 byte, cw 29.610.178 byte (`versionCode` 2017) |
 | `1.1.0+18` | Bagian 8.7 polish beranda/laci/pemisahan halaman + Bantuan penuh + installer Windows | ✅ dirilis 25 Des 2026 | 778/778; tag `v1.1.0` (`7eb7907`); APK arm64 owner 31.721.858 byte, cw 29.610.174 byte (`versionCode` 2018); installer 13.879.792 byte |
-| `1.1.1+19` | Tombol **Kirim Data ke O&A** di beranda `C&W`, paket katalog balik bertanda tangan `O&A`, **Katalog terkini**, scan barcode kamera di layar Kasir/Gudang `C&W`, dan perbaikan zona waktu toko | ▶ belum dirilis (branch `main`) | 808/808; `954eee7`; APK arm64 owner 31.721.858 byte, cw 29.872.686 byte (`versionCode` 2019); Windows `1.1.1+19` |
+| `1.1.1+19` | Tombol **Kirim Data ke O&A** di beranda `C&W`, paket katalog balik bertanda tangan `O&A`, **Katalog terkini**, scan barcode kamera di layar Kasir/Gudang `C&W`, dan perbaikan zona waktu toko | ✅ dirilis 25 Des 2026 sebagai `1.2.0+20` | 808/808; `954eee7` + `4dec9b2`; build uji terakhir `versionCode` 2019 |
+| `1.2.0+20` | Rilis fondasi `O&A` + `C&W`: kunci tanda tangan instalasi `O&A`, paket katalog balik `PSREV01` bertanda tangan, **Katalog terkini**, nama berkas ekspor + ganti berkas, scan barcode kamera `C&W`, dan propagasi zona waktu toko | ✅ dirilis 25 Des 2026 (uji lapangan) | 808/808; APK arm64 owner 31.721.862 byte, cw 29.872.690 byte (`versionCode` 2020) + Windows `1.2.0+20`; isi `D:\Posarus-dist\1.2.0+20\` |
 
-**Usulan versi (MENUNGGU keputusan pemilik, belum diubah diam-diam):**
-kunci tanda tangan instalasi `O&A` + paket katalog balik `O&A -> C&W`
-(25 Des 2026) adalah perubahan besar yang mengubah alur pengguna, jadi
-usulannya **`1.1.1+19` -> `1.2.0+20`** (angka titik ke-2 naik, build number
-naik). `pubspec.yaml`, `kAppVersion`, tes info sistem, README, dan dokumen
-belum diubah sampai pemilik menyetujui, karena perubahan besar juga wajib
-diuji di perangkat nyata lebih dulu lalu dirilis.
+**Versi `1.2.0+20` (disetujui pemilik 25 Des 2026):** kunci tanda tangan
+instalasi `O&A` + paket katalog balik `O&A -> C&W` (+ scan barcode dan
+perbaikan zona waktu) adalah perubahan besar yang mengubah alur pengguna, jadi
+angka titik ke-2 naik dan build number naik. `pubspec.yaml`, `kAppVersion`,
+tes info sistem, README, dan artefak rilis disinkronkan pada commit versi.
 
 ## Bagian 0: Scaffold proyek, folder, dependensi ✅
 - Proyek Flutter `kasir_app`: folder `docs/ spike/ lib/core lib/domain lib/features test/`.
@@ -1046,9 +1045,10 @@ perangkat + hapus petugas lokal) selesai di repo dan diuji fisik di Windows
 butir 5) dan Bagian 8.5 (struk gambar PNG) sudah ada di branch itu. Ekspor
 amplop `PSREV01` dari beranda `C&W` **selesai 25 Des 2026** (`1.1.1+19`).
 **Fase G (kunci tanda tangan instalasi `O&A` + paket katalog balik
-`O&A -> C&W`) selesai di repo 25 Des 2026**, belum dirilis dan belum diuji
-di perangkat. Sisa track: uji alur penuh (jual -> kirim -> impor `O&A` ->
-closing -> impor katalog balik di `C&W`).** Track ini
+`O&A -> C&W`) selesai 25 Des 2026 dan dirilis sebagai `1.2.0+20`.**
+Sisa track: uji alur penuh di perangkat (jual -> kirim -> impor `O&A` ->
+closing -> impor katalog balik di `C&W`), termasuk pemulihan zona waktu
+lewat **Katalog terkini**. Track ini
 **terpisah dari Bagian 0–10** dan **tidak memakai nomor Bagian**.
 `0.12.0-alpha+11` sudah **✅** (uji lapangan menyeluruh terpenuhi oleh
 `1.1.0+18`); kodenya sudah masuk `main` lewat merge 24 Des 2026. **Pekerjaan
@@ -1950,13 +1950,14 @@ dirilis sebagai tag `v1.1.0` (25 Des 2026).**
   tetap ada dan kini menunjuk commit `7eb7907`; referensi hash di dokumen
   disegarkan. Cadangan pra-tulis-ulang:
   `D:\Posarus-cache\pre-copilot-strip-1.1.0.bundle`.
-- **Versi `1.1.1+19` (25 Des 2026, perubahan kecil, belum dirilis):** tombol
+- **Versi `1.1.1+19` (25 Des 2026, perubahan kecil; dirilis sebagai bagian
+  `1.2.0+20`):** tombol
   **Kirim Data ke O&A** di beranda `C&W` mengekspor amplop `PSREV01` sebagai
   `<kode>-paket-<tanggal>-Posarus.enc`; teks layar Gudang yang menyebut
   "ekspor lewat O&A" dikoreksi. `pubspec.yaml`, `kAppVersion`, README, dan
-  tes info sistem disinkronkan; tidak ada APK/installer baru sampai pemilik
-  memutuskan rilis.
-- **Nama berkas ekspor + ganti berkas (25 Des 2026, working tree `1.1.1+19`):**
+  tes info sistem disinkronkan; artefak rilis dibuat setelah pemilik
+  menyetujui `1.2.0+20`.
+- **Nama berkas ekspor + ganti berkas (25 Des 2026, bagian `1.2.0+20`):**
   semua berkas ekspor manual memakai pola `<kode>-<jenis>-Posarus.<ekstensi>`
   (`undangan`, `balasan`, `paket-<tanggal>`, `katalog-<tanggal>`) lewat
   `lib/domain/services/export_file_names.dart`. Android menulis langsung ke
@@ -1965,8 +1966,8 @@ dirilis sebagai tag `v1.1.0` (25 Des 2026).**
   scoped storage, alur kembali ke dialog. Windows tetap memakai dialog simpan
   dan menimpa berkas yang dipilih. Tes `pairing_file_io_test.dart` menutup
   kedua jalur.
-- **Katalog terkini untuk perangkat baru (25 Des 2026, working tree
-  `1.1.1+19`):** katalog balik sebelumnya hanya bisa dikirim untuk hari kerja
+- **Katalog terkini untuk perangkat baru (25 Des 2026, bagian
+  `1.2.0+20`):** katalog balik sebelumnya hanya bisa dikirim untuk hari kerja
   `applied` yang memuat transaksi perangkat itu, sehingga `C&W` yang baru
   dipasangkan tidak pernah menerima katalog dan tidak bisa menjual (jalan
   buntu). Menu Audit kini menampilkan **Katalog terkini** saat daftar hari
@@ -1975,8 +1976,8 @@ dirilis sebagai tag `v1.1.0` (25 Des 2026).**
   `importCatalogPacket` tetap jalur impor yang sama. Tes domain
   `catalog_sync_test.dart` dan widget `audit_screen_test.dart` menutup kasus
   ini.
-- **Zona waktu toko ikut pairing/katalog (25 Des 2026, working tree
-  `1.1.1+19`):** berkas temp `C&W` produksi belum pernah menerima
+- **Zona waktu toko ikut pairing/katalog (25 Des 2026, bagian
+  `1.2.0+20`):** berkas temp `C&W` produksi belum pernah menerima
   `store_timezone` (hanya tes yang menyemainya), sehingga setelah katalog
   diimpor pun `businessDateNow()`/`postCwSale` gagal menghitung tanggal kerja
   dan POS tampak kosong. `PSRPAIR1` kini membawa `store_timezone` (opsional)
