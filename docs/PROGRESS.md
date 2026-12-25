@@ -48,12 +48,21 @@ Legenda: ✅ selesai | ▶ sedang dikerjakan | ⏭ berikutnya | ⬜ nanti | ⛔ 
 | `1.1.0+18` | Bagian 8.7 polish beranda/laci/pemisahan halaman + Bantuan penuh + installer Windows | ✅ dirilis 25 Des 2026 | 778/778; tag `v1.1.0` (`7eb7907`); APK arm64 owner 31.721.858 byte, cw 29.610.174 byte (`versionCode` 2018); installer 13.879.792 byte |
 | `1.1.1+19` | Tombol **Kirim Data ke O&A** di beranda `C&W`, paket katalog balik bertanda tangan `O&A`, **Katalog terkini**, scan barcode kamera di layar Kasir/Gudang `C&W`, dan perbaikan zona waktu toko | ✅ dirilis 25 Des 2026 sebagai `1.2.0+20` | 808/808; `954eee7` + `4dec9b2`; build uji terakhir `versionCode` 2019 |
 | `1.2.0+20` | Rilis fondasi `O&A` + `C&W`: kunci tanda tangan instalasi `O&A`, paket katalog balik `PSREV01` bertanda tangan, **Katalog terkini**, nama berkas ekspor + ganti berkas, scan barcode kamera `C&W`, dan propagasi zona waktu toko | ✅ dirilis 25 Des 2026 (uji lapangan) | 808/808; tag `v1.2.0` (`bb05062`); APK arm64 owner 31.721.862 byte, cw 29.872.690 byte (`versionCode` 2020) + Windows `1.2.0+20`; isi `D:\Posarus-dist\1.2.0+20\` |
+| `1.3.0+21` | Katalog mandiri `C&W` (kategori + cari nama/kategori/barcode), batch restok wajib pemasok dengan skema v007 (`suppliers`/`purchases`/`purchase_items`) + riwayat batch, QRIS/transfer di POS `O&A`, struk `C&W` setara `O&A` (identitas toko + urutan baru, catatan kaki kosong bersih), barcode + kamera di "Usul barang baru" | ⏳ diinstal ke Android 25 Des 2026, menunggu uji pemilik sebelum rilis GitHub `v1.3` | 817/817; APK arm64 owner 31.852.934 byte, cw 29.873.314 byte (`versionCode` 2021) |
 
 **Versi `1.2.0+20` (disetujui pemilik 25 Des 2026):** kunci tanda tangan
 instalasi `O&A` + paket katalog balik `O&A -> C&W` (+ scan barcode dan
 perbaikan zona waktu) adalah perubahan besar yang mengubah alur pengguna, jadi
 angka titik ke-2 naik dan build number naik. `pubspec.yaml`, `kAppVersion`,
 tes info sistem, README, dan artefak rilis disinkronkan pada commit versi.
+
+**Versi `1.3.0+21` (disetujui pemilik 25 Des 2026):** katalog mandiri `C&W`,
+batch restok wajib pemasok + dokumen pembelian (skema v007), riwayat batch,
+pembayaran QRIS/transfer, dan struk `C&W` yang setara `O&A` juga perubahan
+besar, jadi angka titik ke-2 naik dan build number naik. `pubspec.yaml`,
+`kAppVersion`, tes info sistem, fixture paket, dan README disinkronkan. APK
+arm64 owner/cw dipasang langsung ke perangkat pemilik untuk uji; tag dan rilis
+GitHub `v1.3` **belum** dibuat sampai pemilik menyatakan lulus uji.
 
 ## Bagian 0: Scaffold proyek, folder, dependensi ✅
 - Proyek Flutter `kasir_app`: folder `docs/ spike/ lib/core lib/domain lib/features test/`.
@@ -2447,15 +2456,22 @@ paket baru, tanpa `MethodChannel`/NDK kustom, dan tanpa menyentuh
 - **Barcode usul barang baru:** dialog "Usul barang baru" di Gudang `C&W`
   punya isian barcode + tombol kamera (pemindai yang sama dengan POS).
 - **Verifikasi:** `flutter analyze` = **No issues found!**; `flutter test` =
-  **817/817 lulus**. Uji baru: paket katalog membawa identitas toko + tampilan
-  struk, catatan kaki kosong tidak menambah baris, katalog `C&W`, batch restok
-  `O&A`/`C&W`, QRIS/transfer POS. Bukti alur: masuk dengan kata sandi pemilik
-  `1234rewq` + PIN `111111` pada **salinan** data toko asli, lalu render struk
-  `01A2-261222-0007` (judul -> nama toko -> tanggal -> nomor struk/kasir ->
-  item -> total/dibayar/kembalian, tanpa catatan kaki karena kosong); berkas
-  PNG ada di folder temp sesi dan tidak ikut repo.
-- **Belum:** uji alur penuh di perangkat dan kenaikan versi (menunggu
-  persetujuan pemilik; lihat usulan di laporan).
+  **817/817 lulus** (worktree bersih di `4189ccb`). Uji baru: paket katalog
+  membawa identitas toko + tampilan struk, catatan kaki kosong tidak menambah
+  baris, katalog `C&W`, batch restok `O&A`/`C&W`, QRIS/transfer POS. Bukti
+  alur: masuk dengan kata sandi pemilik `1234rewq` + PIN `111111` pada
+  **salinan** data toko asli, lalu render struk `01A2-261222-0007` (judul ->
+  nama toko -> tanggal -> nomor struk/kasir -> item -> total/dibayar/kembalian,
+  tanpa catatan kaki karena kosong); berkas PNG ada di folder temp sesi dan
+  tidak ikut repo.
+- **Rilis uji `1.3.0+21` (disetujui pemilik 25 Des 2026):** versi naik dari
+  `1.2.0+20`; APK release arm64 owner (`31.852.934` byte) dan cw
+  (`29.873.314` byte) ber-`versionCode 2021` sudah dipasang ke perangkat
+  pemilik (Infinix X6528B) dan kedua aplikasi terbuka normal. Migrasi v006 ->
+  v007 berjalan sekali saat data asli pertama dibuka; backup otomatis tetap
+  dibuat aplikasi.
+- **Belum:** uji alur penuh di perangkat oleh pemilik, lalu tag + rilis GitHub
+  `v1.3` dan artefak `D:\Posarus-dist\1.3.0+21\` setelah lulus uji.
 
 ### Pasca-v1.0
 - **Bagian 8.5 - SELESAI 24 Des 2026 (dikerjakan sebelum v1.0):** Cetak struk

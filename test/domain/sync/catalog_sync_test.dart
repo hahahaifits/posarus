@@ -326,7 +326,7 @@ void main() {
       closingId: closingId,
       deviceId: 'dev-ksr',
       ownerKey: ownerKey,
-      appVersion: '1.2.0-test',
+      appVersion: '1.3.0-test',
       clock: Clock.fixed(DateTime.utc(2026, 12, 23, 6)),
     );
     expect(packet.deviceCode, 'KSR1');
@@ -408,7 +408,7 @@ void main() {
       main,
       deviceId: 'dev-ksr',
       ownerKey: ownerKey,
-      appVersion: '1.2.0-test',
+      appVersion: '1.3.0-test',
       businessDate: '2026-12-24',
       clock: Clock.fixed(DateTime.utc(2026, 12, 24, 3)),
     );
@@ -538,7 +538,7 @@ void main() {
       closingId: closingId,
       deviceId: 'dev-ksr',
       ownerKey: ownerKey,
-      appVersion: '1.2.0-test',
+      appVersion: '1.3.0-test',
     );
 
     final temp = openCwDb('${dir.path}/warehouse-return.db');

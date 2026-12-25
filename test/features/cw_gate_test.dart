@@ -795,7 +795,7 @@ void main() {
       closingId: closingId,
       deviceId: 'dev-ksr',
       ownerKey: ownerKey,
-      appVersion: '1.2.0-test',
+      appVersion: '1.3.0-test',
     );
 
     seedCwSettings(tempDb, role: 'cashier');

@@ -70,7 +70,7 @@ void main() {
       pairingPin: '1357',
       pinService: const TestPinService(),
       store: _MemorySigningStore(),
-      appVersion: '1.2.0-test',
+      appVersion: '1.3.0-test',
       clock: clock,
     );
     expect(readCwOwnerSignPublicKeyHex(temp), ownerKey);
@@ -91,7 +91,7 @@ void main() {
       pairingPin: '2468',
       pinService: const TestPinService(),
       store: _MemorySigningStore(),
-      appVersion: '1.2.0-test',
+      appVersion: '1.3.0-test',
       clock: clock,
     );
     expect(readCwOwnerSignPublicKeyHex(temp), isNull);

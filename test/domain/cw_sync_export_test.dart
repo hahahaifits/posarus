@@ -117,7 +117,7 @@ void main() {
     final service = CwDeviceService(
       temp: tempOf(db),
       signingStore: store,
-      appVersion: '1.2.0',
+      appVersion: '1.3.0',
     );
 
     await expectLater(
@@ -142,7 +142,7 @@ void main() {
     final service = CwDeviceService(
       temp: tempOf(db),
       signingStore: store,
-      appVersion: '1.2.0',
+      appVersion: '1.3.0',
     );
 
     expect(service.pendingCount(), 0);
@@ -166,7 +166,7 @@ void main() {
     final service = CwDeviceService(
       temp: tempOf(db),
       signingStore: store,
-      appVersion: '1.2.0',
+      appVersion: '1.3.0',
       clock: day23,
     );
 
@@ -209,7 +209,7 @@ void main() {
     final service = CwDeviceService(
       temp: tempOf(db),
       signingStore: store,
-      appVersion: '1.2.0',
+      appVersion: '1.3.0',
       clock: day24,
     );
 
@@ -232,7 +232,7 @@ void main() {
     final service = CwDeviceService(
       temp: tempOf(db),
       signingStore: _MemorySigningStore(),
-      appVersion: '1.2.0',
+      appVersion: '1.3.0',
     );
 
     await expectLater(
@@ -252,7 +252,7 @@ void main() {
     final service = CwDeviceService(
       temp: tempOf(db),
       signingStore: _MemorySigningStore()..seedHex = bytesToHex(List<int>.filled(32, 7)),
-      appVersion: '1.2.0',
+      appVersion: '1.3.0',
     );
 
     expect(service.canImportCatalog, isFalse);
@@ -303,7 +303,7 @@ void main() {
       closingId: closingId,
       deviceId: 'dev-ksr',
       ownerKey: ownerKey,
-      appVersion: '1.2.0',
+      appVersion: '1.3.0',
     );
 
     writeTemporarySetting(
@@ -327,7 +327,7 @@ void main() {
     final service = CwDeviceService(
       temp: tempOf(db),
       signingStore: _MemorySigningStore()..seedHex = bytesToHex(List<int>.filled(32, 7)),
-      appVersion: '1.2.0',
+      appVersion: '1.3.0',
       clock: day23,
     );
 
