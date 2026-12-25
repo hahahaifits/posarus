@@ -2,8 +2,11 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kasir_app/core/db/temp/temp_database.dart';
 import 'package:kasir_app/core/utils/clock.dart';
+import 'package:kasir_app/domain/services/cw_pos_facade.dart';
 import 'package:kasir_app/domain/services/cw_pos_service.dart';
+import 'package:kasir_app/domain/services/cw_temp_db_service.dart';
 import 'package:kasir_app/domain/services/domain_errors.dart';
 import 'package:sqlite3/sqlite3.dart';
 
@@ -112,6 +115,66 @@ void main() {
     );
     expect(second.invoiceNumber, 'KSR1-261223-0002');
     expect(second.changeAmount, 0);
+  });
+
+  test('zona waktu kosong memakai +07:00 agar penjualan tetap jalan', () async {
+    final db = openCwDb(cashierPath);
+    addTearDown(db.close);
+    seedCwSettings(db, role: 'cashier');
+    db.execute('DELETE FROM local_settings WHERE "key" = ?', [
+      'store_timezone',
+    ]);
+    _insertStaff(db, id: 'st-ksr', name: 'Kasir', role: 'cashier');
+    seedCwCatalog(
+      db,
+      productId: 'p-indomie',
+      unitId: 'u-indomie-pcs',
+      name: 'Indomie',
+      sellPrice: 3500,
+    );
+    writeTemporarySetting(
+      db,
+      key: 'device_id',
+      value: 'dev-ksr',
+      updatedAt: cwFixtureTime,
+    );
+    writeTemporarySetting(
+      db,
+      key: 'warehouse_id',
+      value: 'wh-01',
+      updatedAt: cwFixtureTime,
+    );
+
+    final result = await postCwSale(
+      db,
+      const CwSaleRequest(
+        deviceId: 'dev-ksr',
+        staffId: 'st-ksr',
+        warehouseId: 'wh-01',
+        paymentMethod: 'cash',
+        paidAmount: 5000,
+        lines: [
+          CwSaleLineInput(
+            productId: 'p-indomie',
+            unitId: 'u-indomie-pcs',
+            qty: 1,
+          ),
+        ],
+      ),
+      clock: clock,
+      ids: fixtureIds(clock: clock, seed: 12),
+    );
+
+    expect(result.invoiceNumber, 'KSR1-261223-0001');
+    expect(result.changeAmount, 1500);
+    expect(resolveCwStoreTimezone(db), '+07:00');
+
+    final facade = CwPosFacade(
+      temp: CwTempDb(role: 'cashier', path: cashierPath, database: db),
+      clock: clock,
+      ids: fixtureIds(clock: clock, seed: 13),
+    );
+    expect(facade.businessDateNow(), '2026-12-23');
   });
 
   test('postCwSale menolak bayar kurang dan barang belum resmi', () async {
