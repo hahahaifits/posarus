@@ -285,6 +285,7 @@ void main() {
     final result = await postCwPurchase(
       db,
       const CwPurchaseRequest(
+        supplierName: 'Pemasok Uji',
         deviceId: 'dev-gdg',
         staffId: 'st-gdg',
         warehouseId: 'wh-01',
@@ -351,6 +352,7 @@ void main() {
       postCwPurchase(
         db,
         const CwPurchaseRequest(
+          supplierName: 'Pemasok Uji',
           deviceId: 'dev-gdg',
           staffId: 'st-gdg',
           warehouseId: 'wh-01',
@@ -398,6 +400,7 @@ void main() {
       postCwPurchase(
         db,
         const CwPurchaseRequest(
+          supplierName: 'Pemasok Uji',
           deviceId: 'dev-ksr',
           staffId: 'st-ksr',
           warehouseId: 'wh-01',

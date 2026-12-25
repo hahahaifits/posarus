@@ -48,6 +48,7 @@ final class StagedEvent {
     this.paidAmount,
     this.changeAmount,
     this.totalBayar,
+    this.supplierName,
     this.voidRefId,
     this.reason,
     this.status,
@@ -69,6 +70,7 @@ final class StagedEvent {
   final int? paidAmount;
   final int? changeAmount;
   final int? totalBayar;
+  final String? supplierName;
   final String? voidRefId;
   final String? reason;
   final String? status;

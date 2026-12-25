@@ -11,6 +11,8 @@ import 'package:sqlite3/sqlite3.dart';
 import '../../core/utils/clock.dart';
 import '../../core/utils/id_gen.dart';
 import '../services/costing.dart';
+import '../services/post_purchase.dart'
+    show ensureSupplier, kLegacySupplierName;
 import '../services/post_sale.dart';
 import '../services/post_void.dart';
 import '../services/service_support.dart';
@@ -27,6 +29,7 @@ final class ResolvedStagedLine {
     required this.qty,
     required this.unitPrice,
     required this.lineTotal,
+    this.note,
   });
 
   final int lineNo;
@@ -36,6 +39,7 @@ final class ResolvedStagedLine {
   final int qty;
   final int unitPrice;
   final int lineTotal;
+  final String? note;
 
   /// Qty dalam satuan dasar.
   int get qtyBase => multiplyInt64(qty, conversionFactor);
@@ -50,7 +54,7 @@ List<StagedEvent> loadStagedEvents(
     'SELECT event_id, device_id, event_type, business_date, created_at, '
     'warehouse_id, counterparty_warehouse_id, staff_id, invoice_number, '
     'payment_method, total_amount, paid_amount, change_amount, total_bayar, '
-    'void_ref_id, reason, status, replay_seq '
+    'supplier_name, void_ref_id, reason, status, replay_seq '
     'FROM staging_events WHERE business_date = ? AND status = ? '
     'ORDER BY event_id',
     [businessDate, 'staged'],
@@ -80,6 +84,7 @@ List<StagedEvent> loadStagedEvents(
         paidAmount: row['paid_amount'] as int?,
         changeAmount: row['change_amount'] as int?,
         totalBayar: row['total_bayar'] as int?,
+        supplierName: row['supplier_name'] as String?,
         voidRefId: row['void_ref_id'] as String?,
         reason: row['reason'] as String?,
         status: row['status'] as String?,
@@ -137,6 +142,7 @@ List<ResolvedStagedLine> resolveStagedLines(
         qty: line.qty,
         unitPrice: line.unitPrice,
         lineTotal: line.lineTotal,
+        note: line.note,
       ),
     );
   }
@@ -303,6 +309,51 @@ void _replayPurchase(
   final createdBy = requireNonEmpty(event.staffId, 'staffId');
   final amounts = _apportionNotaTotal(totalBayar, lines);
   final createdAt = event.createdAt;
+  final supplierName = (event.supplierName ?? '').trim().isEmpty
+      ? kLegacySupplierName
+      : event.supplierName!.trim();
+  final supplierId = ensureSupplier(
+    db,
+    name: supplierName,
+    createdAt: createdAt,
+    ids: ids,
+  );
+  db.execute(
+    'INSERT INTO purchases (id, supplier_id, warehouse_id, staff_id, '
+    'business_date, total_amount, note, source, created_at) '
+    'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [
+      event.eventId,
+      supplierId,
+      event.warehouseId,
+      createdBy,
+      event.businessDate,
+      totalBayar,
+      event.reason,
+      'cw',
+      createdAt,
+    ],
+  );
+  for (var index = 0; index < lines.length; index++) {
+    final line = lines[index];
+    db.execute(
+      'INSERT INTO purchase_items (purchase_id, line_no, product_id, '
+      'product_unit_id, qty, conversion_factor, qty_base, unit_cost, '
+      'line_total, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [
+        event.eventId,
+        line.lineNo,
+        line.productId,
+        line.unitId,
+        line.qty,
+        line.conversionFactor,
+        line.qtyBase,
+        line.unitPrice,
+        line.lineTotal,
+        line.note,
+      ],
+    );
+  }
   for (var index = 0; index < lines.length; index++) {
     final line = lines[index];
     final product = readProduct(db, line.productId);

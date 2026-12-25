@@ -164,6 +164,7 @@ StageEventRequest syncSaleRequest({
 StageEventRequest syncIndomiePurchaseRequest({
   required String eventId,
   String createdAt = '2026-12-23T02:00:00.000Z',
+  String? supplierName,
 }) {
   return StageEventRequest(
     eventId: eventId,
@@ -175,6 +176,7 @@ StageEventRequest syncIndomiePurchaseRequest({
     payloadSha256: syncPayloadHash(eventId),
     staffId: 'budi',
     totalBayar: 124000,
+    supplierName: supplierName,
     lines: [
       StageLineInput(
         lineNo: 1,

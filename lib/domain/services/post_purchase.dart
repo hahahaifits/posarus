@@ -9,6 +9,7 @@ import 'package:sqlite3/sqlite3.dart';
 import '../../core/db/database.dart';
 import '../../core/utils/clock.dart';
 import '../../core/utils/id_gen.dart';
+import '../../core/utils/invoice_gen.dart';
 import 'costing.dart';
 import 'domain_errors.dart';
 import 'service_support.dart';
@@ -20,12 +21,16 @@ final class PurchaseLineInput {
     required this.productUnitId,
     required this.qty,
     required this.unitCost,
+    this.note,
   });
 
   final String productId;
   final String productUnitId;
   final int qty;
   final int unitCost;
+
+  /// Catatan per baris (opsional), disimpan di `purchase_items.note`.
+  final String? note;
 }
 
 /// Permintaan pembelian. [purchaseRefId] adalah idempotency key buatan pemanggil.
@@ -34,13 +39,19 @@ final class PostPurchaseRequest {
     required this.purchaseRefId,
     required this.warehouseId,
     required this.staffId,
+    required this.supplierName,
     required this.lines,
+    this.note,
+    this.businessDate,
   });
 
   final String purchaseRefId;
   final String warehouseId;
   final String staffId;
+  final String supplierName;
   final List<PurchaseLineInput> lines;
+  final String? note;
+  final String? businessDate;
 }
 
 /// Hasil pembelian.
@@ -60,14 +71,26 @@ final class PostPurchaseResult {
 
 final class _ResolvedPurchaseLine {
   const _ResolvedPurchaseLine({
+    required this.lineNo,
     required this.productId,
+    required this.productUnitId,
+    required this.conversionFactor,
+    required this.qty,
+    required this.unitCost,
     required this.qtyBase,
     required this.lineTotal,
+    this.note,
   });
 
+  final int lineNo;
   final String productId;
+  final String productUnitId;
+  final int conversionFactor;
+  final int qty;
+  final int unitCost;
   final int qtyBase;
   final int lineTotal;
+  final String? note;
 }
 
 /// Menjalankan pembelian atomik dan idempoten berdasarkan [PostPurchaseRequest].
@@ -110,6 +133,11 @@ PostPurchaseResult postPurchaseInTransaction(
   final idGen = ids ?? UuidV7Generator(clock: effectiveClock);
   final warehouseId = requireNonEmpty(request.warehouseId, 'warehouseId');
   final staffId = requireNonEmpty(request.staffId, 'staffId');
+  final supplierName = requireNonEmpty(
+    request.supplierName,
+    'supplierName',
+  ).trim();
+  final businessDate = _resolveBusinessDate(db, request.businessDate, createdAt);
   for (final line in request.lines) {
     if (line.qty <= 0) {
       throw const DomainValidationException('qty pembelian wajib > 0.');
@@ -118,7 +146,11 @@ PostPurchaseResult postPurchaseInTransaction(
       throw const DomainValidationException('unit_cost tidak boleh negatif.');
     }
   }
-  final payload = _purchasePayload(warehouseId, request.lines);
+  final payload = _purchasePayload(
+    warehouseId: warehouseId,
+    supplierName: supplierName,
+    lines: request.lines,
+  );
 
   final existingAudit = db.select(
     'SELECT actor_id, details FROM audit_log WHERE event_type = ? '
@@ -141,10 +173,61 @@ PostPurchaseResult postPurchaseInTransaction(
   if (orphanMovement.isNotEmpty) {
     throw const IdempotencyConflictException();
   }
+  final orphanPurchase = db.select(
+    'SELECT 1 FROM purchases WHERE id = ? LIMIT 1',
+    [request.purchaseRefId],
+  );
+  if (orphanPurchase.isNotEmpty) {
+    throw const IdempotencyConflictException();
+  }
 
   final resolved = _resolvePurchase(db, request.lines);
+  final supplierId = ensureSupplier(
+    db,
+    name: supplierName,
+    createdAt: createdAt,
+    ids: idGen,
+  );
   var totalAmount = 0;
   var valueAdded = 0;
+  db.execute(
+    'INSERT INTO purchases (id, supplier_id, warehouse_id, staff_id, '
+    'business_date, total_amount, note, source, created_at) '
+    'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [
+      request.purchaseRefId,
+      supplierId,
+      warehouseId,
+      staffId,
+      businessDate,
+      request.lines.fold<int>(
+        0,
+        (sum, line) => addInt64(sum, multiplyInt64(line.qty, line.unitCost)),
+      ),
+      request.note,
+      'owner',
+      createdAt,
+    ],
+  );
+  for (final line in resolved) {
+    db.execute(
+      'INSERT INTO purchase_items (purchase_id, line_no, product_id, '
+      'product_unit_id, qty, conversion_factor, qty_base, unit_cost, '
+      'line_total, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [
+        request.purchaseRefId,
+        line.lineNo,
+        line.productId,
+        line.productUnitId,
+        line.qty,
+        line.conversionFactor,
+        line.qtyBase,
+        line.unitCost,
+        line.lineTotal,
+        line.note,
+      ],
+    );
+  }
   for (final line in resolved) {
     final product = readProduct(db, line.productId);
     if (product.isActive != 1) {
@@ -249,18 +332,29 @@ List<_ResolvedPurchaseLine> _resolvePurchase(
     final lineTotal = multiplyInt64(line.qty, line.unitCost);
     resolved.add(
       _ResolvedPurchaseLine(
+        lineNo: resolved.length + 1,
         productId: line.productId,
+        productUnitId: line.productUnitId,
+        conversionFactor: conversionFactor,
+        qty: line.qty,
+        unitCost: line.unitCost,
         qtyBase: qtyBase,
         lineTotal: lineTotal,
+        note: line.note,
       ),
     );
   }
   return resolved;
 }
 
-String _purchasePayload(String warehouseId, List<PurchaseLineInput> lines) {
+String _purchasePayload({
+  required String warehouseId,
+  required String supplierName,
+  required List<PurchaseLineInput> lines,
+}) {
   return canonicalJson({
     'warehouse_id': warehouseId,
+    'supplier_name': supplierName,
     'lines': [
       for (final line in lines)
         {
@@ -268,7 +362,69 @@ String _purchasePayload(String warehouseId, List<PurchaseLineInput> lines) {
           'product_unit_id': line.productUnitId,
           'qty': line.qty,
           'unit_cost': line.unitCost,
+          'note': line.note,
         },
     ],
   });
+}
+
+/// Nama pemasok pengganti untuk peristiwa lama yang belum menyimpan pemasok.
+const String kLegacySupplierName = 'Tanpa pemasok';
+
+/// Meng-upsert pemasok berdasarkan nama dan mengembalikan ID-nya.
+///
+/// Dipakai pembelian milik `O&A` maupun replay batch `C&W` agar satu nama
+/// pemasok hanya punya satu baris. Wajib dipanggil di dalam transaksi.
+String ensureSupplier(
+  Database db, {
+  required String name,
+  required String createdAt,
+  required UuidV7Generator ids,
+}) {
+  final existing = db.select('SELECT id FROM suppliers WHERE name = ?', [name]);
+  if (existing.isNotEmpty) {
+    return existing.first['id'] as String;
+  }
+  final id = ids.nextId();
+  db.execute(
+    'INSERT INTO suppliers (id, name, created_at, updated_at) '
+    'VALUES (?, ?, ?, ?)',
+    [id, name, createdAt, createdAt],
+  );
+  return id;
+}
+
+String _resolveBusinessDate(
+  Database db,
+  String? explicit,
+  String createdAt,
+) {
+  if (explicit != null) {
+    final trimmed = explicit.trim();
+    if (RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(trimmed)) {
+      return trimmed;
+    }
+    throw const DomainValidationException(
+      'businessDate wajib berformat YYYY-MM-DD.',
+    );
+  }
+  final row = db.select(
+    'SELECT value FROM settings WHERE "key" = ?',
+    ['store_timezone'],
+  );
+  final raw = row.isEmpty ? null : (row.first['value'] as String);
+  StoreOffset offset;
+  try {
+    offset = raw == null || raw.trim().isEmpty
+        ? StoreOffset.wib
+        : StoreOffset.parse(raw);
+  } on ArgumentError {
+    offset = StoreOffset.wib;
+  }
+  final local = DateTime.parse(createdAt).add(
+    Duration(minutes: offset.minutes),
+  );
+  return '${local.year.toString().padLeft(4, '0')}-'
+      '${local.month.toString().padLeft(2, '0')}-'
+      '${local.day.toString().padLeft(2, '0')}';
 }

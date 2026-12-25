@@ -51,11 +51,13 @@ void seedCwCatalog(
   bool isBaseUnit = true,
   String status = 'synced',
   String? barcode,
+  String? category,
+  String unitName = 'pcs',
 }) {
   db.execute(
-    'INSERT INTO catalog_products (id, name, status, is_active, '
-    'qty_snapshot, created_at, updated_at) VALUES (?, ?, ?, 1, 0, ?, ?)',
-    [productId, name, status, cwFixtureTime, cwFixtureTime],
+    'INSERT INTO catalog_products (id, name, category, status, is_active, '
+    'qty_snapshot, created_at, updated_at) VALUES (?, ?, ?, ?, 1, 0, ?, ?)',
+    [productId, name, category, status, cwFixtureTime, cwFixtureTime],
   );
   db.execute(
     'INSERT INTO catalog_items (id, product_id, name, barcode, '
@@ -64,7 +66,7 @@ void seedCwCatalog(
     [
       unitId,
       productId,
-      'pcs',
+      unitName,
       barcode,
       conversionFactor,
       isBaseUnit ? 1 : 0,

@@ -244,6 +244,7 @@ void main() {
       final purchaseRef = stock.newDraftId();
       final purchase = stock.purchase(
         purchaseRefId: purchaseRef,
+        supplierName: 'Pemasok Uji',
         productId: product.id,
         productUnitId: dusUnit.id,
         warehouseId: setup.warehouseId,
@@ -256,6 +257,7 @@ void main() {
 
       final purchaseReplay = stock.purchase(
         purchaseRefId: purchaseRef,
+        supplierName: 'Pemasok Uji',
         productId: product.id,
         productUnitId: dusUnit.id,
         warehouseId: setup.warehouseId,
@@ -479,6 +481,7 @@ void main() {
       clock.setUtc(DateTime.utc(2026, 12, 20, 18));
       stock.purchase(
         purchaseRefId: stock.newDraftId(),
+        supplierName: 'Pemasok Uji',
         productId: product.id,
         productUnitId: baseUnit.id,
         warehouseId: setup.warehouseId,

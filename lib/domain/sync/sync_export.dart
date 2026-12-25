@@ -71,7 +71,7 @@ Future<DevicePacket> sealPendingDevicePacket(
     'SELECT event_id, device_id, event_type, business_date, created_at, '
     'warehouse_id, counterparty_warehouse_id, staff_id, invoice_number, '
     'payment_method, total_amount, paid_amount, change_amount, total_bayar, '
-    'void_ref_id, reason, payload_sha256 FROM pending_events '
+    'supplier_name, void_ref_id, reason, payload_sha256 FROM pending_events '
     'WHERE business_date = ? ORDER BY created_at, event_id',
     [businessDate],
   );
@@ -110,6 +110,7 @@ Future<DevicePacket> sealPendingDevicePacket(
       'paid_amount',
       'change_amount',
       'total_bayar',
+      'supplier_name',
       'void_ref_id',
       'reason',
     ]) {

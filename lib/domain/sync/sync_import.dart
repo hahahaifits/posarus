@@ -292,6 +292,7 @@ StageEventRequest _toStageRequest(
     paidAmount: _optionalInt(raw, 'paid_amount'),
     changeAmount: _optionalInt(raw, 'change_amount'),
     totalBayar: _optionalInt(raw, 'total_bayar'),
+    supplierName: _optionalText(raw, 'supplier_name'),
     counterpartyWarehouseId: _optionalText(raw, 'counterparty_warehouse_id'),
     voidRefId: _optionalText(raw, 'void_ref_id'),
     reason: _optionalText(raw, 'reason'),

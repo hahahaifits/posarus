@@ -35,6 +35,7 @@ void main() {
       db,
       PostPurchaseRequest(
         purchaseRefId: ids.nextId(),
+        supplierName: 'Pemasok Uji',
         warehouseId: 'w1',
         staffId: 's1',
         lines: const [
@@ -79,6 +80,7 @@ void main() {
       db,
       PostPurchaseRequest(
         purchaseRefId: ids.nextId(),
+        supplierName: 'Pemasok Uji',
         warehouseId: 'w1',
         staffId: 's1',
         lines: const [

@@ -74,19 +74,38 @@ class StockPurchaseController extends StockDraftController {
 
   /// Menyimpan restok satu baris; draft id dipertahankan bila gagal.
   Future<PostPurchaseResult> submit({
+    required String supplierName,
     required String productId,
     required String productUnitId,
     required String warehouseId,
     required int qty,
     required int totalAmount,
+  }) => submitBatch(
+    supplierName: supplierName,
+    warehouseId: warehouseId,
+    lines: [
+      StockPurchaseLineInput(
+        productId: productId,
+        productUnitId: productUnitId,
+        qty: qty,
+        totalAmount: totalAmount,
+      ),
+    ],
+  );
+
+  /// Menyimpan satu batch restok (satu pemasok, banyak baris).
+  Future<PostPurchaseResult> submitBatch({
+    required String supplierName,
+    required String warehouseId,
+    required List<StockPurchaseLineInput> lines,
+    String? note,
   }) => runDraftAction(
-    (draftId) => service.purchase(
+    (draftId) => service.purchaseBatch(
       purchaseRefId: draftId,
-      productId: productId,
-      productUnitId: productUnitId,
+      supplierName: supplierName,
       warehouseId: warehouseId,
-      qty: qty,
-      totalAmount: totalAmount,
+      lines: lines,
+      note: note,
     ),
   );
 }

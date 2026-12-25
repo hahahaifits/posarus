@@ -107,7 +107,7 @@ void main() {
     expect(countRows(third, 'transactions'), 1);
   });
 
-  test('pembelian replay aman saat faktor berubah dan unit dihapus', () {
+  test('pembelian replay aman saat faktor berubah dan unit terkunci riwayat', () {
     final directory = Directory.systemTemp.createTempSync('kasir_purchase_');
     final path = '${directory.path}${Platform.pathSeparator}pos.db';
     Database? first;
@@ -131,6 +131,7 @@ void main() {
     seedDomain(first);
     final request = PostPurchaseRequest(
       purchaseRefId: purchaseRef,
+      supplierName: 'Pemasok Uji',
       warehouseId: 'w1',
       staffId: 's1',
       lines: const [
@@ -157,7 +158,12 @@ void main() {
     expect(replay.valueAdded, 1200);
     expect(productRow(second, 'p1')['stock_qty'], 12);
 
-    second.execute("DELETE FROM product_units WHERE id = 'u1b'");
+    // `purchase_items` menyimpan referensi satuan, jadi satuan yang sudah
+    // dipakai di dokumen pembelian tidak boleh dihapus (RESTRICT).
+    expect(
+      () => second!.execute("DELETE FROM product_units WHERE id = 'u1b'"),
+      throwsA(isA<SqliteException>()),
+    );
     final replayWithoutUnit = postPurchase(
       second,
       request,
@@ -172,6 +178,7 @@ void main() {
         second!,
         PostPurchaseRequest(
           purchaseRefId: purchaseRef,
+          supplierName: 'Pemasok Uji',
           warehouseId: 'w1',
           staffId: 's2',
           lines: const [

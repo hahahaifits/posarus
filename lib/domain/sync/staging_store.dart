@@ -115,6 +115,7 @@ final class StageEventRequest {
     this.paidAmount,
     this.changeAmount,
     this.totalBayar,
+    this.supplierName,
     this.counterpartyWarehouseId,
     this.voidRefId,
     this.reason,
@@ -137,6 +138,7 @@ final class StageEventRequest {
   final int? paidAmount;
   final int? changeAmount;
   final int? totalBayar;
+  final String? supplierName;
   final String? counterpartyWarehouseId;
   final String? voidRefId;
   final String? reason;
@@ -267,9 +269,10 @@ StageEventResult stageEventInTransaction(
     'INSERT INTO staging_events (event_id, device_id, event_type, '
     'business_date, created_at, received_at, warehouse_id, '
     'counterparty_warehouse_id, staff_id, invoice_number, payment_method, '
-    'total_amount, paid_amount, change_amount, total_bayar, void_ref_id, '
-    'reason, closing_id, status, replay_seq, payload_sha256, reject_reason) '
-    'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, '
+    'total_amount, paid_amount, change_amount, total_bayar, supplier_name, '
+    'void_ref_id, reason, closing_id, status, replay_seq, payload_sha256, '
+    'reject_reason) '
+    'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, '
     'NULL, ?, ?)',
     [
       request.eventId,
@@ -287,6 +290,7 @@ StageEventResult stageEventInTransaction(
       request.paidAmount,
       request.changeAmount,
       request.totalBayar,
+      request.supplierName,
       request.voidRefId,
       request.reason,
       status,

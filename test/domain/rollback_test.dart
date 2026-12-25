@@ -21,6 +21,7 @@ void main() {
         db,
         PostPurchaseRequest(
           purchaseRefId: refs.nextId(),
+          supplierName: 'Pemasok Uji',
           warehouseId: 'w1',
           staffId: 's1',
           lines: const [

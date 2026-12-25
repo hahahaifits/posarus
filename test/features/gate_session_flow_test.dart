@@ -288,6 +288,7 @@ void main() {
     final warehouse = stockService.activeWarehouses().first;
     stockService.purchase(
       purchaseRefId: stockService.newDraftId(),
+      supplierName: 'Pemasok Uji',
       productId: product.id,
       productUnitId: product.baseUnit!.id,
       warehouseId: warehouse.id,

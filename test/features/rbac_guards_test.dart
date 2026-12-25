@@ -212,6 +212,7 @@ void main() {
         () => stock.stockRows(),
         () => stock.purchase(
           purchaseRefId: UuidV7Generator(clock: clock).nextId(),
+          supplierName: 'Pemasok Uji',
           productId: product.id,
           productUnitId: product.baseUnit!.id,
           warehouseId: products.defaultWarehouseIdValue!,
@@ -315,6 +316,7 @@ void main() {
       final warehouseId = products.defaultWarehouseIdValue!;
       stock.purchase(
         purchaseRefId: UuidV7Generator(clock: clock).nextId(),
+        supplierName: 'Pemasok Uji',
         productId: product.id,
         productUnitId: product.baseUnit!.id,
         warehouseId: warehouseId,

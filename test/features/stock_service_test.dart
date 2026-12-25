@@ -60,6 +60,7 @@ void main() {
     final draft = stock.newDraftId();
     final first = stock.purchase(
       purchaseRefId: draft,
+      supplierName: 'Pemasok Uji',
       productId: product.id,
       productUnitId: baseUnitId(),
       warehouseId: setup.warehouseId,
@@ -76,6 +77,7 @@ void main() {
 
     final replay = stock.purchase(
       purchaseRefId: draft,
+      supplierName: 'Pemasok Uji',
       productId: product.id,
       productUnitId: baseUnitId(),
       warehouseId: setup.warehouseId,
@@ -93,6 +95,7 @@ void main() {
     expect(
       () => stock.purchase(
         purchaseRefId: stock.newDraftId(),
+        supplierName: 'Pemasok Uji',
         productId: product.id,
         productUnitId: baseUnitId(),
         warehouseId: setup.warehouseId,
@@ -104,6 +107,7 @@ void main() {
     expect(
       () => stock.purchase(
         purchaseRefId: stock.newDraftId(),
+        supplierName: 'Pemasok Uji',
         productId: product.id,
         productUnitId: baseUnitId(),
         warehouseId: setup.warehouseId,
@@ -116,6 +120,7 @@ void main() {
     final draft = stock.newDraftId();
     stock.purchase(
       purchaseRefId: draft,
+      supplierName: 'Pemasok Uji',
       productId: product.id,
       productUnitId: baseUnitId(),
       warehouseId: setup.warehouseId,
@@ -125,6 +130,7 @@ void main() {
     expect(
       () => stock.purchase(
         purchaseRefId: draft,
+        supplierName: 'Pemasok Uji',
         productId: product.id,
         productUnitId: baseUnitId(),
         warehouseId: setup.warehouseId,
@@ -308,6 +314,7 @@ void main() {
 
     await expectLater(
       controller.submit(
+        supplierName: 'Pemasok Uji',
         productId: product.id,
         productUnitId: baseUnitId(),
         warehouseId: setup.warehouseId,
@@ -323,6 +330,7 @@ void main() {
     expect(changedDraft, isNot(initialDraft));
 
     await controller.submit(
+      supplierName: 'Pemasok Uji',
       productId: product.id,
       productUnitId: baseUnitId(),
       warehouseId: setup.warehouseId,
@@ -337,6 +345,7 @@ void main() {
   test('riwayat mutasi bisa difilter produk dan rentang hari toko', () {
     stock.purchase(
       purchaseRefId: stock.newDraftId(),
+      supplierName: 'Pemasok Uji',
       productId: product.id,
       productUnitId: baseUnitId(),
       warehouseId: setup.warehouseId,

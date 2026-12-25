@@ -40,6 +40,25 @@ final class StockTransferOutcome {
   final int itemCount;
 }
 
+/// Satu baris formulir restok (total bayar per baris, bukan harga satuan).
+final class StockPurchaseLineInput {
+  const StockPurchaseLineInput({
+    required this.productId,
+    required this.productUnitId,
+    required this.qty,
+    required this.totalAmount,
+    this.note,
+  });
+
+  final String productId;
+  final String productUnitId;
+  final int qty;
+  final int totalAmount;
+
+  /// Catatan per baris (opsional); disimpan di `purchase_items.note`.
+  final String? note;
+}
+
 /// Layanan baca/tulis stok untuk layar stok.
 class StockService {
   StockService({required this.session, Clock? clock, UuidV7Generator? ids})
@@ -151,40 +170,86 @@ class StockService {
     );
   }
 
-  /// Restok: qty integer dalam [productUnitId], [totalAmount] rupiah utuh.
+  /// Daftar nama pemasok aktif untuk saran formulir restok.
+  List<String> supplierNames() {
+    requireCapability(session, Capability.viewStock);
+    final rows = _db.select(
+      'SELECT name FROM suppliers WHERE is_active = 1 ORDER BY name',
+    );
+    return [for (final row in rows) row['name'] as String];
+  }
+
+  /// Restok satu baris demi kompatibilitas; lihat [purchaseBatch].
   ///
   /// Harga per unit dihitung dengan `divRoundHalfUp` agar tetap integer; total
   /// yang tercatat = `unitCost * qty`. Idempoten berdasarkan [purchaseRefId].
   PostPurchaseResult purchase({
     required String purchaseRefId,
+    required String supplierName,
     required String productId,
     required String productUnitId,
     required String warehouseId,
     required int qty,
     required int totalAmount,
+  }) => purchaseBatch(
+    purchaseRefId: purchaseRefId,
+    supplierName: supplierName,
+    warehouseId: warehouseId,
+    lines: [
+      StockPurchaseLineInput(
+        productId: productId,
+        productUnitId: productUnitId,
+        qty: qty,
+        totalAmount: totalAmount,
+      ),
+    ],
+  );
+
+  /// Restok berbatch: satu pemasok, banyak baris, satu dokumen pembelian.
+  ///
+  /// Total bayar per baris dibagi ke qty dengan `divRoundHalfUp` agar modal per
+  /// satuan tetap integer; total yang tercatat = `unitCost * qty`.
+  PostPurchaseResult purchaseBatch({
+    required String purchaseRefId,
+    required String supplierName,
+    required String warehouseId,
+    required List<StockPurchaseLineInput> lines,
+    String? note,
   }) {
     requireCapability(session, Capability.manageStock);
-    if (qty <= 0) {
-      throw const StockServiceException('Jumlah beli wajib lebih dari 0.');
+    if (lines.isEmpty) {
+      throw const StockServiceException('Pembelian wajib punya minimal 1 item.');
     }
-    if (totalAmount < 0) {
-      throw const StockServiceException('Total bayar tidak boleh negatif.');
+    if (supplierName.trim().isEmpty) {
+      throw const StockServiceException('Nama pemasok wajib diisi.');
     }
-    final unitCost = divRoundHalfUp(totalAmount, qty);
+    final resolved = <PurchaseLineInput>[];
+    for (final line in lines) {
+      if (line.qty <= 0) {
+        throw const StockServiceException('Jumlah beli wajib lebih dari 0.');
+      }
+      if (line.totalAmount < 0) {
+        throw const StockServiceException('Total bayar tidak boleh negatif.');
+      }
+      resolved.add(
+        PurchaseLineInput(
+          productId: line.productId,
+          productUnitId: line.productUnitId,
+          qty: line.qty,
+          unitCost: divRoundHalfUp(line.totalAmount, line.qty),
+          note: line.note,
+        ),
+      );
+    }
     return postPurchase(
       _db,
       PostPurchaseRequest(
         purchaseRefId: purchaseRefId,
         warehouseId: warehouseId,
         staffId: _actorId,
-        lines: [
-          PurchaseLineInput(
-            productId: productId,
-            productUnitId: productUnitId,
-            qty: qty,
-            unitCost: unitCost,
-          ),
-        ],
+        supplierName: supplierName.trim(),
+        note: note,
+        lines: resolved,
       ),
       clock: _clock,
       ids: _ids,

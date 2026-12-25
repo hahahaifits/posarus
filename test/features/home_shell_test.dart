@@ -201,6 +201,7 @@ void main() {
     final warehouse = stock.activeWarehouses().first;
     stock.purchase(
       purchaseRefId: stock.newDraftId(),
+      supplierName: 'Pemasok Uji',
       productId: product.id,
       productUnitId: product.baseUnit!.id,
       warehouseId: warehouse.id,

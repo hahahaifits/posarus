@@ -74,6 +74,7 @@ void main() {
     final purchase = await postCwPurchase(
       warehouse,
       CwPurchaseRequest(
+        supplierName: 'Pemasok Uji',
         deviceId: 'dev-gdg',
         staffId: 'budi',
         warehouseId: 'wh-01',
@@ -163,6 +164,15 @@ void main() {
     expect(purchaseImported.staged, 1);
     expect(saleImported.staged, 1);
     expect(
+      main
+          .select(
+            "SELECT supplier_name FROM staging_events "
+            "WHERE event_type = 'purchase'",
+          )
+          .first['supplier_name'],
+      'Pemasok Uji',
+    );
+    expect(
       main.select('SELECT COUNT(*) AS c FROM transactions').first['c'],
       0,
     );
@@ -180,6 +190,15 @@ void main() {
     );
     expect(closing.appliedEvents, 2);
     expect(closing.catalogVersion, 2);
+    expect(
+      main
+          .select(
+            'SELECT s.name FROM purchases p JOIN suppliers s '
+            'ON s.id = p.supplier_id',
+          )
+          .first['name'],
+      'Pemasok Uji',
+    );
 
     final indomie = main
         .select('SELECT stock_qty, stock_value FROM products WHERE id = ?', [

@@ -68,6 +68,7 @@ void main() {
           db,
           PostPurchaseRequest(
             purchaseRefId: ids.nextId(),
+            supplierName: 'Pemasok Uji',
             warehouseId: 'wh-01',
             staffId: 'budi',
             lines: const [
@@ -202,6 +203,104 @@ void main() {
       expect(product['stock_qty'], 25);
       expect(product['stock_value'], 75000);
       expect(readSetting(db, 'catalog_version'), '2');
+      _expectIntegrity(db);
+    });
+
+    test('replay pembelian menulis dokumen purchases dan pemasok', () {
+      final db = openDomainDb();
+      addTearDown(db.close);
+      seedSyncVector(db);
+      final ids = syncIds(451);
+      final closingId = ids.nextId();
+      const t = '2026-12-23T01:00:00.000Z';
+      db.execute(
+        'INSERT INTO batch_closings (id, business_date, status, opened_by, '
+        'created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+        [closingId, syncBusinessDate, 'open', 'adm', t, t],
+      );
+
+      final purchaseId = ids.nextId();
+      _stage(
+        db,
+        syncIndomiePurchaseRequest(
+          eventId: purchaseId,
+          supplierName: 'PT Sumber Rejeki',
+        ),
+      );
+      final legacyId = ids.nextId();
+      _stage(
+        db,
+        StageEventRequest(
+          eventId: legacyId,
+          deviceId: 'dev-gdg',
+          eventType: 'purchase',
+          businessDate: syncBusinessDate,
+          createdAt: '2026-12-23T02:30:00.000Z',
+          warehouseId: 'wh-01',
+          payloadSha256: syncPayloadHash(legacyId),
+          staffId: 'budi',
+          totalBayar: 30000,
+          lines: const [
+            StageLineInput(
+              lineNo: 1,
+              conversionFactor: 1,
+              qty: 10,
+              unitPrice: 3000,
+              productId: 'p-indomie',
+              unitId: 'u-indomie-pcs',
+            ),
+          ],
+        ),
+      );
+
+      runBatchClosing(
+        db,
+        BatchClosingRequest(
+          closingId: closingId,
+          businessDate: syncBusinessDate,
+          approvedBy: 'adm',
+        ),
+        clock: fixtureClock(at: DateTime.utc(2026, 12, 23, 6)),
+        ids: ids,
+      );
+
+      final purchase = db.select(
+        'SELECT supplier_id, warehouse_id, staff_id, business_date, '
+        'total_amount, source FROM purchases WHERE id = ?',
+        [purchaseId],
+      ).single;
+      expect(purchase['warehouse_id'], 'wh-01');
+      expect(purchase['staff_id'], 'budi');
+      expect(purchase['business_date'], syncBusinessDate);
+      expect(purchase['total_amount'], 124000);
+      expect(purchase['source'], 'cw');
+      final supplier = db.select(
+        'SELECT s.name, s.is_active FROM suppliers s '
+        'JOIN purchases p ON p.supplier_id = s.id WHERE p.id = ?',
+        [purchaseId],
+      ).single;
+      expect(supplier['name'], 'PT Sumber Rejeki');
+      expect(supplier['is_active'], 1);
+
+      final items = db.select(
+        'SELECT line_no, product_id, qty, conversion_factor, qty_base, '
+        'unit_cost, line_total FROM purchase_items WHERE purchase_id = ?',
+        [purchaseId],
+      );
+      expect(items.single['line_no'], 1);
+      expect(items.single['product_id'], 'p-indomie');
+      expect(items.single['qty'], 1);
+      expect(items.single['conversion_factor'], 40);
+      expect(items.single['qty_base'], 40);
+      expect(items.single['unit_cost'], 124000);
+      expect(items.single['line_total'], 124000);
+
+      final legacy = db.select(
+        'SELECT s.name FROM purchases p JOIN suppliers s '
+        'ON s.id = p.supplier_id WHERE p.id = ?',
+        [legacyId],
+      ).single;
+      expect(legacy['name'], 'Tanpa pemasok');
       _expectIntegrity(db);
     });
 

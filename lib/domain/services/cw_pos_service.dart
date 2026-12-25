@@ -87,6 +87,7 @@ final class CwPurchaseLineInput {
     this.tempProductId,
     this.tempUnitId,
     this.unitName,
+    this.note,
   });
 
   final int qty;
@@ -97,6 +98,7 @@ final class CwPurchaseLineInput {
   final String? tempProductId;
   final String? tempUnitId;
   final String? unitName;
+  final String? note;
 }
 
 /// Satuan usulan barang baru dari Gudang.
@@ -139,6 +141,7 @@ final class CwPurchaseRequest {
     required this.deviceId,
     required this.staffId,
     required this.warehouseId,
+    required this.supplierName,
     required this.totalBayar,
     required this.lines,
     this.newProduct,
@@ -150,6 +153,9 @@ final class CwPurchaseRequest {
   final String deviceId;
   final String staffId;
   final String warehouseId;
+
+  /// Nama pemasok/penyalur batch; wajib agar replay bisa upsert supplier.
+  final String supplierName;
   final int totalBayar;
   final List<CwPurchaseLineInput> lines;
   final CwNewProductInput? newProduct;
@@ -377,6 +383,10 @@ Future<CwPurchaseResult> postCwPurchase(
   if (request.totalBayar < 0) {
     throw const DomainValidationException('total_bayar wajib >= 0.');
   }
+  final supplierName = requireNonEmpty(
+    request.supplierName,
+    'supplierName',
+  ).trim();
   final warehouseId = requireNonEmpty(request.warehouseId, 'warehouseId');
   final deviceId = requireNonEmpty(request.deviceId, 'deviceId');
   final zoned = _storeContext(db, createdAt);
@@ -431,6 +441,7 @@ Future<CwPurchaseResult> postCwPurchase(
           conversionFactor: row['conversion_factor'] as int,
           qty: input.qty,
           unitPrice: input.unitPrice,
+          note: input.note,
         ),
       );
       continue;
@@ -463,6 +474,7 @@ Future<CwPurchaseResult> postCwPurchase(
         conversionFactor: unit.conversionFactor,
         qty: input.qty,
         unitPrice: input.unitPrice,
+        note: input.note,
       ),
     );
   }
@@ -493,6 +505,7 @@ Future<CwPurchaseResult> postCwPurchase(
       warehouseId: warehouseId,
       staffId: request.staffId,
       totalBayar: request.totalBayar,
+      supplierName: supplierName,
       note: request.note,
       lines: [
         for (final line in resolved)
@@ -507,14 +520,15 @@ Future<CwPurchaseResult> postCwPurchase(
             'qty': line.qty,
             'unit_price': line.unitPrice,
             'line_total': multiplyInt64(line.qty, line.unitPrice),
+            'note': line.note,
           },
       ],
     );
     db.execute(
       'INSERT INTO pending_events (event_id, device_id, event_type, '
       'business_date, created_at, recorded_at, warehouse_id, staff_id, '
-      'total_bayar, reason, payload_sha256) '
-      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      'total_bayar, supplier_name, reason, payload_sha256) '
+      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       [
         eventId,
         deviceId,
@@ -525,6 +539,7 @@ Future<CwPurchaseResult> postCwPurchase(
         warehouseId,
         request.staffId,
         request.totalBayar,
+        supplierName,
         request.note,
         await _payloadHash(payload),
       ],
@@ -533,8 +548,8 @@ Future<CwPurchaseResult> postCwPurchase(
       db.execute(
         'INSERT INTO pending_event_lines (event_id, line_no, product_id, '
         'temp_product_id, unit_id, temp_unit_id, unit_name, conversion_factor, '
-        'qty, unit_price, line_total) '
-        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        'qty, unit_price, line_total, note) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         [
           eventId,
           line.lineNo,
@@ -547,6 +562,7 @@ Future<CwPurchaseResult> postCwPurchase(
           line.qty,
           line.unitPrice,
           multiplyInt64(line.qty, line.unitPrice),
+          line.note,
         ],
       );
     }
@@ -819,6 +835,7 @@ Map<String, Object?> _canonicalEvent({
   int? paidAmount,
   int? changeAmount,
   int? totalBayar,
+  String? supplierName,
   String? voidRefId,
   String? reason,
   String? note,
@@ -837,6 +854,7 @@ Map<String, Object?> _canonicalEvent({
   'paid_amount': paidAmount,
   'change_amount': changeAmount,
   'total_bayar': totalBayar,
+  'supplier_name': supplierName,
   'void_ref_id': voidRefId,
   'reason': reason,
   'note': note,
@@ -880,6 +898,7 @@ final class _ResolvedPurchaseLine {
     this.tempProductId,
     this.tempUnitId,
     this.unitName,
+    this.note,
   });
 
   final int lineNo;
@@ -888,6 +907,7 @@ final class _ResolvedPurchaseLine {
   final String? tempProductId;
   final String? tempUnitId;
   final String? unitName;
+  final String? note;
   final int conversionFactor;
   final int qty;
   final int unitPrice;
