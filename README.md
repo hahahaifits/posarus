@@ -9,33 +9,37 @@
 
 Built with Flutter for **Android and Windows**, Posarus keeps shop data on the device in an encrypted database. Core point-of-sale features do not require an account, server, or internet connection.
 
-> **Version in this branch:** `1.4.0+22` (not published yet)
+> **Version in this branch:** `1.4.0+22`
 >
-> Latest published release: `1.1.0+18`, the first stable release line for
-> Android and Windows, with a dashboard home, drawer navigation, and split
-> settings pages. This branch adds the full signed packet loop: **Kirim Data ke
-> O&A** on the C&W home hands its `PSREV01` packet to the O&A app, and
-> **Terima Katalog dari O&A** imports the catalog return packet. O&A signs that
-> packet with its own per-installation Ed25519 key; the public key travels in
-> the pairing invitation, and its fingerprint appears in Settings -> System
-> Info. It also carries the store timezone and the store receipt profile
-> through pairing and catalog imports. The `1.4.0+22` line adds two-page
-> device pairing, a grouped Audit page with readable names, quick-cash buttons
-> and O&A-style history in C&W, shared supplier/category pickers, and a
-> portrait-locked Android build. It also includes the standalone catalog menu
-> for both C&W roles, supplier-first restock batches backed by a new purchase
-> ledger, QRIS/transfer payments in O&A, batch history for C&W, and C&W
-> receipts that match O&A.
+> Latest published release: `1.4.0+22` for Android and Windows. It builds on
+> the `1.1.0+18` stable line (dashboard home, drawer navigation, split settings
+> pages) and adds the full signed packet loop: **Kirim Data ke O&A** on the C&W
+> home hands its `PSREV01` packet to the O&A app, and **Terima Katalog dari
+> O&A** imports the catalog return packet. O&A signs that packet with its own
+> per-installation Ed25519 key; the public key travels in the pairing
+> invitation, and its fingerprint appears in Settings -> System Info. It also
+> carries the store timezone and the store receipt profile through pairing and
+> catalog imports. The `1.4.0+22` line adds two-page device pairing, a grouped
+> Audit page with readable names, quick-cash buttons and O&A-style history in
+> C&W, shared supplier/category pickers, optional buy prices with persistent
+> restock drafts, receipt appearance settings, and a portrait-locked Android
+> build. It also includes the standalone catalog menu for both C&W roles,
+> supplier-first restock batches backed by a new purchase ledger,
+> QRIS/transfer payments in O&A, batch history for C&W, and C&W receipts that
+> match O&A.
 
 ## Download
 
-Latest release: <https://github.com/hahahaifits/posarus/releases/tag/v1.1.0>
+Latest release: <https://github.com/hahahaifits/posarus/releases/tag/v1.4>
 
 | Asset | Use |
 |---|---|
-| `posarus-setup-1.1.0+18.exe` | Windows installer: one setup, choose O&A and/or C&W, per-user install without admin, Start Menu shortcuts, uninstaller. The installer is unsigned, so SmartScreen may ask for **More info** -> **Run anyway**. |
-| `posarus-owner-1.1.0+18-arm64.apk` | Android O&A app (`com.posarus.app`), arm64-v8a only. |
-| `posarus-cw-1.1.0+18-arm64.apk` | Android C&W app (`com.posarus.cw`), arm64-v8a only. |
+| `posarus-owner-1.4.0+22-arm64.apk` | Android O&A app (`com.posarus.app`), arm64-v8a only. |
+| `posarus-cw-1.4.0+22-arm64.apk` | Android C&W app (`com.posarus.cw`), arm64-v8a only. |
+| `posarus-windows-1.4.0+22.zip` | Windows builds for both apps. Extract the whole folder and run `posarus.exe` inside `windows-owner` or `windows-cw`; the builds are unsigned, so SmartScreen may ask for **More info** -> **Run anyway**. |
+
+This release has no `.exe` installer; Windows ships as a zip (same as
+`1.2.0+20`).
 
 Android needs "install from unknown sources" enabled for the browser or file
 manager used to open the APK. Updates keep existing data as long as the same

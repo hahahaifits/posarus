@@ -65,13 +65,13 @@ arm64 owner/cw dipasang langsung ke perangkat pemilik untuk uji. Rilis
 `1.4.0+22` menggantikan versi ini sebelum ada tag, jadi tag dan rilis GitHub
 `v1.3` tidak dibuat.
 
-**Versi `1.4.0+22` (disetujui pemilik 26 Des 2026):** batch 8 butir (uang
-cepat `C&W`, riwayat `C&W` setara `O&A`, pairing dua halaman, centang PIN baru,
-dropdown Supplier/Kategori, Android potret, halaman Audit berkelompok) mengubah
-alur pengguna, jadi angka titik ke-2 naik dan build number naik. `pubspec.yaml`,
-`kAppVersion`, tes info sistem, dan README disinkronkan. Build uji Android +
-Windows disiapkan untuk pemilik; tag dan rilis GitHub `v1.4` **belum** dibuat
-sampai pemilik menyatakan lulus uji.
+**Versi `1.4.0+22` (disetujui dan lulus uji pemilik 26 Des 2026):** batch 8
+butir (uang cepat `C&W`, riwayat `C&W` setara `O&A`, pairing dua halaman,
+centang PIN baru, dropdown Supplier/Kategori, Android potret, halaman Audit
+berkelompok) mengubah alur pengguna, jadi angka titik ke-2 naik dan build
+number naik. `pubspec.yaml`, `kAppVersion`, tes info sistem, dan README
+disinkronkan. Build Android + Windows dirilis lewat tag `v1.4` (commit
+`6bffa9c`) dan rilis GitHub dengan kedua APK arm64 serta zip Windows.
 
 ## Bagian 0: Scaffold proyek, folder, dependensi ✅
 - Proyek Flutter `kasir_app`: folder `docs/ spike/ lib/core lib/domain lib/features test/`.
@@ -2529,9 +2529,10 @@ paket baru, tanpa `MethodChannel`/NDK kustom, dan tanpa menyentuh
   `android\posarus-cw-1.4.0+22-arm64.apk`, `windows-owner\`, `windows-cw\`,
   `README.md`, dan `README-uji.md`. APK `versionName` `1.4.0`, `versionCode`
   `2022`, Windows `ProductVersion` `1.4.0+22`; kedua APK dipasang lewat
-  `adb install -r` dan terpasang di perangkat pemilik. Tag `v1.4` dibuat pada
-  commit rilis ini dan kedua APK plus `posarus-windows-1.4.0+22.zip`
-  disiapkan sebagai aset rilis GitHub `v1.4`.
+  `adb install -r` dan terpasang di perangkat pemilik. Tag `v1.4` menunjuk
+  commit `6bffa9c`, dan rilis GitHub
+  `https://github.com/hahahaifits/posarus/releases/tag/v1.4` sudah memuat
+  aset kedua APK arm64 serta `posarus-windows-1.4.0+22.zip`.
 
 ### Fitur pendamping di rilis 1.4.0+22
 - **Harga beli opsional:** `product_units.buy_price` (skema v008) diisi di
