@@ -2588,7 +2588,11 @@ paket baru, tanpa `MethodChannel`/NDK kustom, dan tanpa menyentuh
   `posarus-windows-1.4.1+23.zip`, `README.md`, dan `README-uji.md`. Kedua APK
   dipasang lewat `adb install -r` dan terpasang di perangkat pemilik
   (`versionCode` 2023, `versionName` 1.4.1); Windows `ProductVersion`
-  `1.4.1+23`.
+  `1.4.1+23`. Tag `v1.4.1` menunjuk commit `bd88fb4`, dan rilis GitHub
+  `https://github.com/hahahaifits/posarus/releases/tag/v1.4.1` sudah memuat
+  ketiga aset dengan SHA-256 yang cocok dengan berkas lokal (owner
+  `CB522F75...725650DC`, cw `39466F38...C6A38F24`, zip
+  `06ADCB29...6926ADC7`).
 
 ### Pasca-v1.0
 - **Bagian 8.5 - SELESAI 24 Des 2026 (dikerjakan sebelum v1.0):** Cetak struk
