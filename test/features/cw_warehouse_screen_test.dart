@@ -174,6 +174,50 @@ void main() {
     expect(find.textContaining('5 × Rp 2.500'), findsOneWidget);
   });
 
+  testWidgets('barang di batch bisa dibatalkan sebelum disimpan', (
+    WidgetTester tester,
+  ) async {
+    await pumpScreen(tester);
+    await tester.enterText(
+      find.byKey(const Key('cw-wh-supplier')),
+      'PT Sumber Rejeki',
+    );
+    await tester.enterText(find.byKey(const Key('cw-wh-search')), 'indomie');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('cw-wh-product-p-indomie')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('cw-wh-stock-qty')), '3');
+    await tester.enterText(find.byKey(const Key('cw-wh-stock-price')), '2500');
+    await tester.tap(find.byKey(const Key('cw-wh-stock-submit')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('cw-wh-draft-0')), findsOneWidget);
+
+    final cancel = find.byKey(const Key('cw-wh-cancel-batch'));
+    await tester.ensureVisible(cancel);
+    await tester.tap(cancel);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('cw-wh-cancel-batch-dialog')), findsOneWidget);
+
+    await tester.tap(
+      find.byKey(const Key('cw-wh-cancel-batch-keep')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('cw-wh-draft-0')), findsOneWidget);
+
+    await tester.ensureVisible(cancel);
+    await tester.tap(cancel);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('cw-wh-cancel-batch-confirm')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('cw-wh-draft-0')), findsNothing);
+    expect(find.byKey(const Key('cw-wh-save-batch')), findsNothing);
+    expect(find.textContaining('Batch dibatalkan. 1 barang'), findsOneWidget);
+    expect(find.byKey(const Key('cw-wh-supplier')), findsOneWidget);
+    final events = db.select('SELECT COUNT(*) AS total FROM pending_events');
+    expect(events.single['total'], 0);
+  });
+
   testWidgets('usul barang baru tersimpan sebagai local_temp', (
     WidgetTester tester,
   ) async {

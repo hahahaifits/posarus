@@ -156,6 +156,44 @@ class _CwWarehouseScreenState extends State<CwWarehouseScreen> {
     });
   }
 
+  /// Membatalkan seluruh isi batch yang belum disimpan.
+  ///
+  /// Pemasok dibiarkan terisi supaya pengguna bisa langsung menyusun batch
+  /// baru; hanya baris barang yang dihapus.
+  Future<void> _cancelBatch() async {
+    if (_busy || _draft.isEmpty) return;
+    final count = _draft.length;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        key: const Key('cw-wh-cancel-batch-dialog'),
+        title: const Text('Batalkan batch ini?'),
+        content: Text(
+          '$count barang yang belum disimpan akan dihapus dari batch. '
+          'Pemasok tetap terisi.',
+        ),
+        actions: [
+          TextButton(
+            key: const Key('cw-wh-cancel-batch-keep'),
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Lanjutkan isi'),
+          ),
+          FilledButton(
+            key: const Key('cw-wh-cancel-batch-confirm'),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Batalkan batch'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() {
+      _draft.clear();
+      _error = null;
+      _notice = 'Batch dibatalkan. $count barang dihapus dari batch.';
+    });
+  }
+
   Future<CwCatalogUnit?> _pickUnit(CwCatalogProduct product) {
     return showDialog<CwCatalogUnit>(
       context: context,
@@ -453,7 +491,7 @@ class _CwWarehouseScreenState extends State<CwWarehouseScreen> {
                             ),
                             IconButton(
                               key: Key('cw-wh-draft-remove-$index'),
-                              tooltip: 'Hapus baris',
+                              tooltip: 'Batalkan barang ini',
                               onPressed: _busy ? null : () => _removeLine(index),
                               icon: const Icon(Icons.delete_outline),
                             ),
@@ -479,6 +517,13 @@ class _CwWarehouseScreenState extends State<CwWarehouseScreen> {
                     onPressed: _busy ? null : _saveBatch,
                     icon: const Icon(Icons.save_outlined),
                     label: const Text('Simpan batch stok masuk'),
+                  ),
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    key: const Key('cw-wh-cancel-batch'),
+                    onPressed: _busy ? null : _cancelBatch,
+                    icon: const Icon(Icons.delete_sweep_outlined),
+                    label: const Text('Batalkan batch'),
                   ),
                 ],
                 const SizedBox(height: 20),

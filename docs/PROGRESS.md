@@ -49,6 +49,7 @@ Legenda: ✅ selesai | ▶ sedang dikerjakan | ⏭ berikutnya | ⬜ nanti | ⛔ 
 | `1.1.1+19` | Tombol **Kirim Data ke O&A** di beranda `C&W`, paket katalog balik bertanda tangan `O&A`, **Katalog terkini**, scan barcode kamera di layar Kasir/Gudang `C&W`, dan perbaikan zona waktu toko | ✅ dirilis 25 Des 2026 sebagai `1.2.0+20` | 808/808; `954eee7` + `4dec9b2`; build uji terakhir `versionCode` 2019 |
 | `1.2.0+20` | Rilis fondasi `O&A` + `C&W`: kunci tanda tangan instalasi `O&A`, paket katalog balik `PSREV01` bertanda tangan, **Katalog terkini**, nama berkas ekspor + ganti berkas, scan barcode kamera `C&W`, dan propagasi zona waktu toko | ✅ dirilis 25 Des 2026 (uji lapangan) | 808/808; tag `v1.2.0` (`bb05062`); APK arm64 owner 31.721.862 byte, cw 29.872.690 byte (`versionCode` 2020) + Windows `1.2.0+20`; isi `D:\Posarus-dist\1.2.0+20\` |
 | `1.3.0+21` | Katalog mandiri `C&W` (kategori + cari nama/kategori/barcode), batch restok wajib pemasok dengan skema v007 (`suppliers`/`purchases`/`purchase_items`) + riwayat batch, QRIS/transfer di POS `O&A`, struk `C&W` setara `O&A` (identitas toko + urutan baru, catatan kaki kosong bersih), barcode + kamera di "Usul barang baru" | ⏳ diinstal ke Android 25 Des 2026, menunggu uji pemilik sebelum rilis GitHub `v1.3` | 817/817; APK arm64 owner 31.852.934 byte, cw 29.873.314 byte (`versionCode` 2021) |
+| `1.4.1+23` | Perbaikan pasca-`1.4.0+22`: umpan balik langsung di kustomisasi struk (+ penanda belum disimpan), perataan hanya untuk header, tombol **Batalkan batch** di Gudang `C&W` | ✅ dirilis 26 Des 2026 | 836/836; APK arm64 owner 32.049.782 byte, cw 30.070.110 byte (`versionCode` 2023, `versionName` 1.4.1) + Windows `1.4.1+23`; isi `D:\Posarus-dist\1.4.1+23\` |
 
 **Versi `1.2.0+20` (disetujui pemilik 25 Des 2026):** kunci tanda tangan
 instalasi `O&A` + paket katalog balik `O&A -> C&W` (+ scan barcode dan
@@ -72,6 +73,13 @@ berkelompok) mengubah alur pengguna, jadi angka titik ke-2 naik dan build
 number naik. `pubspec.yaml`, `kAppVersion`, tes info sistem, dan README
 disinkronkan. Build Android + Windows dirilis lewat tag `v1.4` (commit
 `6bffa9c`) dan rilis GitHub dengan kedua APK arm64 serta zip Windows.
+
+**Versi `1.4.1+23` (disetujui pemilik 26 Des 2026):** perbaikan minor
+(umpan balik kustomisasi struk, perataan khusus header, tombol **Batalkan
+batch** di Gudang `C&W`) tanpa perubahan alur inti atau skema, jadi angka titik
+ke-3 naik dan build number naik. `pubspec.yaml`, `kAppVersion`, tes info
+sistem, dan README disinkronkan. Build Android + Windows dirilis lewat tag
+`v1.4.1`; ukuran artefak dan hash dicatat di bagian tindak lanjut di bawah.
 
 ## Bagian 0: Scaffold proyek, folder, dependensi ✅
 - Proyek Flutter `kasir_app`: folder `docs/ spike/ lib/core lib/domain lib/features test/`.
@@ -2551,6 +2559,36 @@ paket baru, tanpa `MethodChannel`/NDK kustom, dan tanpa menyentuh
   Tata letak ini menjadi acuan riwayat `C&W` di butir 3.
 - **Cari barcode di penyesuaian stok:** kolom barcode dan tombol kamera
   memilih produk dari barcode satuan mana pun.
+
+### Tindak lanjut uji pemilik pasca-1.4.0+22 (26 Des 2026, rilis 1.4.1+23)
+- **Umpan balik kustomisasi struk:** halaman bagian Pengaturan dibuka sebagai
+  rute terpisah, jadi `setState` layar induk tidak membangun ulang isinya.
+  Draf kini memakai `ValueNotifier` (`_sectionRevision`) yang dipicu setiap
+  perubahan, sehingga pilihan perataan, huruf, tebal/miring, warna aksen,
+  logo, slider ukuran/jarak, dan tombol urutan langsung terlihat berubah.
+  Kartu juga menampilkan penanda **Ada perubahan yang belum disimpan** saat
+  draf berbeda dari template tersimpan.
+- **Perataan hanya untuk header:** `_advancedItems` dan `_advancedFooter` tidak
+  lagi memakai perataan template. Baris `qty x harga` tetap rata kiri dan
+  catatan kaki tetap di tengah, sementara identitas toko mengikuti pilihan.
+  Label di Pengaturan menjadi **Perataan header (identitas toko)** dengan
+  keterangan bahwa baris barang dan catatan kaki tetap.
+- **Batalkan batch Gudang `C&W`:** tombol **Batalkan batch** di bawah tombol
+  simpan menghapus semua barang yang belum disimpan setelah dialog konfirmasi
+  (jumlah barang disebut, pemasok tetap terisi) dan tidak menulis peristiwa
+  apa pun. Tombol hapus per baris diberi keterangan **Batalkan barang ini**.
+- **Verifikasi:** `flutter analyze` = **No issues found!**; `flutter test` =
+  **836/836 lulus** (2 tes baru: perubahan draf struk langsung terlihat, dan
+  pembatalan batch termasuk konfirmasi serta nol peristiwa `pending_events`).
+- **Rilis `1.4.1+23` (disetujui pemilik 26 Des 2026):** perubahan minor, jadi
+  angka titik ke-3 naik dan build number naik. `pubspec.yaml`, `kAppVersion`,
+  tes info sistem, dan README disinkronkan. Artefak di
+  `D:\Posarus-dist\1.4.1+23\`: `android\posarus-owner-1.4.1+23-arm64.apk`,
+  `android\posarus-cw-1.4.1+23-arm64.apk`, `windows-owner\`, `windows-cw\`,
+  `posarus-windows-1.4.1+23.zip`, `README.md`, dan `README-uji.md`. Kedua APK
+  dipasang lewat `adb install -r` dan terpasang di perangkat pemilik
+  (`versionCode` 2023, `versionName` 1.4.1); Windows `ProductVersion`
+  `1.4.1+23`.
 
 ### Pasca-v1.0
 - **Bagian 8.5 - SELESAI 24 Des 2026 (dikerjakan sebelum v1.0):** Cetak struk

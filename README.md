@@ -1,7 +1,7 @@
 # Posarus
 
-![Version](https://img.shields.io/badge/version-1.4.0%2B22-darkgreen)
-![Stage](https://img.shields.io/badge/stage-1.4.0-brightgreen)
+![Version](https://img.shields.io/badge/version-1.4.1%2B23-darkgreen)
+![Stage](https://img.shields.io/badge/stage-1.4.1-brightgreen)
 ![Platform](https://img.shields.io/badge/platform-Android%20%7C%20Windows-lightgrey)
 ![Framework](https://img.shields.io/badge/built%20with-Flutter-02569B)
 
@@ -9,9 +9,9 @@
 
 Built with Flutter for **Android and Windows**, Posarus keeps shop data on the device in an encrypted database. Core point-of-sale features do not require an account, server, or internet connection.
 
-> **Version in this branch:** `1.4.0+22`
+> **Version in this branch:** `1.4.1+23`
 >
-> Latest published release: `1.4.0+22` for Android and Windows. It builds on
+> Latest published release: `1.4.1+23` for Android and Windows. It builds on
 > the `1.1.0+18` stable line (dashboard home, drawer navigation, split settings
 > pages) and adds the full signed packet loop: **Kirim Data ke O&A** on the C&W
 > home hands its `PSREV01` packet to the O&A app, and **Terima Katalog dari
@@ -26,17 +26,19 @@ Built with Flutter for **Android and Windows**, Posarus keeps shop data on the d
 > build. It also includes the standalone catalog menu for both C&W roles,
 > supplier-first restock batches backed by a new purchase ledger,
 > QRIS/transfer payments in O&A, batch history for C&W, and C&W receipts that
-> match O&A.
+> match O&A. The `1.4.1+23` patch makes every receipt-style control show its
+> effect immediately, keeps receipt alignment on the header only, and adds a
+> **Batalkan batch** action to the C&W warehouse screen for unsaved stock.
 
 ## Download
 
-Latest release: <https://github.com/hahahaifits/posarus/releases/tag/v1.4>
+Latest release: <https://github.com/hahahaifits/posarus/releases/tag/v1.4.1>
 
 | Asset | Use |
 |---|---|
-| `posarus-owner-1.4.0+22-arm64.apk` | Android O&A app (`com.posarus.app`), arm64-v8a only. |
-| `posarus-cw-1.4.0+22-arm64.apk` | Android C&W app (`com.posarus.cw`), arm64-v8a only. |
-| `posarus-windows-1.4.0+22.zip` | Windows builds for both apps. Extract the whole folder and run `posarus.exe` inside `windows-owner` or `windows-cw`; the builds are unsigned, so SmartScreen may ask for **More info** -> **Run anyway**. |
+| `posarus-owner-1.4.1+23-arm64.apk` | Android O&A app (`com.posarus.app`), arm64-v8a only. |
+| `posarus-cw-1.4.1+23-arm64.apk` | Android C&W app (`com.posarus.cw`), arm64-v8a only. |
+| `posarus-windows-1.4.1+23.zip` | Windows builds for both apps. Extract the whole folder and run `posarus.exe` inside `windows-owner` or `windows-cw`; the builds are unsigned, so SmartScreen may ask for **More info** -> **Run anyway**. |
 
 This release has no `.exe` installer; Windows ships as a zip (same as
 `1.2.0+20`).

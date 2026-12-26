@@ -132,7 +132,7 @@ final class ReceiptImageData {
   /// True bila teks struk dimiringkan.
   final bool italic;
 
-  /// Perataan teks struk.
+  /// Perataan baris header struk (barang dan catatan kaki tetap).
   final ReceiptAlignment alignment;
 
   /// Gaya garis pemisah antar bagian.
@@ -547,11 +547,11 @@ double _layoutAdvancedReceipt(
       case ReceiptBlock.meta:
         y = _advancedMeta(canvas, data, y, contentWidth, styled);
       case ReceiptBlock.items:
-        y = _advancedItems(canvas, data, y, contentWidth, styled, align, gap);
+        y = _advancedItems(canvas, data, y, contentWidth, styled, gap);
       case ReceiptBlock.totals:
         y = _advancedTotals(canvas, data, y, contentWidth, styled);
       case ReceiptBlock.footer:
-        y = _advancedFooter(canvas, data, y, contentWidth, styled, align);
+        y = _advancedFooter(canvas, data, y, contentWidth, styled);
     }
     if (y <= start) continue;
     final hasLater = data.blockOrder
@@ -629,13 +629,16 @@ double _advancedMeta(
   return y;
 }
 
+/// Baris barang: nama di kiri, nominal di kanan, keterangan qty di kiri.
+///
+/// Perataan header sengaja tidak dipakai di sini supaya kolom barang tetap
+/// terbaca meskipun pemilik memilih rata tengah/kanan untuk identitas toko.
 double _advancedItems(
   ui.Canvas? canvas,
   ReceiptImageData data,
   double y,
   double contentWidth,
   TextStyle Function(TextStyle) styled,
-  ui.TextAlign align,
   double gap,
 ) {
   var cursor = y;
@@ -660,9 +663,8 @@ double _advancedItems(
       '${line.qty} ${line.unitName} x ${formatRupiah(line.unitPrice)}',
       styled(_itemMetaStyle),
       contentWidth,
-      align,
     );
-    _paintAligned(canvas, meta, cursor, contentWidth, align);
+    _paint(canvas, meta, _margin, cursor);
     cursor += meta.height + gap;
   }
   return cursor;
@@ -704,20 +706,26 @@ double _advancedTotals(
   return cursor;
 }
 
+/// Catatan kaki tetap di tengah seperti struk standar; perataan header tidak
+/// ikut menggesernya.
 double _advancedFooter(
   ui.Canvas? canvas,
   ReceiptImageData data,
   double y,
   double contentWidth,
   TextStyle Function(TextStyle) styled,
-  ui.TextAlign align,
 ) {
   var cursor = y;
   for (final field in data.footerFields) {
     final text = _footerFieldText(data, field);
     if (text.isEmpty) continue;
-    final note = _text(text, styled(_footerStyle), contentWidth, align);
-    _paintAligned(canvas, note, cursor, contentWidth, align);
+    final note = _text(
+      text,
+      styled(_footerStyle),
+      contentWidth,
+      ui.TextAlign.center,
+    );
+    _paintAligned(canvas, note, cursor, contentWidth, ui.TextAlign.center);
     cursor += note.height + 8;
   }
   return cursor;

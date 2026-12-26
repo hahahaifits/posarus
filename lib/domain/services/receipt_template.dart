@@ -157,7 +157,10 @@ enum ReceiptFontFamily {
   }
 }
 
-/// Perataan teks struk untuk header, barang, dan catatan kaki.
+/// Perataan baris header (identitas toko).
+///
+/// Baris barang dan catatan kaki punya tata letak sendiri supaya kolom
+/// qty x harga tetap terbaca; nilai ini tidak menggesernya.
 enum ReceiptAlignment {
   left('left', 'Kiri'),
   center('center', 'Tengah'),
@@ -371,7 +374,7 @@ final class ReceiptTemplate {
   /// True bila teks struk dimiringkan.
   final bool italic;
 
-  /// Perataan teks struk.
+  /// Perataan baris header struk.
   final ReceiptAlignment alignment;
 
   /// Gaya garis pemisah antar bagian.

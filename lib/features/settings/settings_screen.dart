@@ -9,6 +9,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -154,6 +155,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
   final _link = TextEditingController();
   final _footer = TextEditingController();
   final _receiptTitle = TextEditingController();
+
+  /// Pemicu build ulang untuk rute bagian yang sedang terbuka.
+  ///
+  /// Halaman bagian didorong sebagai rute terpisah, jadi `setState` di layar
+  /// induk tidak membangun ulang isinya. Notifier ini dipakai khusus oleh draf
+  /// kustomisasi struk supaya setiap perubahan langsung terlihat.
+  final ValueNotifier<int> _sectionRevision = ValueNotifier<int>(0);
+
   int _accentColor = kReceiptDefaultAccentColor;
   List<ReceiptHeaderField> _headerFields = List<ReceiptHeaderField>.of(
     kReceiptDefaultHeaderFields,
@@ -241,6 +250,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _link.dispose();
     _footer.dispose();
     _receiptTitle.dispose();
+    _sectionRevision.dispose();
     _pin.dispose();
     super.dispose();
   }
@@ -337,6 +347,29 @@ class _SettingsScreenState extends State<SettingsScreen> {
     dividerStyle: _dividerStyle,
     sectionSpacing: _sectionSpacing,
   );
+
+  /// True bila draf kustomisasi berbeda dari template yang tersimpan.
+  ///
+  /// Dipakai untuk menampilkan pengingat "belum disimpan" di kartu.
+  bool get _receiptStyleDraftChanged {
+    final saved = _controller.profile?.receiptTemplate;
+    if (saved == null) return false;
+    final draft = _receiptTemplateDraft;
+    return draft.accentColor != saved.accentColor ||
+        draft.title != saved.title ||
+        !listEquals(draft.headerFields, saved.headerFields) ||
+        draft.metaOrder != saved.metaOrder ||
+        !listEquals(draft.footerFields, saved.footerFields) ||
+        draft.logoBase64 != saved.logoBase64 ||
+        !listEquals(draft.blockOrder, saved.blockOrder) ||
+        draft.fontFamily != saved.fontFamily ||
+        draft.fontSize != saved.fontSize ||
+        draft.bold != saved.bold ||
+        draft.italic != saved.italic ||
+        draft.alignment != saved.alignment ||
+        draft.dividerStyle != saved.dividerStyle ||
+        draft.sectionSpacing != saved.sectionSpacing;
+  }
 
   Future<void> _saveReceiptStyle() async {
     FocusScope.of(context).unfocus();
@@ -447,7 +480,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         return;
       }
       if (!mounted) return;
-      setState(() => _receiptLogo = base64Encode(bytes));
+      _updateReceiptDraft(() => _receiptLogo = base64Encode(bytes));
     } catch (_) {
       if (mounted) {
         _showSnack('Logo gagal dibaca. Coba gambar lain.', error: true);
@@ -455,11 +488,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  /// Memperbarui draf kustomisasi struk lalu membangun ulang halaman bagian.
+  ///
+  /// Halaman bagian adalah rute terpisah, sehingga `setState` di sini hanya
+  /// membangun ulang layar induk. Tanpa notifier ini, pilihan tombol, slider,
+  /// dan sakelar tidak terlihat berubah sebelum disimpan.
+  void _updateReceiptDraft(VoidCallback change) {
+    setState(change);
+    _sectionRevision.value++;
+  }
+
   void _moveBlock(ReceiptBlock block, int delta) {
     final index = _blockOrder.indexOf(block);
     final target = index + delta;
     if (index < 0 || target < 0 || target >= _blockOrder.length) return;
-    setState(() {
+    _updateReceiptDraft(() {
       final next = List<ReceiptBlock>.of(_blockOrder);
       next.removeAt(index);
       next.insert(target, block);
@@ -467,7 +510,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   void _moveHeaderField(ReceiptHeaderField field, int delta) {
-    setState(() {
+    _updateReceiptDraft(() {
       final index = _headerFields.indexOf(field);
       final target = index + delta;
       if (index < 0 || target < 0 || target >= _headerFields.length) {
@@ -480,7 +523,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   void _moveFooterField(ReceiptFooterField field, int delta) {
-    setState(() {
+    _updateReceiptDraft(() {
       final index = _footerFields.indexOf(field);
       final target = index + delta;
       if (index < 0 || target < 0 || target >= _footerFields.length) {
@@ -853,6 +896,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       MaterialPageRoute<void>(
         builder: (_) => _SettingsSectionPage(
           section: section,
+          rebuild: _sectionRevision,
           bodyBuilder: (context) => _sectionBody(context, section),
         ),
       ),
@@ -1042,6 +1086,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             key: const Key('settings-receipt-title'),
             controller: _receiptTitle,
             maxLength: kReceiptTitleMaxLength,
+            onChanged: (_) => _sectionRevision.value++,
             decoration: const InputDecoration(
               labelText: 'Judul struk',
               border: OutlineInputBorder(),
@@ -1087,7 +1132,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               index: _headerFields.indexOf(field),
               onMoveUp: () => _moveHeaderField(field, -1),
               onMoveDown: () => _moveHeaderField(field, 1),
-              onRemove: () => setState(
+              onRemove: () => _updateReceiptDraft(
                 () => _headerFields = _headerFields
                     .where((item) => item != field)
                     .toList(),
@@ -1113,7 +1158,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       label: Text(field.label),
                       onPressed: _controller.busy
                           ? null
-                          : () => setState(
+                          : () => _updateReceiptDraft(
                               () => _headerFields = [..._headerFields, field],
                             ),
                     ),
@@ -1131,7 +1176,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               index: _footerFields.indexOf(field),
               onMoveUp: () => _moveFooterField(field, -1),
               onMoveDown: () => _moveFooterField(field, 1),
-              onRemove: () => setState(
+              onRemove: () => _updateReceiptDraft(
                 () => _footerFields = _footerFields
                     .where((item) => item != field)
                     .toList(),
@@ -1157,7 +1202,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       label: Text(field.label),
                       onPressed: _controller.busy
                           ? null
-                          : () => setState(
+                          : () => _updateReceiptDraft(
                               () => _footerFields = [..._footerFields, field],
                             ),
                     ),
@@ -1195,7 +1240,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       tooltip: 'Hapus logo',
                       onPressed: _controller.busy
                           ? null
-                          : () => setState(() => _receiptLogo = ''),
+                          : () => _updateReceiptDraft(() => _receiptLogo = ''),
                       icon: const Icon(Icons.close),
                     ),
                 ],
@@ -1247,8 +1292,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 selected: {_fontFamily},
                 onSelectionChanged: _controller.busy
                     ? null
-                    : (selection) =>
-                          setState(() => _fontFamily = selection.first),
+                    : (selection) => _updateReceiptDraft(
+                        () => _fontFamily = selection.first,
+                      ),
               ),
               Row(
                 children: [
@@ -1269,8 +1315,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       label: '$_fontSize px',
                       onChanged: _controller.busy
                           ? null
-                          : (value) =>
-                                setState(() => _fontSize = value.round()),
+                          : (value) => _updateReceiptDraft(
+                              () => _fontSize = value.round(),
+                            ),
                     ),
                   ),
                 ],
@@ -1283,7 +1330,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 value: _bold,
                 onChanged: _controller.busy
                     ? null
-                    : (value) => setState(() => _bold = value),
+                    : (value) => _updateReceiptDraft(() => _bold = value),
               ),
               SwitchListTile(
                 key: const Key('settings-receipt-italic'),
@@ -1293,13 +1340,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 value: _italic,
                 onChanged: _controller.busy
                     ? null
-                    : (value) => setState(() => _italic = value),
+                    : (value) => _updateReceiptDraft(() => _italic = value),
               ),
               const SizedBox(height: 4),
               Align(
                 alignment: Alignment.centerLeft,
                 child: Text(
-                  'Perataan teks',
+                  'Perataan header (identitas toko)',
+                  style: theme.textTheme.bodySmall,
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(top: 2, bottom: 2),
+                child: Text(
+                  'Baris barang dan catatan kaki tetap pada tata letaknya.',
                   style: theme.textTheme.bodySmall,
                 ),
               ),
@@ -1317,8 +1371,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 selected: {_alignment},
                 onSelectionChanged: _controller.busy
                     ? null
-                    : (selection) =>
-                          setState(() => _alignment = selection.first),
+                    : (selection) => _updateReceiptDraft(
+                        () => _alignment = selection.first,
+                      ),
               ),
               const SizedBox(height: 8),
               Align(
@@ -1342,8 +1397,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 selected: {_dividerStyle},
                 onSelectionChanged: _controller.busy
                     ? null
-                    : (selection) =>
-                          setState(() => _dividerStyle = selection.first),
+                    : (selection) => _updateReceiptDraft(
+                        () => _dividerStyle = selection.first,
+                      ),
               ),
               Row(
                 children: [
@@ -1364,8 +1420,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       label: '$_sectionSpacing px',
                       onChanged: _controller.busy
                           ? null
-                          : (value) =>
-                                setState(() => _sectionSpacing = value.round()),
+                          : (value) => _updateReceiptDraft(
+                              () => _sectionSpacing = value.round(),
+                            ),
                     ),
                   ),
                 ],
@@ -1373,6 +1430,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ],
           ),
           const SizedBox(height: 16),
+          if (_receiptStyleDraftChanged) ...[
+            Text(
+              'Ada perubahan yang belum disimpan.',
+              key: const Key('settings-receipt-dirty'),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.primary,
+              ),
+            ),
+            const SizedBox(height: 8),
+          ],
           Wrap(
             spacing: 8,
             runSpacing: 8,
@@ -1408,7 +1475,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         borderRadius: BorderRadius.circular(20),
         onTap: _controller.busy
             ? null
-            : () => setState(() => _accentColor = choice.argb),
+            : () => _updateReceiptDraft(() => _accentColor = choice.argb),
         child: Container(
           width: 36,
           height: 36,
@@ -2262,10 +2329,16 @@ enum _SettingsSection { identity, security, staff, diagnostics }
 class _SettingsSectionPage extends StatelessWidget {
   const _SettingsSectionPage({
     required this.section,
+    required this.rebuild,
     required this.bodyBuilder,
   });
 
   final _SettingsSection section;
+
+  /// Notifier draf lokal dari layar induk; rute ini tidak ikut di-rebuild oleh
+  /// `setState` induk.
+  final Listenable rebuild;
+
   final WidgetBuilder bodyBuilder;
 
   @override
@@ -2282,7 +2355,10 @@ class _SettingsSectionPage extends StatelessWidget {
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 900),
-            child: Builder(builder: bodyBuilder),
+            child: ListenableBuilder(
+              listenable: rebuild,
+              builder: (context, _) => Builder(builder: bodyBuilder),
+            ),
           ),
         ),
       ),

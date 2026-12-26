@@ -601,7 +601,7 @@ void main() {
     expect(clipboardCalls.single.arguments['text'], files.last.path);
   });
 
-  testWidgets('info sistem menampilkan versi aplikasi 1.4.0', (
+  testWidgets('info sistem menampilkan versi aplikasi 1.4.1', (
     WidgetTester tester,
   ) async {
     useTallViewport(tester);
@@ -618,7 +618,7 @@ void main() {
         matching: find.text(kAppVersion),
       ),
     );
-    expect(version.data, '1.4.0');
+    expect(version.data, '1.4.1');
   });
 
   testWidgets('info sistem menampilkan sidik jari kunci tanda tangan O&A', (
@@ -1261,6 +1261,49 @@ void main() {
     ]);
     expect(setup.session.receiptTemplate.title, 'NOTA WARUNG');
     expect(setup.session.receiptTemplate.accentColor, 0xFF2E7D32);
+  });
+
+  testWidgets('perubahan kustomisasi struk langsung terlihat di kartu', (
+    WidgetTester tester,
+  ) async {
+    useTallViewport(tester);
+    await tester.pumpWidget(screen());
+    await openSection(tester, 'identity');
+    await pumpUntilIo(
+      tester,
+      () => find
+          .byKey(const Key('settings-save-receipt-style'))
+          .evaluate()
+          .isNotEmpty,
+    );
+
+    expect(find.byKey(const Key('settings-receipt-dirty')), findsNothing);
+
+    final advanced = find.text('Tampilan lanjutan (opsional)');
+    await tester.ensureVisible(advanced);
+    await tester.tap(advanced);
+    await tester.pumpAndSettle();
+
+    final alignment = find.byKey(const Key('settings-receipt-alignment'));
+    await tester.ensureVisible(alignment);
+    await tester.tap(
+      find.descendant(of: alignment, matching: find.text('Tengah')),
+    );
+    await tester.pump();
+
+    final button = tester.widget<SegmentedButton<ReceiptAlignment>>(
+      alignment,
+    );
+    expect(button.selected, {ReceiptAlignment.center});
+    expect(find.byKey(const Key('settings-receipt-dirty')), findsOneWidget);
+
+    final bold = find.byKey(const Key('settings-receipt-bold'));
+    await tester.ensureVisible(bold);
+    await tester.tap(bold);
+    await tester.pump();
+
+    final toggle = tester.widget<SwitchListTile>(bold);
+    expect(toggle.value, isTrue);
   });
 
   testWidgets('kustomisasi struk menolak judul kosong', (
