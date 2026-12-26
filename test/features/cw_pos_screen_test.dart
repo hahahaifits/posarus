@@ -5,6 +5,7 @@ import 'package:kasir_app/core/db/temp/temp_database.dart';
 import 'package:kasir_app/core/utils/clock.dart';
 import 'package:kasir_app/domain/services/cw_pos_facade.dart';
 import 'package:kasir_app/domain/services/cw_temp_db_service.dart';
+import 'package:kasir_app/features/cw/cw_history_screen.dart';
 import 'package:kasir_app/features/cw/cw_pos_screen.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sqlite3/sqlite3.dart';
@@ -172,6 +173,158 @@ void main() {
     expect(db.select('SELECT 1 FROM pending_events'), isEmpty);
   });
 
+  testWidgets('tombol uang cepat mengisi dibayar dan uang pas ikut keranjang', (
+    WidgetTester tester,
+  ) async {
+    seedCwCatalog(
+      db,
+      productId: 'p-kopi',
+      unitId: 'u-kopi-pcs',
+      name: 'Kopi Sachet',
+      sellPrice: 2000,
+    );
+    await pumpScreen(tester);
+
+    String paidText() =>
+        tester.widget<TextField>(find.byKey(const Key('cw-pos-paid')))
+            .controller!
+            .text;
+
+    expect(
+      tester
+          .widget<ActionChip>(find.byKey(const Key('cw-pos-exact-cash')))
+          .onPressed,
+      isNull,
+    );
+
+    await tester.enterText(
+      find.byKey(const Key('cw-pos-search')),
+      'indomie',
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('cw-pos-product-p-indomie')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('cw-pos-exact-cash')));
+    await tester.pump();
+    expect(paidText(), '3500');
+
+    // Barang kedua menambah total: Uang Pas menyesuaikan otomatis.
+    await tester.enterText(find.byKey(const Key('cw-pos-search')), 'kopi');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('cw-pos-product-p-kopi')));
+    await tester.pumpAndSettle();
+    expect(paidText(), '5500');
+
+    // Nominal cepat mematikan mode uang pas.
+    await tester.tap(find.byKey(const Key('cw-pos-cash-20000')));
+    await tester.pump();
+    expect(paidText(), '20000');
+
+    await tester.tap(find.byKey(const Key('cw-pos-plus-u-indomie-pcs')));
+    await tester.pump();
+    expect(paidText(), '20000');
+
+    // Kembali ke Uang Pas lalu hapus satu baris: nominal ikut total baru.
+    await tester.tap(find.byKey(const Key('cw-pos-exact-cash')));
+    await tester.pump();
+    expect(paidText(), '9000');
+    await tester.tap(find.byKey(const Key('cw-pos-remove-u-kopi-pcs')));
+    await tester.pump();
+    expect(paidText(), '7000');
+
+    await tester.tap(find.byKey(const Key('cw-pos-pay')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('cw-pos-receipt')), findsOneWidget);
+    expect(find.text('Kembalian: Rp 0'), findsOneWidget);
+  });
+
+  testWidgets('riwayat menyediakan rincian, salin struk, dan bagikan', (
+    WidgetTester tester,
+  ) async {
+    final sale = await facade.sell(
+      staffId: 'st-siti',
+      paymentMethod: 'cash',
+      paidAmount: 4000,
+      lines: const [
+        CwCartLine(productId: 'p-indomie', unitId: 'u-indomie-pcs', qty: 1),
+      ],
+    );
+    String? copied;
+    useTallViewport(tester);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CwHistoryScreen(
+          facade: facade,
+          staffId: 'st-siti',
+          copyText: (text) async => copied = text,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(Key('cw-pos-details-${sale.invoiceNumber}')));
+    await tester.pumpAndSettle();
+    expect(find.text('Rincian ${sale.invoiceNumber}'), findsOneWidget);
+    expect(find.text('Indomie Goreng'), findsOneWidget);
+    expect(find.textContaining('Status: Selesai'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('cw-history-copy-receipt')));
+    await tester.pumpAndSettle();
+    expect(copied, contains(sale.invoiceNumber));
+    expect(copied, contains('Total: Rp 3.500'));
+    expect(
+      find.byKey(const Key('cw-history-receipt-feedback')),
+      findsOneWidget,
+    );
+    expect(find.text('Struk disalin ke papan klip.'), findsOneWidget);
+    expect(find.byKey(const Key('cw-history-share-receipt')), findsOneWidget);
+  });
+
+  testWidgets('riwayat lebih dari 50 baris dipaginasi', (
+    WidgetTester tester,
+  ) async {
+    CwSaleOutcome? first;
+    for (var index = 0; index < 51; index++) {
+      final sale = await facade.sell(
+        staffId: 'st-siti',
+        paymentMethod: 'cash',
+        paidAmount: 3500,
+        lines: const [
+          CwCartLine(productId: 'p-indomie', unitId: 'u-indomie-pcs', qty: 1),
+        ],
+      );
+      first ??= sale;
+    }
+    await pumpScreen(tester);
+    await tester.tap(find.byKey(const Key('cw-pos-history')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('cw-history-page-2')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('cw-history-page-2')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(Key('cw-pos-sale-${first!.invoiceNumber}')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const Key('cw-history-page-prev')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(Key('cw-pos-sale-${first.invoiceNumber}')),
+      findsNothing,
+    );
+  });
+
+  testWidgets('tidak ada ikon segarkan di layar kasir dan riwayat', (
+    WidgetTester tester,
+  ) async {
+    await pumpScreen(tester);
+    expect(find.byIcon(Icons.refresh), findsNothing);
+    await tester.tap(find.byKey(const Key('cw-pos-history')));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.refresh), findsNothing);
+  });
+
   testWidgets('void penjualan hari ini menulis void_sale', (
     WidgetTester tester,
   ) async {
@@ -191,8 +344,6 @@ void main() {
       findsOneWidget,
     );
 
-    await tester.tap(find.byKey(Key('cw-pos-sale-${sale.invoiceNumber}')));
-    await tester.pumpAndSettle();
     await tester.tap(find.byKey(Key('cw-pos-void-${sale.invoiceNumber}')));
     await tester.pumpAndSettle();
     await tester.enterText(
@@ -210,8 +361,11 @@ void main() {
         .single;
     expect(voidRow['void_ref_id'], sale.eventId);
     expect(voidRow['reason'], 'Salah input');
-    expect(find.textContaining('Dibatalkan'), findsWidgets);
-    expect(find.byKey(Key('cw-pos-void-${sale.invoiceNumber}')), findsNothing);
+    expect(
+      find.byKey(Key('cw-pos-void-${sale.invoiceNumber}')),
+      findsNothing,
+    );
+    expect(find.text('Void'), findsOneWidget);
   });
 }
 

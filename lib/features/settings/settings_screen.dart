@@ -6,7 +6,9 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -160,6 +162,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
     kReceiptDefaultFooterFields,
   );
   ReceiptMetaOrder _metaOrder = ReceiptMetaOrder.invoiceFirst;
+  String _receiptLogo = '';
+  List<ReceiptBlock> _blockOrder = List<ReceiptBlock>.of(
+    kReceiptDefaultBlockOrder,
+  );
+  ReceiptFontFamily _fontFamily = ReceiptFontFamily.sans;
+  int _fontSize = 15;
+  bool _bold = false;
+  bool _italic = false;
+  ReceiptAlignment _alignment = ReceiptAlignment.left;
+  ReceiptDividerStyle _dividerStyle = ReceiptDividerStyle.line;
+  int _sectionSpacing = 12;
   final _pin = TextEditingController();
   String _timezone = kDefaultStoreTimezone;
   bool _initialized = false;
@@ -255,6 +268,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
         profile.receiptTemplate.footerFields,
       );
       _metaOrder = profile.receiptTemplate.metaOrder;
+      _receiptLogo = profile.receiptTemplate.logoBase64;
+      _blockOrder = List<ReceiptBlock>.of(
+        profile.receiptTemplate.blockOrder,
+      );
+      _fontFamily = profile.receiptTemplate.fontFamily;
+      _fontSize = profile.receiptTemplate.fontSize;
+      _bold = profile.receiptTemplate.bold;
+      _italic = profile.receiptTemplate.italic;
+      _alignment = profile.receiptTemplate.alignment;
+      _dividerStyle = profile.receiptTemplate.dividerStyle;
+      _sectionSpacing = profile.receiptTemplate.sectionSpacing;
       _timezone = profile.storeTimezone;
     }
   }
@@ -303,6 +327,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
     headerFields: _headerFields,
     metaOrder: _metaOrder,
     footerFields: _footerFields,
+    logoBase64: _receiptLogo,
+    blockOrder: _blockOrder,
+    fontFamily: _fontFamily,
+    fontSize: _fontSize,
+    bold: _bold,
+    italic: _italic,
+    alignment: _alignment,
+    dividerStyle: _dividerStyle,
+    sectionSpacing: _sectionSpacing,
   );
 
   Future<void> _saveReceiptStyle() async {
@@ -325,6 +358,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _headerFields = List<ReceiptHeaderField>.of(template.headerFields);
       _footerFields = List<ReceiptFooterField>.of(template.footerFields);
       _metaOrder = template.metaOrder;
+      _receiptLogo = template.logoBase64;
+      _blockOrder = List<ReceiptBlock>.of(template.blockOrder);
+      _fontFamily = template.fontFamily;
+      _fontSize = template.fontSize;
+      _bold = template.bold;
+      _italic = template.italic;
+      _alignment = template.alignment;
+      _dividerStyle = template.dividerStyle;
+      _sectionSpacing = template.sectionSpacing;
     }
     _showSnack('Kustomisasi struk sudah disimpan.');
   }
@@ -358,6 +400,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
       headerFields: _headerFields,
       metaOrder: _metaOrder,
       footerFields: _footerFields,
+      logoBase64: _receiptLogo,
+      blockOrder: _blockOrder,
+      fontFamily: _fontFamily,
+      fontSize: _fontSize,
+      bold: _bold,
+      italic: _italic,
+      alignment: _alignment,
+      dividerStyle: _dividerStyle,
+      sectionSpacing: _sectionSpacing,
     );
   }
 
@@ -370,6 +421,49 @@ class _SettingsScreenState extends State<SettingsScreen> {
         renderImage: widget.receiptImageRenderer ?? renderReceiptPng,
       ),
     );
+  }
+
+  /// Memilih logo struk dari berkas gambar dan menyimpannya sebagai base64.
+  Future<void> _pickReceiptLogo() async {
+    try {
+      final file = await openFile(
+        acceptedTypeGroups: const [
+          XTypeGroup(
+            label: 'Gambar',
+            extensions: ['png', 'jpg', 'jpeg'],
+            mimeTypes: ['image/png', 'image/jpeg'],
+          ),
+        ],
+      );
+      if (file == null) return;
+      final bytes = await file.readAsBytes();
+      if (bytes.length > kReceiptLogoMaxLength * 3 ~/ 4) {
+        if (mounted) {
+          _showSnack(
+            'Logo terlalu besar. Pakai gambar di bawah 150 KB.',
+            error: true,
+          );
+        }
+        return;
+      }
+      if (!mounted) return;
+      setState(() => _receiptLogo = base64Encode(bytes));
+    } catch (_) {
+      if (mounted) {
+        _showSnack('Logo gagal dibaca. Coba gambar lain.', error: true);
+      }
+    }
+  }
+
+  void _moveBlock(ReceiptBlock block, int delta) {
+    final index = _blockOrder.indexOf(block);
+    final target = index + delta;
+    if (index < 0 || target < 0 || target >= _blockOrder.length) return;
+    setState(() {
+      final next = List<ReceiptBlock>.of(_blockOrder);
+      next.removeAt(index);
+      next.insert(target, block);
+    });
   }
 
   void _moveHeaderField(ReceiptHeaderField field, int delta) {
@@ -1070,6 +1164,214 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ],
             ),
           ],
+          const Divider(height: 32),
+          ExpansionTile(
+            key: const Key('settings-receipt-advanced'),
+            tilePadding: EdgeInsets.zero,
+            childrenPadding: const EdgeInsets.only(bottom: 8),
+            title: const Text('Tampilan lanjutan (opsional)'),
+            subtitle: const Text(
+              'Logo, urutan bagian, huruf, dan garis. Biarkan tertutup bila '
+              'struk standar sudah cocok.',
+            ),
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Logo struk',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ),
+                  TextButton.icon(
+                    key: const Key('settings-receipt-logo-pick'),
+                    onPressed: _controller.busy ? null : _pickReceiptLogo,
+                    icon: const Icon(Icons.image_outlined, size: 18),
+                    label: const Text('Pilih logo'),
+                  ),
+                  if (_receiptLogo.isNotEmpty)
+                    IconButton(
+                      key: const Key('settings-receipt-logo-clear'),
+                      tooltip: 'Hapus logo',
+                      onPressed: _controller.busy
+                          ? null
+                          : () => setState(() => _receiptLogo = ''),
+                      icon: const Icon(Icons.close),
+                    ),
+                ],
+              ),
+              if (_receiptLogo.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Image.memory(
+                    base64Decode(_receiptLogo),
+                    height: 56,
+                    errorBuilder: (_, _, _) => Text(
+                      'Logo tidak dapat ditampilkan.',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ),
+                ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'Urutan bagian struk',
+                  style: theme.textTheme.bodySmall,
+                ),
+              ),
+              for (final block in _blockOrder)
+                _orderedFieldRow(
+                  label: block.label,
+                  keyValue: 'block-${block.value}',
+                  prefix: 'settings-receipt-block',
+                  index: _blockOrder.indexOf(block),
+                  onMoveUp: () => _moveBlock(block, -1),
+                  onMoveDown: () => _moveBlock(block, 1),
+                ),
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text('Huruf', style: theme.textTheme.bodySmall),
+              ),
+              const SizedBox(height: 4),
+              SegmentedButton<ReceiptFontFamily>(
+                key: const Key('settings-receipt-font'),
+                showSelectedIcon: false,
+                segments: [
+                  for (final family in ReceiptFontFamily.values)
+                    ButtonSegment(
+                      value: family,
+                      label: Text(family.label),
+                    ),
+                ],
+                selected: {_fontFamily},
+                onSelectionChanged: _controller.busy
+                    ? null
+                    : (selection) =>
+                          setState(() => _fontFamily = selection.first),
+              ),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Ukuran huruf dasar: $_fontSize px',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ),
+                  SizedBox(
+                    width: 200,
+                    child: Slider(
+                      key: const Key('settings-receipt-font-size'),
+                      min: kReceiptMinFontSize.toDouble(),
+                      max: kReceiptMaxFontSize.toDouble(),
+                      divisions: kReceiptMaxFontSize - kReceiptMinFontSize,
+                      value: _fontSize.toDouble(),
+                      label: '$_fontSize px',
+                      onChanged: _controller.busy
+                          ? null
+                          : (value) =>
+                                setState(() => _fontSize = value.round()),
+                    ),
+                  ),
+                ],
+              ),
+              SwitchListTile(
+                key: const Key('settings-receipt-bold'),
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: const Text('Tebal (bold)'),
+                value: _bold,
+                onChanged: _controller.busy
+                    ? null
+                    : (value) => setState(() => _bold = value),
+              ),
+              SwitchListTile(
+                key: const Key('settings-receipt-italic'),
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: const Text('Miring (italic)'),
+                value: _italic,
+                onChanged: _controller.busy
+                    ? null
+                    : (value) => setState(() => _italic = value),
+              ),
+              const SizedBox(height: 4),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'Perataan teks',
+                  style: theme.textTheme.bodySmall,
+                ),
+              ),
+              const SizedBox(height: 4),
+              SegmentedButton<ReceiptAlignment>(
+                key: const Key('settings-receipt-alignment'),
+                showSelectedIcon: false,
+                segments: [
+                  for (final alignment in ReceiptAlignment.values)
+                    ButtonSegment(
+                      value: alignment,
+                      label: Text(alignment.label),
+                    ),
+                ],
+                selected: {_alignment},
+                onSelectionChanged: _controller.busy
+                    ? null
+                    : (selection) =>
+                          setState(() => _alignment = selection.first),
+              ),
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'Garis pemisah',
+                  style: theme.textTheme.bodySmall,
+                ),
+              ),
+              const SizedBox(height: 4),
+              SegmentedButton<ReceiptDividerStyle>(
+                key: const Key('settings-receipt-divider'),
+                showSelectedIcon: false,
+                segments: [
+                  for (final style in ReceiptDividerStyle.values)
+                    ButtonSegment(
+                      value: style,
+                      label: Text(style.label),
+                    ),
+                ],
+                selected: {_dividerStyle},
+                onSelectionChanged: _controller.busy
+                    ? null
+                    : (selection) =>
+                          setState(() => _dividerStyle = selection.first),
+              ),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Jarak antar bagian: $_sectionSpacing px',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ),
+                  SizedBox(
+                    width: 200,
+                    child: Slider(
+                      key: const Key('settings-receipt-spacing'),
+                      min: 0,
+                      max: kReceiptMaxSectionSpacing.toDouble(),
+                      divisions: kReceiptMaxSectionSpacing,
+                      value: _sectionSpacing.toDouble(),
+                      label: '$_sectionSpacing px',
+                      onChanged: _controller.busy
+                          ? null
+                          : (value) =>
+                                setState(() => _sectionSpacing = value.round()),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
           const SizedBox(height: 16),
           Wrap(
             spacing: 8,
@@ -1135,7 +1437,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     required int index,
     required VoidCallback onMoveUp,
     required VoidCallback onMoveDown,
-    required VoidCallback onRemove,
+    VoidCallback? onRemove,
   }) {
     return Row(
       children: [
@@ -1155,7 +1457,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         IconButton(
           key: Key('$prefix-remove-$keyValue'),
           tooltip: 'Hapus dari struk',
-          onPressed: _controller.busy ? null : onRemove,
+          onPressed: _controller.busy || onRemove == null ? null : onRemove,
           icon: const Icon(Icons.close, size: 18),
         ),
       ],

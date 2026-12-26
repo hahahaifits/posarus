@@ -80,6 +80,34 @@ void main() {
     expect(find.text('1 dus = ... pcs'), findsOneWidget);
   });
 
+  testWidgets('harga satuan tambahan otomatis dari harga dasar dan isian '
+      'manual tidak ditimpa', (WidgetTester tester) async {
+    await pumpForm(tester);
+
+    await tester.enterText(find.byKey(const Key('unit-buy-price-0')), '4000');
+    await tester.enterText(find.byKey(const Key('unit-price-0')), '5000');
+    await tester.pumpAndSettle();
+
+    await addUnit(tester);
+    await tester.enterText(find.byKey(const Key('unit-conversion-1')), '10');
+    await tester.pumpAndSettle();
+
+    expect(fieldText(tester, 'unit-price-1'), '50.000');
+    expect(fieldText(tester, 'unit-buy-price-1'), '40.000');
+
+    await tester.enterText(find.byKey(const Key('unit-price-1')), '45000');
+    await tester.pumpAndSettle();
+    expect(fieldText(tester, 'unit-price-1'), '45.000');
+
+    await tester.enterText(find.byKey(const Key('unit-price-0')), '6000');
+    await tester.pumpAndSettle();
+    expect(fieldText(tester, 'unit-price-1'), '45.000');
+
+    await tester.enterText(find.byKey(const Key('unit-price-1')), '');
+    await tester.pumpAndSettle();
+    expect(fieldText(tester, 'unit-price-1'), '60.000');
+  });
+
   testWidgets('teks bantuan mengikuti nama dan isi yang diketik', (
     WidgetTester tester,
   ) async {

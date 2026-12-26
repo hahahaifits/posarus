@@ -18,6 +18,7 @@ final class ProductUnitRow {
     required this.conversionFactor,
     required this.isBaseUnit,
     required this.sellPrice,
+    this.buyPrice = 0,
   });
 
   final String id;
@@ -26,7 +27,12 @@ final class ProductUnitRow {
   final String? barcode;
   final int conversionFactor;
   final bool isBaseUnit;
+
+  /// Harga jual master; `0` berarti belum diisi.
   final int sellPrice;
+
+  /// Harga beli master; `0` berarti belum diisi.
+  final int buyPrice;
 }
 
 /// Produk + satuan + penanda boleh hapus permanen.
@@ -41,6 +47,7 @@ final class ProductCatalogRow {
     required this.lastCost,
     required this.units,
     required this.canDeletePermanently,
+    this.hasStockEntry = false,
   });
 
   final String id;
@@ -52,6 +59,14 @@ final class ProductCatalogRow {
   final int lastCost;
   final List<ProductUnitRow> units;
   final bool canDeletePermanently;
+
+  /// True bila produk pernah menerima stok masuk (restok/koreksi/awal).
+  ///
+  /// Dipakai kasir untuk menolak produk yang belum pernah masuk Stok & Gudang.
+  final bool hasStockEntry;
+
+  /// True bila minimal satu satuan punya harga jual master.
+  bool get hasSellPrice => units.any((unit) => unit.sellPrice > 0);
 
   ProductUnitRow? get baseUnit {
     for (final unit in units) {
@@ -71,7 +86,10 @@ SELECT p.id, p.name, p.category, p.is_active, p.stock_qty, p.stock_value,
        EXISTS(SELECT 1 FROM transaction_items ti WHERE ti.product_id = p.id)
            AS has_items,
        EXISTS(SELECT 1 FROM stock_transfer_items sti
-              WHERE sti.product_id = p.id) AS has_transfers
+              WHERE sti.product_id = p.id) AS has_transfers,
+       EXISTS(SELECT 1 FROM stock_movements sm
+              WHERE sm.product_id = p.id AND sm.qty_delta > 0)
+           AS has_stock_entry
 FROM products p
 ''';
 
@@ -107,6 +125,17 @@ List<ProductCatalogRow> listProductCatalog(
     arguments,
   );
   return _mapProducts(db, rows);
+}
+
+/// Kategori produk tersimpan, urut nama, tanpa nilai kosong.
+List<String> listProductCategories(Database db) {
+  final rows = selectQuery(
+    db,
+    "SELECT DISTINCT category FROM products "
+    "WHERE category IS NOT NULL AND TRIM(category) <> '' "
+    'ORDER BY category COLLATE NOCASE',
+  );
+  return [for (final row in rows) (row['category'] as String).trim()];
 }
 
 /// Satu produk lengkap atau `null`.
@@ -241,6 +270,7 @@ List<ProductCatalogRow> _mapProducts(Database db, List<Row> rows) {
             (row['has_movements'] as int) == 0 &&
             (row['has_items'] as int) == 0 &&
             (row['has_transfers'] as int) == 0,
+        hasStockEntry: (row['has_stock_entry'] as int) == 1,
       ),
   ];
 }
@@ -254,7 +284,8 @@ Map<String, List<ProductUnitRow>> _loadUnits(
   final rows = selectQuery(
     db,
     'SELECT id, product_id, name, barcode, conversion_factor, is_base_unit, '
-    'sell_price FROM product_units WHERE product_id IN ($placeholders) '
+    'sell_price, buy_price FROM product_units '
+    'WHERE product_id IN ($placeholders) '
     'ORDER BY product_id, is_base_unit DESC, conversion_factor, '
     'name COLLATE NOCASE',
     productIds,
@@ -273,6 +304,7 @@ Map<String, List<ProductUnitRow>> _loadUnits(
             conversionFactor: row['conversion_factor'] as int,
             isBaseUnit: (row['is_base_unit'] as int) == 1,
             sellPrice: row['sell_price'] as int,
+            buyPrice: row['buy_price'] as int,
           ),
         );
   }

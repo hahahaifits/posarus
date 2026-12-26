@@ -194,6 +194,47 @@ void main() {
     },
   );
 
+  test('kasir menolak produk tanpa harga jual atau tanpa stok masuk', () {
+    final noPrice = products.createProduct(
+      const CreateProductRequest(
+        name: 'Tanpa Harga',
+        units: [
+          ProductUnitInput(
+            name: 'pcs',
+            conversionFactor: 1,
+            isBaseUnit: true,
+            sellPrice: 0,
+          ),
+        ],
+        openingQty: 5,
+        openingTotalValue: 0,
+      ),
+    );
+    expect(
+      controller.addProduct(noPrice, noPrice.baseUnit!),
+      contains('Harga jual'),
+    );
+
+    final noStock = products.createProduct(
+      const CreateProductRequest(
+        name: 'Tanpa Stok',
+        units: [
+          ProductUnitInput(
+            name: 'pcs',
+            conversionFactor: 1,
+            isBaseUnit: true,
+            sellPrice: 4000,
+          ),
+        ],
+      ),
+    );
+    expect(
+      controller.addProduct(noStock, noStock.baseUnit!),
+      contains('belum pernah masuk'),
+    );
+    expect(controller.lines, isEmpty);
+  });
+
   test('mutasi keranjang memakai draft id baru', () {
     final initial = controller.draftId;
     controller.addProduct(product, product.baseUnit!);

@@ -91,6 +91,52 @@ void main() {
     expect(row.stockValue, 65000);
   });
 
+  test('restok memperbarui harga jual master dan menyimpan draf', () {
+    stock.saveRestockDraft(
+      supplier: 'Pemasok Uji',
+      warehouseId: setup.warehouseId,
+      lines: [
+        RestockDraftLine(
+          productId: product.id,
+          productUnitId: baseUnitId(),
+          qty: 4,
+          unitCost: 4500,
+          sellPrice: 7000,
+          note: 'dus penyok',
+        ),
+      ],
+    );
+    final draft = stock.loadRestockDraft();
+    expect(draft, isNotNull);
+    expect(draft!.supplier, 'Pemasok Uji');
+    expect(draft.lines.single.qty, 4);
+    expect(draft.lines.single.unitCost, 4500);
+    expect(draft.lines.single.sellPrice, 7000);
+    expect(draft.lines.single.note, 'dus penyok');
+
+    stock.purchaseBatch(
+      purchaseRefId: stock.newDraftId(),
+      supplierName: 'Pemasok Uji',
+      warehouseId: setup.warehouseId,
+      lines: [
+        StockPurchaseLineInput(
+          productId: product.id,
+          productUnitId: baseUnitId(),
+          qty: 2,
+          totalAmount: 10000,
+          sellPrice: 7000,
+        ),
+      ],
+    );
+
+    final updated = products.findProduct(product.id);
+    expect(updated?.baseUnit?.sellPrice, 7000);
+    expect(updated?.baseUnit?.buyPrice, 0);
+
+    stock.clearRestockDraft();
+    expect(stock.loadRestockDraft(), isNull);
+  });
+
   test('restok menolak payload tidak valid dan isian berubah', () {
     expect(
       () => stock.purchase(

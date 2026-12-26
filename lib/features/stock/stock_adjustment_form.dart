@@ -1,12 +1,14 @@
 /// Formulir koreksi / penyesuaian stok (`postAdjustment`).
 library;
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/queries/product_queries.dart';
 import '../../domain/queries/stock_queries.dart';
 import '../../domain/services/domain_errors.dart';
 import '../../domain/services/stock_service.dart';
+import '../common/barcode_scan_sheet.dart';
 import '../products/money_format.dart';
 import 'stock_controllers.dart';
 
@@ -31,6 +33,7 @@ class StockAdjustmentForm extends StatefulWidget {
 }
 
 class _StockAdjustmentFormState extends State<StockAdjustmentForm> {
+  final _barcode = TextEditingController();
   final _qty = TextEditingController();
   final _reason = TextEditingController();
   final _unitCost = TextEditingController();
@@ -51,6 +54,7 @@ class _StockAdjustmentFormState extends State<StockAdjustmentForm> {
   @override
   void dispose() {
     widget.controller.removeListener(_onControllerChanged);
+    _barcode.dispose();
     _qty.dispose();
     _reason.dispose();
     _unitCost.dispose();
@@ -88,6 +92,35 @@ class _StockAdjustmentFormState extends State<StockAdjustmentForm> {
   }
 
   ProductCatalogRow? get _selectedProduct => _findProduct(_productId);
+
+  /// Mencari produk lewat barcode satuan mana pun, lalu memilih produknya.
+  void _lookupBarcode({String? code}) {
+    final value = (code ?? _barcode.text).trim();
+    if (value.isEmpty) return;
+    for (final product in _products) {
+      for (final unit in product.units) {
+        if (unit.barcode == value) {
+          setState(() {
+            _productId = product.id;
+            _barcode.clear();
+            _error = null;
+          });
+          widget.controller.markPayloadChanged();
+          _showMessage('${product.name} dipilih dari barcode.');
+          return;
+        }
+      }
+    }
+    setState(() => _error = 'Barcode belum terdaftar.');
+  }
+
+  Future<void> _scanBarcode() async {
+    FocusScope.of(context).unfocus();
+    final code = await showBarcodeScanSheet(context);
+    if (!mounted || code == null) return;
+    _barcode.text = code.trim();
+    _lookupBarcode(code: code);
+  }
 
   Future<void> _save() async {
     FocusScope.of(context).unfocus();
@@ -188,6 +221,48 @@ class _StockAdjustmentFormState extends State<StockAdjustmentForm> {
                   'Koreksi dipakai untuk barang rusak, hilang, atau salah hitung. '
                   'Riwayat lama tidak dihapus; sistem mencatat koreksi baru.',
                   style: theme.textTheme.bodyMedium,
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              key: const Key('adjustment-barcode'),
+              controller: _barcode,
+              enabled: !widget.controller.isBusy,
+              textInputAction: TextInputAction.search,
+              onSubmitted: (value) {
+                widget.controller.markPayloadChanged();
+                _lookupBarcode(code: value);
+              },
+              decoration: InputDecoration(
+                labelText: 'Scan / cari barcode (opsional)',
+                hintText: 'Arahkan scanner atau ketik barcode',
+                border: const OutlineInputBorder(),
+                isDense: true,
+                suffixIcon: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      key: const Key('adjustment-barcode-search'),
+                      tooltip: 'Cari barcode',
+                      onPressed: widget.controller.isBusy
+                          ? null
+                          : () {
+                              widget.controller.markPayloadChanged();
+                              _lookupBarcode();
+                            },
+                      icon: const Icon(Icons.search),
+                    ),
+                    if (defaultTargetPlatform == TargetPlatform.android)
+                      IconButton(
+                        key: const Key('adjustment-barcode-scan'),
+                        tooltip: 'Scan dengan kamera',
+                        onPressed: widget.controller.isBusy
+                            ? null
+                            : _scanBarcode,
+                        icon: const Icon(Icons.photo_camera_outlined),
+                      ),
+                  ],
                 ),
               ),
             ),

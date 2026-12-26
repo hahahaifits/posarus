@@ -22,6 +22,7 @@ final class PurchaseLineInput {
     required this.qty,
     required this.unitCost,
     this.note,
+    this.sellPrice,
   });
 
   final String productId;
@@ -31,6 +32,9 @@ final class PurchaseLineInput {
 
   /// Catatan per baris (opsional), disimpan di `purchase_items.note`.
   final String? note;
+
+  /// Harga jual master yang dipakai saat restok; `null` = jangan ubah.
+  final int? sellPrice;
 }
 
 /// Permintaan pembelian. [purchaseRefId] adalah idempotency key buatan pemanggil.
@@ -80,6 +84,7 @@ final class _ResolvedPurchaseLine {
     required this.qtyBase,
     required this.lineTotal,
     this.note,
+    this.sellPrice,
   });
 
   final int lineNo;
@@ -91,6 +96,7 @@ final class _ResolvedPurchaseLine {
   final int qtyBase;
   final int lineTotal;
   final String? note;
+  final int? sellPrice;
 }
 
 /// Menjalankan pembelian atomik dan idempoten berdasarkan [PostPurchaseRequest].
@@ -144,6 +150,11 @@ PostPurchaseResult postPurchaseInTransaction(
     }
     if (line.unitCost < 0) {
       throw const DomainValidationException('unit_cost tidak boleh negatif.');
+    }
+    if (line.sellPrice != null && line.sellPrice! < 0) {
+      throw const DomainValidationException(
+        'sell_price tidak boleh negatif.',
+      );
     }
   }
   final payload = _purchasePayload(
@@ -213,7 +224,8 @@ PostPurchaseResult postPurchaseInTransaction(
     db.execute(
       'INSERT INTO purchase_items (purchase_id, line_no, product_id, '
       'product_unit_id, qty, conversion_factor, qty_base, unit_cost, '
-      'line_total, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      'line_total, note, sell_price) '
+      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       [
         request.purchaseRefId,
         line.lineNo,
@@ -225,6 +237,7 @@ PostPurchaseResult postPurchaseInTransaction(
         line.unitCost,
         line.lineTotal,
         line.note,
+        line.sellPrice ?? 0,
       ],
     );
   }
@@ -264,6 +277,14 @@ PostPurchaseResult postPurchaseInTransaction(
       lastCost: cost.lastCost,
       updatedAt: createdAt,
     );
+    final sellPrice = line.sellPrice;
+    if (sellPrice != null && sellPrice > 0) {
+      db.execute(
+        'UPDATE product_units SET sell_price = ?, updated_at = ? '
+        'WHERE id = ? AND product_id = ?',
+        [sellPrice, createdAt, line.productUnitId, line.productId],
+      );
+    }
     totalAmount = addInt64(totalAmount, line.lineTotal);
     valueAdded = addInt64(valueAdded, added);
   }
@@ -323,6 +344,11 @@ List<_ResolvedPurchaseLine> _resolvePurchase(
     if (line.unitCost < 0) {
       throw const DomainValidationException('unit_cost tidak boleh negatif.');
     }
+    if (line.sellPrice != null && line.sellPrice! < 0) {
+      throw const DomainValidationException(
+        'sell_price tidak boleh negatif.',
+      );
+    }
     final conversionFactor = readConversionFactor(
       db,
       productUnitId: line.productUnitId,
@@ -341,6 +367,7 @@ List<_ResolvedPurchaseLine> _resolvePurchase(
         qtyBase: qtyBase,
         lineTotal: lineTotal,
         note: line.note,
+        sellPrice: line.sellPrice,
       ),
     );
   }
@@ -363,6 +390,7 @@ String _purchasePayload({
           'qty': line.qty,
           'unit_cost': line.unitCost,
           'note': line.note,
+          'sell_price': line.sellPrice,
         },
     ],
   });

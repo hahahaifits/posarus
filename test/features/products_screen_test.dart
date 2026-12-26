@@ -26,9 +26,8 @@ void main() {
     deleteTestDirectory(directory);
   });
 
-  testWidgets('tambah produk dari layar produk menampilkan harga dan stok', (
-    WidgetTester tester,
-  ) async {
+  testWidgets('tambah produk dari layar produk menampilkan harga tanpa stok '
+      'awal', (WidgetTester tester) async {
     await tester.pumpWidget(
       MaterialApp(home: ProductsScreen(session: setup.session)),
     );
@@ -37,6 +36,9 @@ void main() {
 
     await tester.tap(find.text('Tambah Produk'));
     await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('opening-qty')), findsNothing);
+    expect(find.byKey(const Key('opening-total-value')), findsNothing);
 
     await tester.enterText(
       find.byKey(const Key('product-name')),
@@ -47,11 +49,6 @@ void main() {
       'Minuman',
     );
     await tester.enterText(find.byKey(const Key('unit-price-0')), '15000');
-    await tester.enterText(find.byKey(const Key('opening-qty')), '5');
-    await tester.enterText(
-      find.byKey(const Key('opening-total-value')),
-      '50000',
-    );
     await tester.ensureVisible(find.byKey(const Key('save-product')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('save-product')));
@@ -59,7 +56,7 @@ void main() {
 
     expect(find.text('Kopi Sachet'), findsOneWidget);
     expect(find.textContaining('Rp 15.000'), findsWidgets);
-    expect(find.textContaining('Stok 5'), findsOneWidget);
+    expect(find.textContaining('Stok 0'), findsOneWidget);
   });
 
   testWidgets('barcode duplikat menampilkan pesan ramah di form', (

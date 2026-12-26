@@ -199,8 +199,14 @@ void main() {
       () => find.byKey(const Key('cw-pair-pick')).evaluate().isNotEmpty,
     );
 
-    await tester.enterText(find.byKey(const Key('cw-pair-pin')), '2468');
+    // Berkas dipilih lebih dulu; PIN pairing ditanyakan di popup berikutnya.
     await tester.tap(find.byKey(const Key('cw-pair-pick')));
+    await pumpUntil(
+      tester,
+      () => find.byKey(const Key('cw-pair-pin')).evaluate().isNotEmpty,
+    );
+    await tester.enterText(find.byKey(const Key('cw-pair-pin')), '2468');
+    await tester.tap(find.byKey(const Key('cw-pair-confirm')));
     await pumpUntil(
       tester,
       () => find.byKey(const Key('cw-pair-error')).evaluate().isNotEmpty,
@@ -211,8 +217,13 @@ void main() {
     await tester.tap(find.byKey(const Key('cw-error-dialog-close')));
     await tester.pumpAndSettle();
 
-    await tester.enterText(find.byKey(const Key('cw-pair-pin')), '1357');
     await tester.tap(find.byKey(const Key('cw-pair-pick')));
+    await pumpUntil(
+      tester,
+      () => find.byKey(const Key('cw-pair-pin')).evaluate().isNotEmpty,
+    );
+    await tester.enterText(find.byKey(const Key('cw-pair-pin')), '1357');
+    await tester.tap(find.byKey(const Key('cw-pair-confirm')));
     await pumpUntil(
       tester,
       () => find.byKey(const Key('cw-pair-save')).evaluate().isNotEmpty,
@@ -284,6 +295,58 @@ void main() {
       () => find.byKey(const Key('cw-login-staff-step')).evaluate().isNotEmpty,
     );
     expect(find.byKey(const Key('cw-login-staff-step')), findsOneWidget);
+  });
+
+  testWidgets('centang PIN baru hanya saat konfirmasi sama persis', (
+    WidgetTester tester,
+  ) async {
+    seedPairedDevice(tempDb);
+    addLocalStaff(tempDb, id: 'st-1', name: 'Budi');
+    await writeLastCwRole(directory, 'cashier');
+
+    final store = _MemorySigningStore()..seedHex = 'ab' * 32;
+    await pumpGate(
+      tester,
+      signingStore: store,
+      tempExists: (_, _) => true,
+      readyKey: const Key('cw-login-staff-step'),
+    );
+    await tester.tap(find.byKey(const Key('cw-staff-st-1')));
+    await tester.pump();
+
+    // Digit belum lengkap: tidak ada centang.
+    await tester.enterText(find.byKey(const Key('cw-pin')), '12345');
+    await tester.pump();
+    expect(find.byKey(const Key('pin-dot-success')), findsNothing);
+
+    // PIN baru lengkap 6 digit, tetapi konfirmasi belum diisi: belum centang.
+    await tester.enterText(find.byKey(const Key('cw-pin')), '123456');
+    await tester.pump();
+    expect(find.byKey(const Key('cw-pin-confirm')), findsOneWidget);
+    expect(find.byKey(const Key('pin-dot-success')), findsNothing);
+
+    // Konfirmasi 5 digit: tetap belum centang.
+    await tester.enterText(find.byKey(const Key('cw-pin-confirm')), '12345');
+    await tester.pump();
+    expect(find.byKey(const Key('pin-dot-success')), findsNothing);
+
+    // Konfirmasi 6 digit tetapi berbeda: tidak ada centang.
+    await tester.enterText(find.byKey(const Key('cw-pin-confirm')), '654321');
+    await tester.pump();
+    expect(find.byKey(const Key('pin-dot-success')), findsNothing);
+
+    // Getar galat mengosongkan PIN; isi ulang lalu konfirmasi cocok persis.
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('cw-pin')), '123456');
+    await tester.pump();
+    expect(find.byKey(const Key('cw-pin-confirm')), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('cw-pin-confirm')), '123456');
+    await tester.pump();
+    expect(find.byKey(const Key('pin-dot-success')), findsOneWidget);
+    await pumpUntil(
+      tester,
+      () => find.textContaining('PIN pribadi Budi dibuat').evaluate().isNotEmpty,
+    );
   });
 
   testWidgets('berkas baru membuat kata sandi perangkat dua isian', (

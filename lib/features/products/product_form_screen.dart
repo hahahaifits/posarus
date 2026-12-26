@@ -1,4 +1,4 @@
-/// Form tambah/ubah produk beserta satuan, barcode, harga, dan stok awal.
+﻿/// Form tambah/ubah produk beserta satuan, barcode, harga, dan stok awal.
 library;
 
 import 'package:flutter/foundation.dart';
@@ -8,6 +8,7 @@ import '../../domain/queries/product_queries.dart';
 import '../../domain/services/domain_errors.dart';
 import '../../domain/services/product_service.dart';
 import '../common/barcode_scan_sheet.dart';
+import '../common/dynamic_choice_field.dart';
 import '../common/keyboard_dismiss.dart';
 import 'money_format.dart';
 
@@ -66,6 +67,8 @@ class ProductFormScreen extends StatefulWidget {
     this.product,
     this.scanBarcode,
     this.canDeletePermanently = false,
+    this.embedded = false,
+    this.onSaved,
   });
 
   final ProductService service;
@@ -75,6 +78,15 @@ class ProductFormScreen extends StatefulWidget {
   /// Hapus permanen hanya untuk Pemilik (`deleteProductPermanently`).
   final bool canDeletePermanently;
 
+  /// True bila form dipasang di dalam layar lain (mis. restok).
+  ///
+  /// Mode ini tidak membuat `Scaffold`/AppBar dan tidak menggulir sendiri,
+  /// sehingga bisa menjadi bagian dari daftar milik pemanggil.
+  final bool embedded;
+
+  /// Dipanggil setelah simpan sukses pada mode [embedded].
+  final ValueChanged<ProductCatalogRow>? onSaved;
+
   @override
   State<ProductFormScreen> createState() => _ProductFormScreenState();
 }
@@ -82,18 +94,28 @@ class ProductFormScreen extends StatefulWidget {
 class _ProductFormScreenState extends State<ProductFormScreen> {
   final _name = TextEditingController();
   final _category = TextEditingController();
-  final _openingQty = TextEditingController();
-  final _openingTotalValue = TextEditingController();
   final _units = <_UnitDraft>[];
   bool _isActive = true;
   bool _busy = false;
   String? _error;
 
+  /// True saat harga satuan tambahan diisi otomatis, agar listener tidak
+  /// menandainya sebagai isian manual.
+  bool _syncingPrices = false;
+
   bool get _isEditing => widget.product != null;
+
+  /// Kategori yang sudah tersimpan; dipakai dropdown begitu tidak kosong.
+  List<String> _categoryOptions = const <String>[];
 
   @override
   void initState() {
     super.initState();
+    try {
+      _categoryOptions = widget.service.categoryNames();
+    } on DomainException {
+      _categoryOptions = const <String>[];
+    }
     final product = widget.product;
     if (product == null) {
       _units.add(_UnitDraft.base());
@@ -110,6 +132,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
             conversionFactor: unit.conversionFactor,
             isBaseUnit: unit.isBaseUnit,
             sellPrice: unit.sellPrice,
+            buyPrice: unit.buyPrice,
           ),
         );
       }
@@ -120,14 +143,13 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
     for (final unit in _units) {
       _attachDraft(unit);
     }
+    _recomputeFromBase();
   }
 
   @override
   void dispose() {
     _name.dispose();
     _category.dispose();
-    _openingQty.dispose();
-    _openingTotalValue.dispose();
     for (final unit in _units) {
       unit.detach(_onUnitFieldChanged);
       unit.dispose();
@@ -143,7 +165,89 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
     }
   }
 
-  void _attachDraft(_UnitDraft draft) => draft.attach(_onUnitFieldChanged);
+  void _attachDraft(_UnitDraft draft) {
+    draft.attach(_onUnitFieldChanged);
+    if (draft.isBaseUnit) {
+      draft.sellPrice.addListener(_recomputeFromBase);
+      draft.buyPrice.addListener(_recomputeFromBase);
+      draft.conversionFactor.addListener(_recomputeFromBase);
+      return;
+    }
+    draft.conversionFactor.addListener(_recomputeFromBase);
+    draft.sellPrice.addListener(() => _onExtraPriceChanged(draft, sell: true));
+    draft.buyPrice.addListener(() => _onExtraPriceChanged(draft, sell: false));
+  }
+
+  /// Harga satuan tambahan manual menang sampai kolomnya dikosongkan.
+  void _onExtraPriceChanged(_UnitDraft draft, {required bool sell}) {
+    if (_syncingPrices) return;
+    final controller = sell ? draft.sellPrice : draft.buyPrice;
+    if (controller.text.trim().isEmpty) {
+      if (sell) {
+        draft.sellPriceManual = false;
+      } else {
+        draft.buyPriceManual = false;
+      }
+      _recomputeFromBase();
+      return;
+    }
+    if (sell) {
+      draft.sellPriceManual = true;
+    } else {
+      draft.buyPriceManual = true;
+    }
+    setState(() {});
+  }
+
+  /// Harga satuan tambahan = harga dasar x isi satuan, untuk jual dan beli.
+  ///
+  /// Hanya kolom yang belum diubah manual yang ditimpa. Kolom manual
+  /// dipertahankan sampai pengguna mengosongkannya.
+  void _recomputeFromBase() {
+    if (_syncingPrices) return;
+    final base = _baseUnit;
+    if (base == null) return;
+    _syncingPrices = true;
+    try {
+      final baseSell = parseRupiah(base.sellPrice.text);
+      final baseBuy = parseRupiah(base.buyPrice.text);
+      for (final unit in _units) {
+        if (unit.isBaseUnit) continue;
+        final factor = int.tryParse(unit.conversionFactor.text.trim());
+        if (factor == null || factor <= 0) continue;
+        if (!unit.sellPriceManual) {
+          _setPriceText(
+            unit.sellPrice,
+            baseSell == null ? '' : groupRupiahDigits('${baseSell * factor}'),
+          );
+        }
+        if (!unit.buyPriceManual) {
+          _setPriceText(
+            unit.buyPrice,
+            baseBuy == null ? '' : groupRupiahDigits('${baseBuy * factor}'),
+          );
+        }
+      }
+    } finally {
+      _syncingPrices = false;
+    }
+    if (mounted) setState(() {});
+  }
+
+  void _setPriceText(TextEditingController controller, String text) {
+    if (controller.text == text) return;
+    controller.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+  }
+
+  _UnitDraft? get _baseUnit {
+    for (final unit in _units) {
+      if (unit.isBaseUnit) return unit;
+    }
+    return null;
+  }
 
   Future<void> _scanBarcodeForUnit(_UnitDraft draft) async {
     FocusScope.of(context).unfocus();
@@ -171,10 +275,15 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
             'Isi satuan wajib angka lebih dari 0.',
           );
         }
-        final priceText = draft.sellPrice.text.trim();
-        final price = priceText.isEmpty ? 0 : parseRupiah(priceText);
-        if (price == null) {
+        final sellText = draft.sellPrice.text.trim();
+        final sellPrice = sellText.isEmpty ? 0 : parseRupiah(sellText);
+        if (sellPrice == null) {
           throw const ProductServiceException('Harga jual wajib angka rupiah.');
+        }
+        final buyText = draft.buyPrice.text.trim();
+        final buyPrice = buyText.isEmpty ? 0 : parseRupiah(buyText);
+        if (buyPrice == null) {
+          throw const ProductServiceException('Harga beli wajib angka rupiah.');
         }
         units.add(
           ProductUnitInput(
@@ -183,42 +292,24 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
             barcode: draft.barcode.text,
             conversionFactor: draft.isBaseUnit ? 1 : conversion,
             isBaseUnit: draft.isBaseUnit,
-            sellPrice: price,
+            sellPrice: sellPrice,
+            buyPrice: buyPrice,
           ),
         );
       }
 
       final product = widget.product;
+      final ProductCatalogRow saved;
       if (product == null) {
-        final openingQtyText = _openingQty.text.trim();
-        final openingQty = openingQtyText.isEmpty
-            ? 0
-            : int.tryParse(openingQtyText);
-        if (openingQty == null || openingQty < 0) {
-          throw const ProductServiceException(
-            'Stok awal wajib angka 0 atau lebih.',
-          );
-        }
-        final openingTotalText = _openingTotalValue.text.trim();
-        final openingTotal = openingTotalText.isEmpty
-            ? 0
-            : parseRupiah(openingTotalText);
-        if (openingTotal == null) {
-          throw const ProductServiceException(
-            'Total modal wajib angka rupiah.',
-          );
-        }
-        widget.service.createProduct(
+        saved = widget.service.createProduct(
           CreateProductRequest(
             name: _name.text,
             category: _category.text,
             units: units,
-            openingQty: openingQty,
-            openingTotalValue: openingTotal,
           ),
         );
       } else {
-        widget.service.updateProduct(
+        saved = widget.service.updateProduct(
           product.id,
           UpdateProductRequest(
             name: _name.text,
@@ -229,6 +320,10 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
         );
       }
       if (!mounted) return;
+      if (widget.embedded) {
+        widget.onSaved?.call(saved);
+        return;
+      }
       Navigator.of(context).pop(true);
     } on DomainException catch (error) {
       if (!mounted) return;
@@ -297,11 +392,13 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
       conversionFactor: suggestion?.factor,
       isBaseUnit: false,
       sellPrice: 0,
+      buyPrice: 0,
     );
     setState(() {
       _units.add(draft);
       _attachDraft(draft);
     });
+    _recomputeFromBase();
   }
 
   void _removeUnit(int index) {
@@ -316,6 +413,10 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final content = _buildFormContent(context);
+    if (widget.embedded) {
+      return content;
+    }
     return DismissKeyboard(
       child: Scaffold(
         appBar: AppBar(
@@ -324,37 +425,41 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
         body: SafeArea(
           child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 880),
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final wide = constraints.maxWidth >= 860;
-                    final dataSection = _buildDataSection(context);
-                    final unitsSection = _buildUnitsSection(context);
-                    if (!wide) {
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          dataSection,
-                          const SizedBox(height: 16),
-                          unitsSection,
-                        ],
-                      );
-                    }
-                    return Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(child: dataSection),
-                        const SizedBox(width: 24),
-                        Expanded(child: unitsSection),
-                      ],
-                    );
-                  },
-                ),
-              ),
-            ),
+            child: content,
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFormContent(BuildContext context) {
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 880),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final wide = constraints.maxWidth >= 860;
+            final dataSection = _buildDataSection(context);
+            final unitsSection = _buildUnitsSection(context);
+            if (!wide) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  dataSection,
+                  const SizedBox(height: 16),
+                  unitsSection,
+                ],
+              );
+            }
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: dataSection),
+                const SizedBox(width: 24),
+                Expanded(child: unitsSection),
+              ],
+            );
+          },
         ),
       ),
     );
@@ -380,15 +485,15 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
         const SizedBox(height: 12),
         // Kategori masih satu tingkat. Kategori bertingkat
         // (induk -> sub-kategori) direncanakan lewat PR `schema_v3`.
-        TextField(
-          key: const Key('product-category'),
+        DynamicChoiceField(
+          fieldKey: const Key('product-category'),
+          addButtonKey: const Key('product-category-add'),
+          addFieldKey: const Key('product-category-new'),
+          addTitle: 'Tambah Kategori',
           controller: _category,
-          textCapitalization: TextCapitalization.words,
-          decoration: const InputDecoration(
-            labelText: 'Kategori (opsional)',
-            hintText: 'Contoh: Minuman',
-            border: OutlineInputBorder(),
-          ),
+          options: _categoryOptions,
+          labelText: 'Kategori (opsional)',
+          hintText: 'Contoh: Minuman',
         ),
         if (_isEditing) ...[
           const SizedBox(height: 8),
@@ -441,48 +546,6 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
               onScanBarcode: () => _scanBarcodeForUnit(_units[index]),
             ),
           ),
-        if (!_isEditing) ...[
-          const SizedBox(height: 8),
-          Text('Stok Awal (opsional)', style: theme.textTheme.titleMedium),
-          const SizedBox(height: 4),
-          Text(
-            'Isi bila produk sudah punya stok. Nilai modal dipakai untuk '
-            'menghitung laba, bukan harga jual.',
-            style: theme.textTheme.bodySmall,
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  key: const Key('opening-qty'),
-                  controller: _openingQty,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(
-                    labelText: 'Jumlah stok awal',
-                    hintText: '0',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: TextField(
-                  key: const Key('opening-total-value'),
-                  controller: _openingTotalValue,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: const [RupiahInputFormatter()],
-                  decoration: const InputDecoration(
-                    labelText: 'Total modal',
-                    hintText: '0',
-                    prefixText: 'Rp ',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
         if (_error != null) ...[
           const SizedBox(height: 12),
           Text(
@@ -685,30 +748,63 @@ class _UnitEditor extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 8),
-            if (draft.isBaseUnit)
+            if (draft.isBaseUnit) ...[
+              TextField(
+                key: Key('unit-buy-price-$index'),
+                controller: draft.buyPrice,
+                keyboardType: TextInputType.number,
+                inputFormatters: const [RupiahInputFormatter()],
+                decoration: const InputDecoration(
+                  labelText: 'Harga beli (opsional)',
+                  prefixText: 'Rp ',
+                  helperText: 'Boleh dikosongkan bila belum tahu modalnya.',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 8),
               TextField(
                 key: Key('unit-price-$index'),
                 controller: draft.sellPrice,
                 keyboardType: TextInputType.number,
                 inputFormatters: const [RupiahInputFormatter()],
                 decoration: const InputDecoration(
-                  labelText: 'Harga jual',
+                  labelText: 'Harga jual (opsional)',
                   prefixText: 'Rp ',
+                  helperText:
+                      'Boleh dikosongkan; isi nanti lewat restok atau ubah '
+                      'produk.',
                   border: OutlineInputBorder(),
                   isDense: true,
                 ),
-              )
-            else
+              ),
+            ] else ...[
+              TextField(
+                key: Key('unit-conversion-$index'),
+                controller: draft.conversionFactor,
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(
+                  labelText: 'Isi satuan',
+                  helperText: _conversionHelper,
+                  border: const OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 8),
               Row(
                 children: [
                   Expanded(
                     child: TextField(
-                      key: Key('unit-conversion-$index'),
-                      controller: draft.conversionFactor,
+                      key: Key('unit-buy-price-$index'),
+                      controller: draft.buyPrice,
                       keyboardType: TextInputType.number,
+                      inputFormatters: const [RupiahInputFormatter()],
                       decoration: InputDecoration(
-                        labelText: 'Isi satuan',
-                        helperText: _conversionHelper,
+                        labelText: 'Harga beli',
+                        prefixText: 'Rp ',
+                        helperText: draft.buyPriceManual
+                            ? 'Diisi manual'
+                            : 'Otomatis dari harga dasar',
                         border: const OutlineInputBorder(),
                         isDense: true,
                       ),
@@ -721,16 +817,20 @@ class _UnitEditor extends StatelessWidget {
                       controller: draft.sellPrice,
                       keyboardType: TextInputType.number,
                       inputFormatters: const [RupiahInputFormatter()],
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
                         labelText: 'Harga jual',
                         prefixText: 'Rp ',
-                        border: OutlineInputBorder(),
+                        helperText: draft.sellPriceManual
+                            ? 'Diisi manual'
+                            : 'Otomatis dari harga dasar',
+                        border: const OutlineInputBorder(),
                         isDense: true,
                       ),
                     ),
                   ),
                 ],
               ),
+            ],
           ],
         ),
       ),
@@ -746,19 +846,28 @@ class _UnitDraft {
     required int? conversionFactor,
     required this.isBaseUnit,
     required int sellPrice,
+    required int buyPrice,
   }) : key = UniqueKey(),
        name = TextEditingController(text: name),
        barcode = TextEditingController(text: barcode ?? ''),
        conversionFactor = TextEditingController(
          text: conversionFactor?.toString() ?? '',
        ),
-       sellPrice = TextEditingController(text: sellPrice.toString());
+       sellPrice = TextEditingController(
+         text: sellPrice == 0 ? '' : groupRupiahDigits('$sellPrice'),
+       ),
+       buyPrice = TextEditingController(
+         text: buyPrice == 0 ? '' : groupRupiahDigits('$buyPrice'),
+       ),
+       sellPriceManual = !isBaseUnit && sellPrice != 0,
+       buyPriceManual = !isBaseUnit && buyPrice != 0;
 
   factory _UnitDraft.base() => _UnitDraft(
     name: 'pcs',
     conversionFactor: 1,
     isBaseUnit: true,
     sellPrice: 0,
+    buyPrice: 0,
   );
 
   final String? id;
@@ -767,7 +876,13 @@ class _UnitDraft {
   final TextEditingController barcode;
   final TextEditingController conversionFactor;
   final TextEditingController sellPrice;
+  final TextEditingController buyPrice;
   final bool isBaseUnit;
+
+  /// True bila harga satuan ini pernah diubah manual; nilai manual tidak
+  /// ditimpa saat harga dasar berubah sampai kolomnya dikosongkan.
+  bool sellPriceManual;
+  bool buyPriceManual;
 
   /// Mendengarkan perubahan nama/isi satuan untuk teks bantuan langsung.
   void attach(VoidCallback listener) {
@@ -785,5 +900,6 @@ class _UnitDraft {
     barcode.dispose();
     conversionFactor.dispose();
     sellPrice.dispose();
+    buyPrice.dispose();
   }
 }

@@ -9,6 +9,7 @@ import 'package:kasir_app/core/db/migrations/v004_staff_roles.dart';
 import 'package:kasir_app/core/db/migrations/v005_sync_staging.dart';
 import 'package:kasir_app/core/db/migrations/v006_soft_delete.dart';
 import 'package:kasir_app/core/db/migrations/v007_purchases.dart';
+import 'package:kasir_app/core/db/migrations/v008_buy_price_and_draft.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 import '_support.dart';
@@ -26,7 +27,7 @@ void main() {
   tearDown(() => db.close());
 
   group('struktur skema', () {
-    test('1. 23 tabel ada dan semuanya STRICT', () {
+    test('1. 25 tabel ada dan semuanya STRICT', () {
       const expectedTables = {
         'products',
         'product_units',
@@ -51,6 +52,8 @@ void main() {
         'suppliers',
         'purchases',
         'purchase_items',
+        'restock_draft_meta',
+        'restock_draft_lines',
       };
       final rows = db.select(
         "SELECT name, sql FROM sqlite_master "
@@ -58,7 +61,7 @@ void main() {
       );
       final names = {for (final row in rows) row['name'] as String};
       expect(names, expectedTables);
-      expect(rows, hasLength(23));
+      expect(rows, hasLength(25));
       for (final row in rows) {
         expect(
           (row['sql'] as String).toUpperCase(),
@@ -138,7 +141,7 @@ void main() {
     });
 
     test(
-      '4. DDL v001-v007 identik dengan docs/schema_v2.sql',
+      '4. DDL v001-v008 identik dengan docs/schema_v2.sql',
       () {
         final file = File('docs/schema_v2.sql');
         expect(file.existsSync(), isTrue);
@@ -153,6 +156,7 @@ void main() {
           ...v005Statements,
           ...v006Statements,
           ...v007Statements,
+          ...v008Statements,
         ].map(normalizeSql).toList();
 
         expect(actual, hasLength(expected.length));

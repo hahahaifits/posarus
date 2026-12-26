@@ -371,7 +371,7 @@ class StoreSettingsService {
     final rows = selectQuery(
       db,
       'SELECT "key", value FROM settings WHERE "key" IN '
-      '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       const <Object?>[
         kSettingStoreName,
         kSettingStoreTimezone,
@@ -385,6 +385,15 @@ class StoreSettingsService {
         kSettingReceiptHeaderFields,
         kSettingReceiptMetaOrder,
         kSettingReceiptFooterFields,
+        kSettingReceiptLogo,
+        kSettingReceiptBlockOrder,
+        kSettingReceiptFontFamily,
+        kSettingReceiptFontSize,
+        kSettingReceiptBold,
+        kSettingReceiptItalic,
+        kSettingReceiptAlignment,
+        kSettingReceiptDivider,
+        kSettingReceiptSectionSpacing,
         kSettingDeviceId,
         kSettingLastBackupAt,
         kSettingLastBackupFile,
@@ -423,6 +432,15 @@ class StoreSettingsService {
         headerFields: values[kSettingReceiptHeaderFields],
         metaOrder: values[kSettingReceiptMetaOrder],
         footerFields: values[kSettingReceiptFooterFields],
+        logoBase64: values[kSettingReceiptLogo],
+        blockOrder: values[kSettingReceiptBlockOrder],
+        fontFamily: values[kSettingReceiptFontFamily],
+        fontSize: values[kSettingReceiptFontSize],
+        bold: values[kSettingReceiptBold],
+        italic: values[kSettingReceiptItalic],
+        alignment: values[kSettingReceiptAlignment],
+        dividerStyle: values[kSettingReceiptDivider],
+        sectionSpacing: values[kSettingReceiptSectionSpacing],
       ),
       deviceId: deviceId,
       schemaVersion: db.userVersion,
@@ -711,15 +729,41 @@ class StoreSettingsService {
         'Judul struk maksimal 40 karakter.',
       );
     }
+    final logo = template.logoBase64.trim();
+    if (logo.length > kReceiptLogoMaxLength) {
+      throw const SettingsValidationException(
+        'Logo struk terlalu besar. Pakai gambar di bawah 150 KB.',
+      );
+    }
     return template.copyWith(
       title: title,
+      logoBase64: logo,
       headerFields: List<ReceiptHeaderField>.unmodifiable(
         template.headerFields.toSet(),
       ),
       footerFields: List<ReceiptFooterField>.unmodifiable(
         template.footerFields.toSet(),
       ),
+      blockOrder: _normalizedBlocks(template.blockOrder),
+      fontSize: template.fontSize
+          .clamp(kReceiptMinFontSize, kReceiptMaxFontSize)
+          .toInt(),
+      sectionSpacing: template.sectionSpacing
+          .clamp(0, kReceiptMaxSectionSpacing)
+          .toInt(),
     );
+  }
+
+  /// Urutan blok unik dan lengkap; blok yang hilang ditaruh di akhir.
+  List<ReceiptBlock> _normalizedBlocks(List<ReceiptBlock> blocks) {
+    final unique = <ReceiptBlock>[];
+    for (final block in blocks) {
+      if (!unique.contains(block)) unique.add(block);
+    }
+    for (final block in kReceiptDefaultBlockOrder) {
+      if (!unique.contains(block)) unique.add(block);
+    }
+    return List<ReceiptBlock>.unmodifiable(unique);
   }
 
   /// Menyimpan kustomisasi tampilan struk (warna, judul, urutan baris).
@@ -795,6 +839,69 @@ class StoreSettingsService {
       ids: ids,
       key: kSettingReceiptFooterFields,
       value: template.footerFieldsValue,
+      updatedAt: updatedAt,
+    );
+    upsertSetting(
+      db,
+      ids: ids,
+      key: kSettingReceiptLogo,
+      value: template.logoBase64,
+      updatedAt: updatedAt,
+    );
+    upsertSetting(
+      db,
+      ids: ids,
+      key: kSettingReceiptBlockOrder,
+      value: template.blockOrderValue,
+      updatedAt: updatedAt,
+    );
+    upsertSetting(
+      db,
+      ids: ids,
+      key: kSettingReceiptFontFamily,
+      value: template.fontFamily.value,
+      updatedAt: updatedAt,
+    );
+    upsertSetting(
+      db,
+      ids: ids,
+      key: kSettingReceiptFontSize,
+      value: '${template.fontSize}',
+      updatedAt: updatedAt,
+    );
+    upsertSetting(
+      db,
+      ids: ids,
+      key: kSettingReceiptBold,
+      value: template.boldValue,
+      updatedAt: updatedAt,
+    );
+    upsertSetting(
+      db,
+      ids: ids,
+      key: kSettingReceiptItalic,
+      value: template.italicValue,
+      updatedAt: updatedAt,
+    );
+    upsertSetting(
+      db,
+      ids: ids,
+      key: kSettingReceiptAlignment,
+      value: template.alignment.value,
+      updatedAt: updatedAt,
+    );
+    upsertSetting(
+      db,
+      ids: ids,
+      key: kSettingReceiptDivider,
+      value: template.dividerStyle.value,
+      updatedAt: updatedAt,
+    );
+    upsertSetting(
+      db,
+      ids: ids,
+      key: kSettingReceiptSectionSpacing,
+      value: '${template.sectionSpacing}',
       updatedAt: updatedAt,
     );
   }

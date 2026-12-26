@@ -5,6 +5,7 @@
 /// (tata letak, warna, logo, dan catatan kaki ada di satu berkas ini).
 library;
 
+import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -57,6 +58,15 @@ final class ReceiptImageData {
     this.headerFields = kReceiptDefaultHeaderFields,
     this.metaOrder = ReceiptMetaOrder.invoiceFirst,
     this.footerFields = kReceiptDefaultFooterFields,
+    this.logoBase64 = '',
+    this.blockOrder = kReceiptDefaultBlockOrder,
+    this.fontFamily = ReceiptFontFamily.sans,
+    this.fontSize = 15,
+    this.bold = false,
+    this.italic = false,
+    this.alignment = ReceiptAlignment.left,
+    this.dividerStyle = ReceiptDividerStyle.line,
+    this.sectionSpacing = 12,
   });
 
   /// Nama toko; boleh kosong pada berkas `C&W` yang belum punya profil toko.
@@ -103,6 +113,56 @@ final class ReceiptImageData {
 
   /// Baris catatan kaki, berurutan dari atas.
   final List<ReceiptFooterField> footerFields;
+
+  /// Logo struk dalam bentuk base64 (PNG/JPEG); kosong berarti tanpa logo.
+  final String logoBase64;
+
+  /// Urutan blok tampilan struk.
+  final List<ReceiptBlock> blockOrder;
+
+  /// Keluarga huruf struk.
+  final ReceiptFontFamily fontFamily;
+
+  /// Ukuran huruf dasar struk dalam piksel.
+  final int fontSize;
+
+  /// True bila teks struk ditebalkan.
+  final bool bold;
+
+  /// True bila teks struk dimiringkan.
+  final bool italic;
+
+  /// Perataan teks struk.
+  final ReceiptAlignment alignment;
+
+  /// Gaya garis pemisah antar bagian.
+  final ReceiptDividerStyle dividerStyle;
+
+  /// Jarak antar bagian struk dalam piksel.
+  final int sectionSpacing;
+
+  /// True bila editor tampilan lanjutan pernah dipakai.
+  ///
+  /// Selama false, renderer memakai tata letak standar lama agar tampilan
+  /// struk tidak berubah sebelum pemilik menyentuh opsi lanjutan.
+  bool get isAdvancedCustomized =>
+      logoBase64.trim().isNotEmpty ||
+      !_sameBlockOrder(blockOrder) ||
+      fontFamily != ReceiptFontFamily.sans ||
+      fontSize != 15 ||
+      bold ||
+      italic ||
+      alignment != ReceiptAlignment.left ||
+      dividerStyle != ReceiptDividerStyle.line ||
+      sectionSpacing != 12;
+}
+
+bool _sameBlockOrder(List<ReceiptBlock> blocks) {
+  if (blocks.length != kReceiptDefaultBlockOrder.length) return false;
+  for (var index = 0; index < blocks.length; index++) {
+    if (blocks[index] != kReceiptDefaultBlockOrder[index]) return false;
+  }
+  return true;
 }
 
 /// Pembuat gambar struk; dapat diganti pada tes.
@@ -187,33 +247,53 @@ const TextStyle _footerStyle = TextStyle(
 ///
 /// Melempar [StateError] bila mesin Flutter gagal mengubah gambar menjadi PNG.
 Future<Uint8List> renderReceiptPng(ReceiptImageData data) async {
-  final height = _layoutReceipt(null, data);
-  final recorder = ui.PictureRecorder();
-  final canvas = ui.Canvas(recorder);
-  canvas.scale(kReceiptImageScale);
-  canvas.drawRect(
-    ui.Rect.fromLTWH(0, 0, kReceiptImageWidth, height),
-    ui.Paint()..color = _background,
-  );
-  _layoutReceipt(canvas, data);
-
-  final picture = recorder.endRecording();
+  final logo = await _decodeReceiptLogo(data.logoBase64);
   try {
-    final image = await picture.toImage(
-      (kReceiptImageWidth * kReceiptImageScale).round(),
-      (height * kReceiptImageScale).round(),
+    final height = _layoutReceipt(null, data, logo);
+    final recorder = ui.PictureRecorder();
+    final canvas = ui.Canvas(recorder);
+    canvas.scale(kReceiptImageScale);
+    canvas.drawRect(
+      ui.Rect.fromLTWH(0, 0, kReceiptImageWidth, height),
+      ui.Paint()..color = _background,
     );
+    _layoutReceipt(canvas, data, logo);
+
+    final picture = recorder.endRecording();
     try {
-      final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-      if (bytes == null) {
-        throw StateError('Gagal mengubah gambar struk menjadi PNG.');
+      final image = await picture.toImage(
+        (kReceiptImageWidth * kReceiptImageScale).round(),
+        (height * kReceiptImageScale).round(),
+      );
+      try {
+        final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+        if (bytes == null) {
+          throw StateError('Gagal mengubah gambar struk menjadi PNG.');
+        }
+        return bytes.buffer.asUint8List();
+      } finally {
+        image.dispose();
       }
-      return bytes.buffer.asUint8List();
     } finally {
-      image.dispose();
+      picture.dispose();
     }
   } finally {
-    picture.dispose();
+    logo?.dispose();
+  }
+}
+
+/// Membaca logo base64 dari `settings`; data rusak diabaikan (tanpa logo).
+Future<ui.Image?> _decodeReceiptLogo(String raw) async {
+  final text = raw.trim();
+  if (text.isEmpty) return null;
+  try {
+    final bytes = base64Decode(text);
+    final codec = await ui.instantiateImageCodec(bytes, targetWidth: 360);
+    final frame = await codec.getNextFrame();
+    codec.dispose();
+    return frame.image;
+  } catch (_) {
+    return null;
   }
 }
 
@@ -237,9 +317,18 @@ String receiptPngFileName(String invoiceNumber, {DateTime? now}) {
 ///
 /// [canvas] `null` berarti hanya mengukur tinggi tanpa melukis.
 ///
-/// Urutan tetap: garis aksen -> judul -> identitas toko (bisa diurutkan) ->
-/// nomor struk/kasir (bisa ditukar) -> item -> total -> catatan kaki.
-double _layoutReceipt(ui.Canvas? canvas, ReceiptImageData data) {
+/// Urutan standar tetap: garis aksen -> judul -> identitas toko (bisa
+/// diurutkan) -> nomor struk/kasir (bisa ditukar) -> item -> total -> catatan
+/// kaki. Bila pemilik memakai editor tampilan lanjutan, urutan blok, logo,
+/// huruf, perataan, garis, dan jarak mengikuti template.
+double _layoutReceipt(ui.Canvas? canvas, ReceiptImageData data, ui.Image? logo) {
+  if (!data.isAdvancedCustomized) {
+    return _layoutStandardReceipt(canvas, data);
+  }
+  return _layoutAdvancedReceipt(canvas, data, logo);
+}
+
+double _layoutStandardReceipt(ui.Canvas? canvas, ReceiptImageData data) {
   const contentWidth = kReceiptImageWidth - _margin * 2;
   final accent = ui.Color(data.accentColor);
   var y = 0.0;
@@ -380,6 +469,350 @@ double _layoutReceipt(ui.Canvas? canvas, ReceiptImageData data) {
   return (y + _margin).ceilToDouble();
 }
 
+/// Melukis struk dengan pengaturan tampilan lanjutan dari pemilik.
+///
+/// Nilai transaksi tetap dibaca apa adanya dari [data]; fungsi ini hanya
+/// mengatur posisi, huruf, garis, dan jarak.
+double _layoutAdvancedReceipt(
+  ui.Canvas? canvas,
+  ReceiptImageData data,
+  ui.Image? logo,
+) {
+  const contentWidth = kReceiptImageWidth - _margin * 2;
+  final accent = ui.Color(data.accentColor);
+  final scale = data.fontSize / 15.0;
+  final align = _textAlignOf(data.alignment);
+  final gap = data.sectionSpacing.toDouble();
+
+  TextStyle styled(TextStyle base) => base.copyWith(
+    fontFamily: data.fontFamily.family,
+    fontSize: (base.fontSize ?? 14) * scale,
+    fontStyle: data.italic ? ui.FontStyle.italic : base.fontStyle,
+    fontWeight: data.bold ? ui.FontWeight.w700 : base.fontWeight,
+  );
+
+  var y = 0.0;
+  if (canvas != null) {
+    canvas.drawRect(
+      const ui.Rect.fromLTWH(0, 0, kReceiptImageWidth, _accentHeight),
+      ui.Paint()..color = accent,
+    );
+  }
+  y += _accentHeight + 20;
+
+  if (logo != null) {
+    const maxWidth = 180.0;
+    const maxHeight = 90.0;
+    final sourceWidth = logo.width.toDouble();
+    final sourceHeight = logo.height.toDouble();
+    final widthRatio = sourceWidth > maxWidth ? maxWidth / sourceWidth : 1.0;
+    final heightRatio = sourceHeight > maxHeight ? maxHeight / sourceHeight : 1.0;
+    final ratio = widthRatio < heightRatio ? widthRatio : heightRatio;
+    final drawWidth = sourceWidth * ratio;
+    final drawHeight = sourceHeight * ratio;
+    if (canvas != null) {
+      canvas.drawImageRect(
+        logo,
+        ui.Rect.fromLTWH(0, 0, sourceWidth, sourceHeight),
+        ui.Rect.fromLTWH(
+          (kReceiptImageWidth - drawWidth) / 2,
+          y,
+          drawWidth,
+          drawHeight,
+        ),
+        ui.Paint()..filterQuality = ui.FilterQuality.high,
+      );
+    }
+    y += drawHeight + 14;
+  }
+
+  final titleText = data.title.trim();
+  if (titleText.isNotEmpty) {
+    final title = _text(
+      titleText,
+      styled(_titleStyle).copyWith(color: accent),
+      contentWidth,
+      ui.TextAlign.center,
+    );
+    _paintAligned(canvas, title, y, contentWidth, ui.TextAlign.center);
+    y += title.height + gap + 6;
+  }
+
+  for (var index = 0; index < data.blockOrder.length; index++) {
+    final block = data.blockOrder[index];
+    final start = y;
+    switch (block) {
+      case ReceiptBlock.header:
+        y = _advancedHeader(canvas, data, y, contentWidth, styled, align);
+      case ReceiptBlock.meta:
+        y = _advancedMeta(canvas, data, y, contentWidth, styled);
+      case ReceiptBlock.items:
+        y = _advancedItems(canvas, data, y, contentWidth, styled, align, gap);
+      case ReceiptBlock.totals:
+        y = _advancedTotals(canvas, data, y, contentWidth, styled);
+      case ReceiptBlock.footer:
+        y = _advancedFooter(canvas, data, y, contentWidth, styled, align);
+    }
+    if (y <= start) continue;
+    final hasLater = data.blockOrder
+        .skip(index + 1)
+        .any((later) => _blockHasContent(data, later));
+    if (hasLater) {
+      y = _advancedDivider(
+        canvas,
+        y + gap,
+        contentWidth,
+        data.dividerStyle,
+      );
+    }
+  }
+
+  return (y + _margin).ceilToDouble();
+}
+
+double _advancedHeader(
+  ui.Canvas? canvas,
+  ReceiptImageData data,
+  double y,
+  double contentWidth,
+  TextStyle Function(TextStyle) styled,
+  ui.TextAlign align,
+) {
+  for (final field in data.headerFields) {
+    final text = _headerFieldText(data, field);
+    if (text.isEmpty) continue;
+    final isStoreName = field == ReceiptHeaderField.storeName;
+    final painter = _text(
+      text,
+      styled(isStoreName ? _storeStyle : _metaStyle),
+      contentWidth,
+      align,
+    );
+    _paintAligned(canvas, painter, y, contentWidth, align);
+    y += painter.height + (isStoreName ? 6 : 2);
+  }
+  return y;
+}
+
+double _advancedMeta(
+  ui.Canvas? canvas,
+  ReceiptImageData data,
+  double y,
+  double contentWidth,
+  TextStyle Function(TextStyle) styled,
+) {
+  final invoiceText = data.invoiceNumber.trim();
+  final cashierText = data.cashierName?.trim() ?? '';
+
+  void paintInvoice() {
+    if (invoiceText.isEmpty) return;
+    final invoice = _text(invoiceText, styled(_invoiceStyle), contentWidth);
+    _paint(canvas, invoice, _margin, y);
+    y += invoice.height + 4;
+  }
+
+  void paintCashier() {
+    if (cashierText.isEmpty) return;
+    final cashier = _text('Kasir: $cashierText', styled(_metaStyle), contentWidth);
+    _paint(canvas, cashier, _margin, y);
+    y += cashier.height + 4;
+  }
+
+  switch (data.metaOrder) {
+    case ReceiptMetaOrder.invoiceFirst:
+      paintInvoice();
+      paintCashier();
+    case ReceiptMetaOrder.cashierFirst:
+      paintCashier();
+      paintInvoice();
+  }
+  return y;
+}
+
+double _advancedItems(
+  ui.Canvas? canvas,
+  ReceiptImageData data,
+  double y,
+  double contentWidth,
+  TextStyle Function(TextStyle) styled,
+  ui.TextAlign align,
+  double gap,
+) {
+  var cursor = y;
+  for (final line in data.lines) {
+    const totalWidth = 150.0;
+    final name = _text(
+      line.productName,
+      styled(_itemNameStyle),
+      contentWidth - totalWidth - 12,
+    );
+    final total = _text(
+      formatRupiah(line.lineTotal),
+      styled(_itemTotalStyle),
+      totalWidth,
+      ui.TextAlign.right,
+    );
+    final rowHeight = name.height > total.height ? name.height : total.height;
+    _paint(canvas, name, _margin, cursor);
+    _paint(canvas, total, _margin + contentWidth - totalWidth, cursor);
+    cursor += rowHeight + 2;
+    final meta = _text(
+      '${line.qty} ${line.unitName} x ${formatRupiah(line.unitPrice)}',
+      styled(_itemMetaStyle),
+      contentWidth,
+      align,
+    );
+    _paintAligned(canvas, meta, cursor, contentWidth, align);
+    cursor += meta.height + gap;
+  }
+  return cursor;
+}
+
+double _advancedTotals(
+  ui.Canvas? canvas,
+  ReceiptImageData data,
+  double y,
+  double contentWidth,
+  TextStyle Function(TextStyle) styled,
+) {
+  final amount = styled(_amountStyle);
+  final strong = styled(_amountStrongStyle);
+  var cursor = _amountRow(
+    canvas,
+    label: 'Total',
+    value: formatRupiah(data.totalAmount),
+    y: y,
+    contentWidth: contentWidth,
+    style: strong,
+  );
+  cursor = _amountRow(
+    canvas,
+    label: 'Dibayar',
+    value: formatRupiah(data.paidAmount),
+    y: cursor,
+    contentWidth: contentWidth,
+    style: amount,
+  );
+  cursor = _amountRow(
+    canvas,
+    label: 'Kembalian',
+    value: formatRupiah(data.changeAmount),
+    y: cursor,
+    contentWidth: contentWidth,
+    style: strong,
+  );
+  return cursor;
+}
+
+double _advancedFooter(
+  ui.Canvas? canvas,
+  ReceiptImageData data,
+  double y,
+  double contentWidth,
+  TextStyle Function(TextStyle) styled,
+  ui.TextAlign align,
+) {
+  var cursor = y;
+  for (final field in data.footerFields) {
+    final text = _footerFieldText(data, field);
+    if (text.isEmpty) continue;
+    final note = _text(text, styled(_footerStyle), contentWidth, align);
+    _paintAligned(canvas, note, cursor, contentWidth, align);
+    cursor += note.height + 8;
+  }
+  return cursor;
+}
+
+ui.TextAlign _textAlignOf(ReceiptAlignment alignment) => switch (alignment) {
+  ReceiptAlignment.left => ui.TextAlign.left,
+  ReceiptAlignment.center => ui.TextAlign.center,
+  ReceiptAlignment.right => ui.TextAlign.right,
+};
+
+bool _blockHasContent(ReceiptImageData data, ReceiptBlock block) {
+  switch (block) {
+    case ReceiptBlock.header:
+      return data.headerFields.any(
+        (field) => _headerFieldText(data, field).isNotEmpty,
+      );
+    case ReceiptBlock.meta:
+      return data.invoiceNumber.trim().isNotEmpty ||
+          (data.cashierName?.trim().isNotEmpty ?? false);
+    case ReceiptBlock.items:
+      return data.lines.isNotEmpty;
+    case ReceiptBlock.totals:
+      return true;
+    case ReceiptBlock.footer:
+      return data.footerFields.any(
+        (field) => _footerFieldText(data, field).isNotEmpty,
+      );
+  }
+}
+
+double _advancedDivider(
+  ui.Canvas? canvas,
+  double y,
+  double contentWidth,
+  ReceiptDividerStyle style,
+) {
+  switch (style) {
+    case ReceiptDividerStyle.none:
+      return y;
+    case ReceiptDividerStyle.line:
+      if (canvas != null) {
+        canvas.drawRect(
+          ui.Rect.fromLTWH(_margin, y, contentWidth, 1.2),
+          ui.Paint()..color = _lineColor,
+        );
+      }
+      return y + 20;
+    case ReceiptDividerStyle.dashed:
+      if (canvas != null) {
+        final paint = ui.Paint()..color = _lineColor;
+        const dashWidth = 8.0;
+        const dashGap = 6.0;
+        var x = _margin;
+        while (x < _margin + contentWidth) {
+          final width = (x + dashWidth > _margin + contentWidth)
+              ? _margin + contentWidth - x
+              : dashWidth;
+          canvas.drawRect(ui.Rect.fromLTWH(x, y, width, 1.2), paint);
+          x += dashWidth + dashGap;
+        }
+      }
+      return y + 20;
+    case ReceiptDividerStyle.double_:
+      if (canvas != null) {
+        final paint = ui.Paint()..color = _lineColor;
+        canvas.drawRect(
+          ui.Rect.fromLTWH(_margin, y, contentWidth, 1.2),
+          paint,
+        );
+        canvas.drawRect(
+          ui.Rect.fromLTWH(_margin, y + 4, contentWidth, 1.2),
+          paint,
+        );
+      }
+      return y + 24;
+  }
+}
+
+void _paintAligned(
+  ui.Canvas? canvas,
+  TextPainter painter,
+  double y,
+  double contentWidth,
+  ui.TextAlign align,
+) {
+  final x = switch (align) {
+    ui.TextAlign.center => _margin + (contentWidth - painter.width) / 2,
+    ui.TextAlign.right || ui.TextAlign.end =>
+      _margin + contentWidth - painter.width,
+    _ => _margin,
+  };
+  _paint(canvas, painter, x, y);
+}
+
 /// Teks satu baris identitas toko pada header.
 String _headerFieldText(ReceiptImageData data, ReceiptHeaderField field) {
   switch (field) {
@@ -449,10 +882,11 @@ double _amountRow(
   required double y,
   required double contentWidth,
   bool strong = false,
+  TextStyle? style,
 }) {
-  final style = strong ? _amountStrongStyle : _amountStyle;
-  final left = _text(label, style, contentWidth / 2);
-  final right = _text(value, style, contentWidth / 2, ui.TextAlign.right);
+  final textStyle = style ?? (strong ? _amountStrongStyle : _amountStyle);
+  final left = _text(label, textStyle, contentWidth / 2);
+  final right = _text(value, textStyle, contentWidth / 2, ui.TextAlign.right);
   _paint(canvas, left, _margin, y);
   _paint(canvas, right, _margin + contentWidth / 2, y);
   return y + (left.height > right.height ? left.height : right.height) + 6;

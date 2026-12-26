@@ -13,9 +13,10 @@ import 'v004_staff_roles.dart';
 import 'v005_sync_staging.dart';
 import 'v006_soft_delete.dart';
 import 'v007_purchases.dart';
+import 'v008_buy_price_and_draft.dart';
 
 /// Versi skema terbaru yang dikenal aplikasi ini.
-const int currentSchemaVersion = v007Version;
+const int currentSchemaVersion = v008Version;
 
 /// Menaikkan `PRAGMA user_version` dari versi saat ini ke
 /// [currentSchemaVersion].
@@ -118,6 +119,11 @@ void migrate(Database db) {
       ],
       setUserVersion: v007Version,
     );
+  }
+
+  if (from < v008Version) {
+    // Kolom opsional + tabel draf restok; tidak mengubah data lama.
+    _apply(db, v008Version, v008Statements);
   }
 
   if (db.userVersion != currentSchemaVersion) {

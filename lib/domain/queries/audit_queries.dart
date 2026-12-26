@@ -55,6 +55,7 @@ final class AuditLineRow {
     this.unitId,
     this.tempUnitId,
     this.unitName,
+    this.productName,
   });
 
   final int lineNo;
@@ -68,6 +69,9 @@ final class AuditLineRow {
   final String? tempUnitId;
   final String? unitName;
 
+  /// Nama barang resmi atau nama usulan; `null` bila tidak ditemukan.
+  final String? productName;
+
   /// Qty dalam satuan dasar.
   int get qtyBase => qty * conversionFactor;
 }
@@ -77,38 +81,62 @@ final class AuditEventRow {
   const AuditEventRow({
     required this.eventId,
     required this.deviceId,
+    required this.deviceCode,
     required this.eventType,
     required this.businessDate,
     required this.createdAt,
     required this.receivedAt,
     required this.warehouseId,
+    required this.warehouseName,
     required this.status,
     required this.lines,
     this.staffId,
+    this.staffName,
     this.invoiceNumber,
+    this.supplierName,
+    this.counterpartyWarehouseName,
     this.totalAmount,
     this.totalBayar,
     this.voidRefId,
+    this.voidInvoiceNumber,
     this.reason,
     this.rejectReason,
   });
 
   final String eventId;
   final String deviceId;
+
+  /// Kode perangkat (`KSR1`) pengganti UUID di layar.
+  final String deviceCode;
   final String eventType;
   final String businessDate;
   final String createdAt;
   final String receivedAt;
   final String warehouseId;
 
+  /// Nama gudang pengganti UUID; jatuh ke id bila baris gudang hilang.
+  final String warehouseName;
+
   /// `staged`, `quarantined`, `applied`, atau `rejected`.
   final String status;
   final List<AuditLineRow> lines;
   final String? staffId;
+
+  /// Nama staf pengganti UUID.
+  final String? staffName;
   final String? invoiceNumber;
+
+  /// Snapshot nama pemasok pada peristiwa restok.
+  final String? supplierName;
+
+  /// Nama gudang lawan untuk peristiwa transfer.
+  final String? counterpartyWarehouseName;
   final int? totalAmount;
   final int? totalBayar;
   final String? voidRefId;
+
+  /// Nomor invoice penjualan yang di-void, bukan UUID-nya.
+  final String? voidInvoiceNumber;
   final String? reason;
   final String? rejectReason;
 
@@ -140,6 +168,7 @@ final class AuditProductProposalRow {
   const AuditProductProposalRow({
     required this.id,
     required this.deviceId,
+    required this.deviceCode,
     required this.name,
     required this.eventId,
     required this.createdAt,
@@ -149,6 +178,9 @@ final class AuditProductProposalRow {
 
   final String id;
   final String deviceId;
+
+  /// Kode perangkat pengganti UUID di layar.
+  final String deviceCode;
   final String name;
   final String eventId;
   final String createdAt;
@@ -246,17 +278,32 @@ AuditDayRow _dayRow(
 }
 
 /// Peristiwa satu hari kerja, termasuk yang sudah diproses (jejak audit).
+///
+/// UUID perangkat, gudang, staf, dan penjualan yang di-void diselesaikan di
+/// sini supaya layar hanya menampilkan kode/nama yang bisa dibaca pengguna.
 List<AuditEventRow> listAuditEvents(
   Database db, {
   required String businessDate,
 }) {
   final headers = selectQuery(
     db,
-    'SELECT event_id, device_id, event_type, business_date, created_at, '
-    'received_at, warehouse_id, staff_id, invoice_number, total_amount, '
-    'total_bayar, void_ref_id, reason, status, reject_reason '
-    'FROM staging_events WHERE business_date = ? '
-    'ORDER BY created_at, event_type, event_id',
+    'SELECT e.event_id, e.device_id, e.event_type, e.business_date, '
+    'e.created_at, e.received_at, e.warehouse_id, e.staff_id, '
+    'e.invoice_number, e.total_amount, e.total_bayar, e.void_ref_id, '
+    'e.reason, e.status, e.reject_reason, e.supplier_name, '
+    'pd.device_code AS device_code, '
+    'w.name AS warehouse_name, '
+    'cw.name AS counterparty_warehouse_name, '
+    'su.name AS staff_name, '
+    'v.invoice_number AS void_invoice_number '
+    'FROM staging_events e '
+    'LEFT JOIN paired_devices pd ON pd.id = e.device_id '
+    'LEFT JOIN warehouses w ON w.id = e.warehouse_id '
+    'LEFT JOIN warehouses cw ON cw.id = e.counterparty_warehouse_id '
+    'LEFT JOIN staff_users su ON su.id = e.staff_id '
+    'LEFT JOIN staging_events v ON v.event_id = e.void_ref_id '
+    'WHERE e.business_date = ? '
+    'ORDER BY e.created_at, e.event_type, e.event_id',
     [businessDate],
   );
   return [
@@ -264,17 +311,27 @@ List<AuditEventRow> listAuditEvents(
       AuditEventRow(
         eventId: row['event_id'] as String,
         deviceId: row['device_id'] as String,
+        deviceCode:
+            (row['device_code'] as String?) ??
+            (row['device_id'] as String),
         eventType: row['event_type'] as String,
         businessDate: row['business_date'] as String,
         createdAt: row['created_at'] as String,
         receivedAt: row['received_at'] as String,
         warehouseId: row['warehouse_id'] as String,
+        warehouseName:
+            (row['warehouse_name'] as String?) ??
+            (row['warehouse_id'] as String),
         status: row['status'] as String,
         staffId: row['staff_id'] as String?,
+        staffName: row['staff_name'] as String?,
         invoiceNumber: row['invoice_number'] as String?,
+        supplierName: row['supplier_name'] as String?,
+        counterpartyWarehouseName: row['counterparty_warehouse_name'] as String?,
         totalAmount: row['total_amount'] as int?,
         totalBayar: row['total_bayar'] as int?,
         voidRefId: row['void_ref_id'] as String?,
+        voidInvoiceNumber: row['void_invoice_number'] as String?,
         reason: row['reason'] as String?,
         rejectReason: row['reject_reason'] as String?,
         lines: _eventLines(db, row['event_id'] as String),
@@ -285,9 +342,13 @@ List<AuditEventRow> listAuditEvents(
 List<AuditLineRow> _eventLines(Database db, String eventId) {
   final rows = selectQuery(
     db,
-    'SELECT line_no, product_id, temp_product_id, unit_id, temp_unit_id, '
-    'unit_name, conversion_factor, qty, unit_price, line_total '
-    'FROM staging_event_lines WHERE event_id = ? ORDER BY line_no',
+    'SELECT l.line_no, l.product_id, l.temp_product_id, l.unit_id, '
+    'l.temp_unit_id, l.unit_name, l.conversion_factor, l.qty, l.unit_price, '
+    'l.line_total, COALESCE(p.name, sp.name) AS product_name '
+    'FROM staging_event_lines l '
+    'LEFT JOIN products p ON p.id = l.product_id '
+    'LEFT JOIN staging_products sp ON sp.id = l.temp_product_id '
+    'WHERE l.event_id = ? ORDER BY l.line_no',
     [eventId],
   );
   return [
@@ -303,6 +364,7 @@ List<AuditLineRow> _eventLines(Database db, String eventId) {
         unitId: row['unit_id'] as String?,
         tempUnitId: row['temp_unit_id'] as String?,
         unitName: row['unit_name'] as String?,
+        productName: row['product_name'] as String?,
       ),
   ];
 }
@@ -314,10 +376,13 @@ List<AuditProductProposalRow> listAuditProductProposals(
 }) {
   final rows = selectQuery(
     db,
-    'SELECT id, device_id, name, category, event_id, created_at '
-    'FROM staging_products WHERE status = ?'
-    '${businessDate == null ? '' : ' AND substr(created_at, 1, 10) = ?'} '
-    'ORDER BY created_at, id',
+    'SELECT sp.id, sp.device_id, sp.name, sp.category, sp.event_id, '
+    'sp.created_at, pd.device_code AS device_code '
+    'FROM staging_products sp '
+    'LEFT JOIN paired_devices pd ON pd.id = sp.device_id '
+    'WHERE sp.status = ?'
+    '${businessDate == null ? '' : ' AND substr(sp.created_at, 1, 10) = ?'} '
+    'ORDER BY sp.created_at, sp.id',
     ['pending', ?businessDate],
   );
   return [
@@ -325,6 +390,8 @@ List<AuditProductProposalRow> listAuditProductProposals(
       AuditProductProposalRow(
         id: row['id'] as String,
         deviceId: row['device_id'] as String,
+        deviceCode:
+            (row['device_code'] as String?) ?? (row['device_id'] as String),
         name: row['name'] as String,
         category: row['category'] as String?,
         eventId: row['event_id'] as String,

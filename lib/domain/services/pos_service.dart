@@ -89,9 +89,18 @@ class PosService {
   }
 
   /// Transaksi terbaru untuk daftar riwayat.
-  List<PosTransactionRow> recentTransactions({int limit = 20}) {
+  List<PosTransactionRow> recentTransactions({
+    int limit = 50,
+    int offset = 0,
+  }) {
     requireCapability(session, Capability.sell);
-    return listPosTransactions(_db, limit: limit);
+    return listPosTransactions(_db, limit: limit, offset: offset);
+  }
+
+  /// Jumlah seluruh transaksi untuk paginasi riwayat.
+  int transactionCount() {
+    requireCapability(session, Capability.sell);
+    return countPosTransactions(_db);
   }
 
   /// Item satu transaksi untuk struk.

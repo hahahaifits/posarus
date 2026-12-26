@@ -725,14 +725,7 @@ class _AuditScreenState extends State<AuditScreen> {
                 if (day != null) ...[
                   const SizedBox(height: 12),
                   _buildSummaryCard(context, day),
-                ],
-                if (_controller.proposals.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  _buildProposalsCard(context),
-                ],
-                if (_controller.events.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  _buildEventsCard(context),
+                  _buildAuditGroups(context),
                 ],
                 if (day != null) ...[
                   const SizedBox(height: 12),
@@ -1017,114 +1010,263 @@ class _AuditScreenState extends State<AuditScreen> {
     );
   }
 
-  Widget _buildProposalsCard(BuildContext context) {
+  /// Kelompok lipat Gudang/Kasir berisi peristiwa hari terpilih.
+  ///
+  /// Gudang dibagi menjadi **Barang Baru** (usulan barang) dan **Barang Masuk
+  /// per Supplier**; Kasir dibagi menjadi **Tanggal** lalu **Jam/Shift**.
+  /// Semua kelompok tertutup sejak awal; ketuk untuk membuka dan pakai
+  /// **Muat lagi** (5 baris per halaman) supaya daftar panjang tetap ringkas.
+  Widget _buildAuditGroups(BuildContext context) {
     final theme = Theme.of(context);
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Usulan barang baru', style: theme.textTheme.titleMedium),
-            const SizedBox(height: 8),
-            for (final proposal in _controller.proposals)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '${proposal.name}'
-                      '${proposal.category == null ? '' : ' • ${proposal.category}'}',
-                      style: theme.textTheme.titleSmall,
+    final events = _controller.events;
+    final proposals = _controller.proposals;
+    final purchases = [
+      for (final event in events)
+        if (event.eventType == 'purchase') event,
+    ];
+    final sales = [
+      for (final event in events)
+        if (event.eventType == 'sale' || event.eventType == 'void_sale') event,
+    ];
+    final others = [
+      for (final event in events)
+        if (event.eventType == 'adjustment' || event.eventType == 'transfer')
+          event,
+    ];
+
+    final suppliers = <String, List<AuditEventRow>>{};
+    for (final event in purchases) {
+      final name = (event.supplierName ?? '').trim();
+      suppliers
+          .putIfAbsent(name.isEmpty ? 'Tanpa pemasok' : name, () => [])
+          .add(event);
+    }
+    final supplierNames = suppliers.keys.toList()
+      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+
+    final hours = <String, List<AuditEventRow>>{};
+    for (final event in sales) {
+      hours.putIfAbsent(_hourLabel(event.createdAt), () => []).add(event);
+    }
+    final hourLabels = hours.keys.toList()..sort();
+
+    final gudangTotal = proposals.length + purchases.length + others.length;
+    if (gudangTotal == 0 && sales.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    final day = _controller.selectedDay;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 12),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('Gudang', style: theme.textTheme.titleMedium),
+                const SizedBox(height: 8),
+                if (gudangTotal == 0)
+                  Text(
+                    'Tidak ada peristiwa gudang pada hari ini.',
+                    key: const Key('audit-group-gudang-empty'),
+                    style: theme.textTheme.bodySmall,
+                  )
+                else ...[
+                  _AuditGroup(
+                    id: 'barang-baru',
+                    title: 'Barang Baru',
+                    total: proposals.length,
+                    emptyLabel: 'Tidak ada usulan barang baru.',
+                    builder: (limit) => _buildProposalList(proposals, limit),
+                  ),
+                  for (var index = 0; index < supplierNames.length; index++)
+                    _AuditGroup(
+                      id:
+                          'pemasok-${_groupSlug(supplierNames[index])}-$index',
+                      title: 'Barang Masuk • ${supplierNames[index]}',
+                      total: suppliers[supplierNames[index]]!.length,
+                      emptyLabel: 'Tidak ada barang masuk.',
+                      builder: (limit) => _buildEventList(
+                        suppliers[supplierNames[index]]!,
+                        limit,
+                      ),
                     ),
-                    Text(
-                      'Dari ${proposal.deviceId} • '
-                      '${proposal.units.map((unit) => '${unit.name} ×${unit.conversionFactor}').join(', ')}',
-                      style: theme.textTheme.bodySmall,
+                  if (others.isNotEmpty)
+                    _AuditGroup(
+                      id: 'penyesuaian',
+                      title: 'Penyesuaian & Transfer',
+                      total: others.length,
+                      emptyLabel: 'Tidak ada penyesuaian.',
+                      builder: (limit) => _buildEventList(others, limit),
                     ),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 8,
+                ],
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('Kasir', style: theme.textTheme.titleMedium),
+                const SizedBox(height: 8),
+                if (sales.isEmpty)
+                  Text(
+                    'Tidak ada penjualan pada hari ini.',
+                    key: const Key('audit-group-kasir-empty'),
+                    style: theme.textTheme.bodySmall,
+                  )
+                else
+                  _AuditGroup(
+                    id: 'tanggal-${day ?? 'hari'}',
+                    title: day == null
+                        ? 'Tanggal'
+                        : 'Tanggal ${_dayLabel(day)}',
+                    total: sales.length,
+                    emptyLabel: 'Tidak ada penjualan.',
+                    paged: false,
+                    initiallyExpanded: true,
+                    builder: (limit) => Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        ChoiceChip(
-                          label: const Text('Konfirmasi'),
-                          selected:
-                              _decisionKind(proposal) ==
-                              AuditProductDecisionKind.confirm,
-                          onSelected: (_) => _decideProposal(
-                            proposal,
-                            AuditProductDecisionKind.confirm,
+                        for (final label in hourLabels)
+                          _AuditGroup(
+                            id: 'jam-${_groupSlug(label)}',
+                            title: 'Jam $label',
+                            total: hours[label]!.length,
+                            emptyLabel: 'Tidak ada penjualan pada jam ini.',
+                            builder: (slots) => Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                for (final event in _take(
+                                  hours[label]!,
+                                  slots,
+                                ))
+                                  _eventTile(event),
+                              ],
+                            ),
                           ),
-                        ),
-                        ChoiceChip(
-                          label: const Text('Gabungkan'),
-                          selected:
-                              _decisionKind(proposal) ==
-                              AuditProductDecisionKind.merge,
-                          onSelected: (_) => _decideProposal(
-                            proposal,
-                            AuditProductDecisionKind.merge,
-                          ),
-                        ),
-                        ChoiceChip(
-                          label: const Text('Tolak'),
-                          selected:
-                              _decisionKind(proposal) ==
-                              AuditProductDecisionKind.reject,
-                          onSelected: (_) => _decideProposal(
-                            proposal,
-                            AuditProductDecisionKind.reject,
-                          ),
-                        ),
                       ],
                     ),
-                  ],
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  List<T> _take<T>(List<T> rows, int limit) =>
+      rows.length <= limit ? rows : rows.sublist(0, limit);
+
+  Widget _buildProposalList(
+    List<AuditProductProposalRow> proposals,
+    int limit,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final proposal in _take(proposals, limit))
+          _proposalTile(proposal),
+      ],
+    );
+  }
+
+  Widget _buildEventList(List<AuditEventRow> events, int limit) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final event in _take(events, limit)) _eventTile(event),
+      ],
+    );
+  }
+
+  Widget _proposalTile(AuditProductProposalRow proposal) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        key: Key('audit-proposal-${proposal.id}'),
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '${proposal.name}'
+            '${proposal.category == null ? '' : ' • ${proposal.category}'}',
+            style: theme.textTheme.titleSmall,
+          ),
+          Text(
+            'Dari ${proposal.deviceCode} • '
+            '${proposal.units.map((unit) => '${unit.name} ×${unit.conversionFactor}').join(', ')}',
+            style: theme.textTheme.bodySmall,
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            children: [
+              ChoiceChip(
+                label: const Text('Konfirmasi'),
+                selected:
+                    _decisionKind(proposal) ==
+                    AuditProductDecisionKind.confirm,
+                onSelected: (_) => _decideProposal(
+                  proposal,
+                  AuditProductDecisionKind.confirm,
                 ),
               ),
-          ],
-        ),
+              ChoiceChip(
+                label: const Text('Gabungkan'),
+                selected:
+                    _decisionKind(proposal) == AuditProductDecisionKind.merge,
+                onSelected: (_) => _decideProposal(
+                  proposal,
+                  AuditProductDecisionKind.merge,
+                ),
+              ),
+              ChoiceChip(
+                label: const Text('Tolak'),
+                selected:
+                    _decisionKind(proposal) == AuditProductDecisionKind.reject,
+                onSelected: (_) => _decideProposal(
+                  proposal,
+                  AuditProductDecisionKind.reject,
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
+    );
+  }
+
+  Widget _eventTile(AuditEventRow event) {
+    return _EventTile(
+      event: event,
+      rejectedReason: _controller.rejectionReasonFor(event.eventId),
+      releaseQuarantine: _controller.isQuarantineReleased(event.eventId),
+      onReject: () async {
+        final reason = await _askReason(
+          'Tolak peristiwa ${_eventTitle(event)}',
+        );
+        if (reason != null) {
+          _controller.rejectEvent(event.eventId, reason: reason);
+        }
+      },
+      onClearReject: () => _controller.clearEventRejection(event.eventId),
+      onRelease: () => _controller.releaseQuarantine(event.eventId),
+      onUnrelease: () => _controller.unreleaseQuarantine(event.eventId),
     );
   }
 
   AuditProductDecisionKind? _decisionKind(AuditProductProposalRow proposal) =>
       _controller.decisionFor(proposal.id)?.kind;
-
-  Widget _buildEventsCard(BuildContext context) {
-    final theme = Theme.of(context);
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Peristiwa karantina', style: theme.textTheme.titleMedium),
-            const SizedBox(height: 8),
-            for (final event in _controller.events)
-              _EventTile(
-                event: event,
-                rejectedReason: _controller.rejectionReasonFor(event.eventId),
-                releaseQuarantine: _controller.isQuarantineReleased(event.eventId),
-                onReject: () async {
-                  final reason = await _askReason(
-                    'Tolak peristiwa ${_eventTitle(event)}',
-                  );
-                  if (reason != null) {
-                    _controller.rejectEvent(event.eventId, reason: reason);
-                  }
-                },
-                onClearReject: () =>
-                    _controller.clearEventRejection(event.eventId),
-                onRelease: () => _controller.releaseQuarantine(event.eventId),
-                onUnrelease: () =>
-                    _controller.unreleaseQuarantine(event.eventId),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
 
   Widget _buildCloseCard(BuildContext context, AuditDayRow day) {
     final theme = Theme.of(context);
@@ -1175,11 +1317,82 @@ String _dayLabel(String isoDay) {
 String _deviceRoleLabel(String role) =>
     role == 'warehouse' ? 'Gudang' : 'Kasir';
 
-String _eventTitle(AuditEventRow event) {
-  if (event.invoiceNumber != null) {
-    return '${event.eventType} ${event.invoiceNumber}';
+/// Label jenis peristiwa yang dibaca pengguna (bukan nama teknis).
+String _eventTypeLabel(String eventType) {
+  switch (eventType) {
+    case 'sale':
+      return 'Penjualan';
+    case 'purchase':
+      return 'Restok';
+    case 'void_sale':
+      return 'Void Penjualan';
+    case 'adjustment':
+      return 'Penyesuaian';
+    case 'transfer':
+      return 'Transfer';
+    default:
+      return eventType;
   }
-  return '${event.eventType} ${event.eventId.substring(0, 8)}';
+}
+
+/// Label status baris karantina.
+String _statusLabel(String status) {
+  switch (status) {
+    case 'staged':
+      return 'Menunggu Tinjauan';
+    case 'quarantined':
+      return 'Karantina';
+    case 'applied':
+      return 'Sudah Closing';
+    case 'rejected':
+      return 'Ditolak';
+    case 'approved':
+      return 'Disetujui';
+    default:
+      return status;
+  }
+}
+
+/// Jam peristiwa sebagai label kelompok `08:00 - 08:59`.
+String _hourLabel(String iso) {
+  if (iso.length < 13) return iso;
+  final hour = iso.substring(11, 13);
+  final next = (int.tryParse(hour) ?? 0) + 1;
+  final end = next.toString().padLeft(2, '0');
+  return '$hour:00 - $end:59';
+}
+
+/// Id kelompok stabil dari teks bebas (huruf kecil, hanya huruf/angka).
+String _groupSlug(String text) {
+  final lower = text.toLowerCase();
+  final buffer = StringBuffer();
+  for (final rune in lower.runes) {
+    if ((rune >= 97 && rune <= 122) || (rune >= 48 && rune <= 57)) {
+      buffer.write(String.fromCharCode(rune));
+    }
+  }
+  return buffer.isEmpty ? 'lain' : buffer.toString();
+}
+
+String _eventTitle(AuditEventRow event) {
+  final type = _eventTypeLabel(event.eventType);
+  if (event.invoiceNumber != null) {
+    return '$type ${event.invoiceNumber}';
+  }
+  final supplier = (event.supplierName ?? '').trim();
+  if (event.eventType == 'purchase' && supplier.isNotEmpty) {
+    return '$type • $supplier';
+  }
+  return type;
+}
+
+/// Baris item yang dibaca pengguna: nama, qty satuan, harga, dan total.
+String _lineLabel(AuditLineRow line) {
+  final name = line.productName ?? 'Barang tidak dikenal';
+  final unit = (line.unitName ?? '').trim();
+  final qty = unit.isEmpty ? '${line.qty}' : '${line.qty} $unit';
+  return '$name $qty × ${formatRupiah(line.unitPrice)} = '
+      '${formatRupiah(line.lineTotal)}';
 }
 
 class _EventTile extends StatelessWidget {
@@ -1205,6 +1418,14 @@ class _EventTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final canDecide = event.needsDecision;
+    final details = <String>[
+      'Gudang: ${event.warehouseName}',
+      if (event.counterpartyWarehouseName != null)
+        'tujuan: ${event.counterpartyWarehouseName}',
+      if (event.staffName != null) 'Staf: ${event.staffName}',
+      'Perangkat: ${event.deviceCode}',
+      _shortTime(event.createdAt),
+    ];
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(10),
@@ -1223,24 +1444,39 @@ class _EventTile extends StatelessWidget {
               Chip(
                 visualDensity: VisualDensity.compact,
                 label: Text(
-                  releaseQuarantine ? 'rilis' : event.status,
+                  releaseQuarantine
+                      ? 'Rilis (disetujui)'
+                      : _statusLabel(event.status),
                 ),
               ),
             ],
           ),
           Text(
-            '${event.deviceId} • ${event.warehouseId} • '
-            '${_shortTime(event.createdAt)}',
+            details.join(' • '),
             style: theme.textTheme.bodySmall,
           ),
+          if (event.voidInvoiceNumber != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(
+                'Void dari ${event.voidInvoiceNumber}',
+                style: theme.textTheme.bodySmall,
+              ),
+            ),
           for (final line in event.lines)
             Padding(
               padding: const EdgeInsets.only(top: 2),
               child: Text(
-                '${line.productId ?? line.tempProductId ?? '?'} '
-                '${line.unitName ?? ''} ${line.qty} × '
-                '${formatRupiah(line.unitPrice)} = '
-                '${formatRupiah(line.lineTotal)}',
+                _lineLabel(line),
+                style: theme.textTheme.bodySmall,
+              ),
+            ),
+          if (event.supplierName != null &&
+              event.eventType == 'purchase')
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(
+                'Pemasok: ${event.supplierName}',
                 style: theme.textTheme.bodySmall,
               ),
             ),
@@ -1257,6 +1493,22 @@ class _EventTile extends StatelessWidget {
               padding: const EdgeInsets.only(top: 2),
               child: Text(
                 'Nota ${formatRupiah(event.totalBayar!)}',
+                style: theme.textTheme.bodySmall,
+              ),
+            ),
+          if (event.reason != null && event.eventType != 'void_sale')
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(
+                'Catatan: ${event.reason}',
+                style: theme.textTheme.bodySmall,
+              ),
+            ),
+          if (event.reason != null && event.eventType == 'void_sale')
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(
+                'Alasan void: ${event.reason}',
                 style: theme.textTheme.bodySmall,
               ),
             ),
@@ -1301,6 +1553,116 @@ class _EventTile extends StatelessWidget {
               ],
             ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Kelompok lipat dengan tombol **Muat lagi** untuk daftar panjang.
+class _AuditGroup extends StatefulWidget {
+  const _AuditGroup({
+    required this.id,
+    required this.title,
+    required this.total,
+    required this.emptyLabel,
+    required this.builder,
+    this.paged = true,
+    this.initiallyExpanded = false,
+  });
+
+  final String id;
+  final String title;
+  final int total;
+  final String emptyLabel;
+  final Widget Function(int limit) builder;
+
+  /// `false` untuk kelompok pembungkus yang isinya sub-kelompok.
+  final bool paged;
+
+  /// Kelompok dibuka saat diketuk; hanya pembungkus Tanggal yang terbuka
+  /// sejak awal supaya sub-kelompok jam tetap ringkas.
+  final bool initiallyExpanded;
+
+  @override
+  State<_AuditGroup> createState() => _AuditGroupState();
+}
+
+class _AuditGroupState extends State<_AuditGroup> {
+  /// Baris per kelompok sebelum tombol **Muat lagi** muncul.
+  static const int _pageSize = 5;
+
+  late bool _open = widget.initiallyExpanded;
+  int _limit = _pageSize;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      decoration: BoxDecoration(
+        border: Border.all(color: theme.colorScheme.outlineVariant),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InkWell(
+            key: Key('audit-group-${widget.id}-toggle'),
+            onTap: () => setState(() => _open = !_open),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+              child: Row(
+                children: [
+                  Icon(
+                    _open ? Icons.expand_less : Icons.expand_more,
+                    size: 20,
+                  ),
+                  const SizedBox(width: 4),
+                  Expanded(
+                    child: Text(
+                      widget.title,
+                      style: theme.textTheme.titleSmall,
+                    ),
+                  ),
+                  Chip(
+                    key: Key('audit-group-${widget.id}-count'),
+                    visualDensity: VisualDensity.compact,
+                    label: Text('${widget.total}'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (_open)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+              child: widget.total == 0
+                  ? Text(
+                      widget.emptyLabel,
+                      key: Key('audit-group-${widget.id}-empty'),
+                      style: theme.textTheme.bodySmall,
+                    )
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        widget.builder(_limit),
+                        if (widget.paged && widget.total > _limit)
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: TextButton(
+                              key: Key('audit-group-${widget.id}-more'),
+                              onPressed: () => setState(
+                                () => _limit += _pageSize,
+                              ),
+                              child: Text(
+                                'Muat lagi (${widget.total - _limit})',
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+            ),
         ],
       ),
     );

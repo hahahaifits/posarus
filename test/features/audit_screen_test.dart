@@ -88,17 +88,9 @@ void main() {
     deleteTestDirectory(directory);
   });
 
-  void stageSale() {
+  void stageSaleAt(int index) {
     final db = session.database;
     final staffId = session.adminStaffId!;
-    db.execute(
-      'INSERT INTO paired_devices (id, device_code, label, allowed_role, '
-      'warehouse_id, sign_algo, sign_public_key, pairing_secret, paired_at, '
-      'revoked_at, last_event_at, created_at, updated_at) '
-      "VALUES ('dev-ksr', 'KSR1', 'Kasir', 'cashier', ?, 'ed25519', ?, ?, ?, "
-      'NULL, NULL, ?, ?)',
-      [warehouseId, 'a' * 64, 'a' * 64, _t, _t, _t],
-    );
     stageEvent(
       db,
       StageEventRequest(
@@ -110,7 +102,7 @@ void main() {
         warehouseId: warehouseId,
         payloadSha256: 'a' * 64,
         staffId: staffId,
-        invoiceNumber: 'KSR1-261220-0001',
+        invoiceNumber: 'KSR1-261220-000$index',
         paymentMethod: 'cash',
         totalAmount: 10000,
         paidAmount: 10000,
@@ -121,6 +113,59 @@ void main() {
             conversionFactor: 1,
             qty: 2,
             unitPrice: 5000,
+            productId: productId,
+            unitId: unitId,
+          ),
+        ],
+      ),
+      clock: clock,
+    );
+  }
+
+  void stageSale() {
+    final db = session.database;
+    db.execute(
+      'INSERT INTO paired_devices (id, device_code, label, allowed_role, '
+      'warehouse_id, sign_algo, sign_public_key, pairing_secret, paired_at, '
+      'revoked_at, last_event_at, created_at, updated_at) '
+      "VALUES ('dev-ksr', 'KSR1', 'Kasir', 'cashier', ?, 'ed25519', ?, ?, ?, "
+      'NULL, NULL, ?, ?)',
+      [warehouseId, 'a' * 64, 'a' * 64, _t, _t, _t],
+    );
+    stageSaleAt(1);
+  }
+
+  void stagePurchase({
+    required String supplier,
+    required String createdAt,
+  }) {
+    session.database.execute(
+      'INSERT INTO paired_devices (id, device_code, label, allowed_role, '
+      'warehouse_id, sign_algo, sign_public_key, pairing_secret, paired_at, '
+      'revoked_at, last_event_at, created_at, updated_at) '
+      "VALUES ('dev-gdg', 'GDG1', 'Gudang', 'warehouse', ?, 'ed25519', ?, ?, "
+      '?, NULL, NULL, ?, ?)',
+      [warehouseId, 'c' * 64, 'c' * 64, _t, _t, _t],
+    );
+    stageEvent(
+      session.database,
+      StageEventRequest(
+        eventId: UuidV7Generator(clock: clock).nextId(),
+        deviceId: 'dev-gdg',
+        eventType: 'purchase',
+        businessDate: _day,
+        createdAt: createdAt,
+        warehouseId: warehouseId,
+        payloadSha256: 'b' * 64,
+        staffId: session.adminStaffId,
+        supplierName: supplier,
+        totalBayar: 40000,
+        lines: [
+          StageLineInput(
+            lineNo: 1,
+            conversionFactor: 1,
+            qty: 10,
+            unitPrice: 4000,
             productId: productId,
             unitId: unitId,
           ),
@@ -153,6 +198,10 @@ void main() {
 
     expect(find.textContaining('Hari kerja 20/12/2026'), findsOneWidget);
     expect(find.textContaining('Baru: 1'), findsOneWidget);
+    await tester.tap(
+      find.byKey(const Key('audit-group-jam-03000459-toggle')),
+    );
+    await tester.pumpAndSettle();
     expect(find.textContaining('KSR1-261220-0001'), findsOneWidget);
     expect(find.byKey(const Key('audit-error')), findsNothing);
 
@@ -175,6 +224,120 @@ void main() {
           .first['status'],
       'applied',
     );
+  });
+
+  testWidgets('Audit mengelompokkan Gudang/Kasir dan memakai nama', (
+    WidgetTester tester,
+  ) async {
+    useTallViewport(tester);
+    stageSale();
+    stagePurchase(
+      supplier: 'CV Sumber Rejeki',
+      createdAt: '2026-12-20T04:15:00.000Z',
+    );
+    final warehouseName = session.database
+        .select('SELECT name FROM warehouses WHERE id = ?', [warehouseId])
+        .single['name'] as String;
+    final staffName = session.database
+        .select('SELECT name FROM staff_users WHERE id = ?', [
+          session.adminStaffId,
+        ])
+        .single['name'] as String;
+    final controller = AuditController(
+      service: AuditService(
+        session: session,
+        clock: clock,
+        ownerSigning: ownerSigning,
+      ),
+    );
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AuditScreen(session: session, controller: controller),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Gudang'), findsOneWidget);
+    expect(find.text('Kasir'), findsOneWidget);
+    expect(find.text('Barang Baru'), findsOneWidget);
+    expect(
+      find.textContaining('Barang Masuk • CV Sumber Rejeki'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Jam 03:00 - 04:59'), findsOneWidget);
+    // Kelompok tertutup: isi belum tampak sebelum diketuk.
+    expect(find.textContaining('Penjualan KSR1-261220-0001'), findsNothing);
+
+    await tester.tap(
+      find.byKey(const Key('audit-group-pemasok-cvsumberrejeki-0-toggle')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const Key('audit-group-jam-03000459-toggle')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('audit-group-barang-baru-toggle')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Penjualan KSR1-261220-0001'), findsOneWidget);
+    expect(find.textContaining('Restok • CV Sumber Rejeki'), findsOneWidget);
+    expect(find.textContaining('Menunggu Tinjauan'), findsWidgets);
+    expect(find.textContaining('Indomie Goreng'), findsWidgets);
+
+    // UUID diganti nama gudang, staf, dan kode perangkat.
+    expect(find.textContaining(warehouseId), findsNothing);
+    expect(find.textContaining(session.adminStaffId!), findsNothing);
+    expect(find.textContaining('dev-ksr'), findsNothing);
+    expect(find.textContaining('Gudang: $warehouseName'), findsWidgets);
+    expect(find.textContaining('Staf: $staffName'), findsWidgets);
+    expect(find.textContaining('Perangkat: KSR1'), findsWidgets);
+    expect(find.textContaining('Tidak ada usulan barang baru'), findsOneWidget);
+    expect(
+      find.byKey(const Key('audit-group-barang-baru-empty')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('kelompok audit memuat 5 baris dulu lalu Muat lagi', (
+    WidgetTester tester,
+  ) async {
+    useTallViewport(tester);
+    stageSale();
+    for (var index = 2; index <= 7; index++) {
+      stageSaleAt(index);
+    }
+    final controller = AuditController(
+      service: AuditService(
+        session: session,
+        clock: clock,
+        ownerSigning: ownerSigning,
+      ),
+    );
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AuditScreen(session: session, controller: controller),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.byKey(const Key('audit-group-jam-03000459-toggle')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Penjualan KSR1-261220-'), findsNWidgets(5));
+    final more = find.byKey(
+      const Key('audit-group-jam-03000459-more'),
+    );
+    expect(more, findsOneWidget);
+    expect(find.text('Muat lagi (2)'), findsOneWidget);
+
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Penjualan KSR1-261220-'), findsNWidgets(7));
   });
 
   testWidgets('perangkat dicabut setelah kredensial perangkat terverifikasi', (

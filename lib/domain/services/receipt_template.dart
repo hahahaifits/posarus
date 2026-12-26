@@ -38,6 +38,172 @@ const String kSettingReceiptMetaOrder = 'receipt_meta_order';
 /// Key `settings` untuk urutan catatan kaki struk.
 const String kSettingReceiptFooterFields = 'receipt_footer_fields';
 
+/// Key `settings` untuk logo struk (PNG/JPEG base64, kosong = tanpa logo).
+const String kSettingReceiptLogo = 'receipt_logo';
+
+/// Key `settings` untuk urutan blok tampilan struk.
+const String kSettingReceiptBlockOrder = 'receipt_block_order';
+
+/// Key `settings` untuk keluarga huruf struk.
+const String kSettingReceiptFontFamily = 'receipt_font_family';
+
+/// Key `settings` untuk ukuran huruf dasar struk (piksel).
+const String kSettingReceiptFontSize = 'receipt_font_size';
+
+/// Key `settings` untuk teks tebal struk.
+const String kSettingReceiptBold = 'receipt_bold';
+
+/// Key `settings` untuk teks miring struk.
+const String kSettingReceiptItalic = 'receipt_italic';
+
+/// Key `settings` untuk perataan teks struk.
+const String kSettingReceiptAlignment = 'receipt_alignment';
+
+/// Key `settings` untuk gaya garis pemisah struk.
+const String kSettingReceiptDivider = 'receipt_divider';
+
+/// Key `settings` untuk jarak antar bagian struk (piksel).
+const String kSettingReceiptSectionSpacing = 'receipt_section_spacing';
+
+/// Batas ukuran huruf dasar struk (piksel).
+const int kReceiptMinFontSize = 10;
+const int kReceiptMaxFontSize = 32;
+
+/// Batas jarak antar bagian struk (piksel).
+const int kReceiptMaxSectionSpacing = 40;
+
+/// Batas panjang data logo base64 yang diterima (sekitar 150 KB gambar).
+const int kReceiptLogoMaxLength = 200000;
+
+/// Blok tampilan struk yang urutannya bisa diatur pemilik.
+///
+/// Urutan blok hanya mengubah posisi tampil; nilai transaksi (item, qty,
+/// harga, subtotal, diskon, total, dibayar, kembalian) tidak pernah dihitung
+/// ulang atau diubah dari sini.
+enum ReceiptBlock {
+  /// Identitas toko (nama, alamat, no. HP, tanggal).
+  header('header', 'Identitas toko'),
+
+  /// Nomor struk dan nama kasir.
+  meta('meta', 'No. struk & kasir'),
+
+  /// Daftar barang yang dibeli.
+  items('items', 'Daftar barang'),
+
+  /// Total, dibayar, dan kembalian.
+  totals('totals', 'Total & pembayaran'),
+
+  /// Catatan kaki toko.
+  footer('footer', 'Catatan kaki');
+
+  const ReceiptBlock(this.value, this.label);
+
+  /// Nilai yang disimpan di `settings`.
+  final String value;
+
+  /// Label ramah untuk layar Pengaturan.
+  final String label;
+
+  /// Membaca nilai `settings`; `null` bila tidak dikenal.
+  static ReceiptBlock? tryParse(String value) {
+    for (final block in ReceiptBlock.values) {
+      if (block.value == value) return block;
+    }
+    return null;
+  }
+}
+
+/// Urutan blok baku: header, nomor struk/kasir, barang, total, catatan kaki.
+const List<ReceiptBlock> kReceiptDefaultBlockOrder = [
+  ReceiptBlock.header,
+  ReceiptBlock.meta,
+  ReceiptBlock.items,
+  ReceiptBlock.totals,
+  ReceiptBlock.footer,
+];
+
+/// Keluarga huruf yang tersedia untuk struk.
+enum ReceiptFontFamily {
+  /// Huruf bawaan sistem (tanpa nama keluarga khusus).
+  sans('sans', 'Bawaan'),
+
+  /// Huruf berkait.
+  serif('serif', 'Serif'),
+
+  /// Huruf monospace (lebar tetap).
+  mono('mono', 'Monospace');
+
+  const ReceiptFontFamily(this.value, this.label);
+
+  /// Nilai yang disimpan di `settings`.
+  final String value;
+
+  /// Label ramah untuk layar Pengaturan.
+  final String label;
+
+  /// Nama keluarga huruf untuk `TextStyle`; `null` = bawaan.
+  String? get family => switch (this) {
+    ReceiptFontFamily.sans => null,
+    ReceiptFontFamily.serif => 'serif',
+    ReceiptFontFamily.mono => 'monospace',
+  };
+
+  /// Membaca nilai `settings`; kembali ke [sans] bila tidak dikenal.
+  static ReceiptFontFamily fromValue(String? value) {
+    for (final family in ReceiptFontFamily.values) {
+      if (family.value == value) return family;
+    }
+    return ReceiptFontFamily.sans;
+  }
+}
+
+/// Perataan teks struk untuk header, barang, dan catatan kaki.
+enum ReceiptAlignment {
+  left('left', 'Kiri'),
+  center('center', 'Tengah'),
+  right('right', 'Kanan');
+
+  const ReceiptAlignment(this.value, this.label);
+
+  /// Nilai yang disimpan di `settings`.
+  final String value;
+
+  /// Label ramah untuk layar Pengaturan.
+  final String label;
+
+  /// Membaca nilai `settings`; kembali ke [left] bila tidak dikenal.
+  static ReceiptAlignment fromValue(String? value) {
+    for (final alignment in ReceiptAlignment.values) {
+      if (alignment.value == value) return alignment;
+    }
+    return ReceiptAlignment.left;
+  }
+}
+
+/// Gaya garis pemisah antar bagian struk.
+enum ReceiptDividerStyle {
+  line('line', 'Garis'),
+  dashed('dashed', 'Putus-putus'),
+  double_('double', 'Garis ganda'),
+  none('none', 'Tanpa garis');
+
+  const ReceiptDividerStyle(this.value, this.label);
+
+  /// Nilai yang disimpan di `settings`.
+  final String value;
+
+  /// Label ramah untuk layar Pengaturan.
+  final String label;
+
+  /// Membaca nilai `settings`; kembali ke [line] bila tidak dikenal.
+  static ReceiptDividerStyle fromValue(String? value) {
+    for (final style in ReceiptDividerStyle.values) {
+      if (style.value == value) return style;
+    }
+    return ReceiptDividerStyle.line;
+  }
+}
+
 /// Satu pilihan warna aksen yang ditampilkan di layar Pengaturan.
 final class ReceiptAccentChoice {
   const ReceiptAccentChoice({required this.label, required this.argb});
@@ -161,6 +327,15 @@ final class ReceiptTemplate {
     this.headerFields = kReceiptDefaultHeaderFields,
     this.metaOrder = ReceiptMetaOrder.invoiceFirst,
     this.footerFields = kReceiptDefaultFooterFields,
+    this.logoBase64 = '',
+    this.blockOrder = kReceiptDefaultBlockOrder,
+    this.fontFamily = ReceiptFontFamily.sans,
+    this.fontSize = 15,
+    this.bold = false,
+    this.italic = false,
+    this.alignment = ReceiptAlignment.left,
+    this.dividerStyle = ReceiptDividerStyle.line,
+    this.sectionSpacing = 12,
   });
 
   /// Warna ARGB garis aksen atas struk dan judul.
@@ -178,6 +353,33 @@ final class ReceiptTemplate {
   /// Baris catatan kaki yang tampil, berurutan dari atas.
   final List<ReceiptFooterField> footerFields;
 
+  /// Logo struk dalam bentuk base64 (PNG/JPEG); kosong berarti tanpa logo.
+  final String logoBase64;
+
+  /// Urutan blok tampilan struk.
+  final List<ReceiptBlock> blockOrder;
+
+  /// Keluarga huruf struk.
+  final ReceiptFontFamily fontFamily;
+
+  /// Ukuran huruf dasar struk dalam piksel.
+  final int fontSize;
+
+  /// True bila teks struk ditebalkan.
+  final bool bold;
+
+  /// True bila teks struk dimiringkan.
+  final bool italic;
+
+  /// Perataan teks struk.
+  final ReceiptAlignment alignment;
+
+  /// Gaya garis pemisah antar bagian.
+  final ReceiptDividerStyle dividerStyle;
+
+  /// Jarak antar bagian struk dalam piksel.
+  final int sectionSpacing;
+
   /// Warna aksen dalam bentuk `#RRGGBB` untuk disimpan di `settings`.
   String get accentColorValue =>
       '#${(accentColor & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}';
@@ -190,6 +392,30 @@ final class ReceiptTemplate {
   String get footerFieldsValue =>
       footerFields.map((field) => field.value).join(',');
 
+  /// Nilai `settings` untuk [blockOrder].
+  String get blockOrderValue => blockOrder.map((block) => block.value).join(',');
+
+  /// Nilai `settings` untuk [bold].
+  String get boldValue => bold ? '1' : '0';
+
+  /// Nilai `settings` untuk [italic].
+  String get italicValue => italic ? '1' : '0';
+
+  /// True bila ada pengaturan tampilan lanjutan yang berbeda dari baku.
+  ///
+  /// Selama masih false, struk memakai tata letak standar lama sehingga
+  /// tampilan tidak berubah sebelum pemilik menyentuh editor lanjutan.
+  bool get isAdvancedCustomized =>
+      logoBase64.trim().isNotEmpty ||
+      !_sameBlocks(blockOrder, kReceiptDefaultBlockOrder) ||
+      fontFamily != ReceiptFontFamily.sans ||
+      fontSize != 15 ||
+      bold ||
+      italic ||
+      alignment != ReceiptAlignment.left ||
+      dividerStyle != ReceiptDividerStyle.line ||
+      sectionSpacing != 12;
+
   /// Template dari nilai `settings`; nilai kosong/tidak dikenal memakai baku.
   ///
   /// `null` berarti key belum pernah disimpan (pakai baku), sedangkan string
@@ -200,6 +426,15 @@ final class ReceiptTemplate {
     String? headerFields,
     String? metaOrder,
     String? footerFields,
+    String? logoBase64,
+    String? blockOrder,
+    String? fontFamily,
+    String? fontSize,
+    String? bold,
+    String? italic,
+    String? alignment,
+    String? dividerStyle,
+    String? sectionSpacing,
   }) {
     final parsedTitle = title?.trim() ?? '';
     return ReceiptTemplate(
@@ -212,6 +447,22 @@ final class ReceiptTemplate {
       footerFields: footerFields == null
           ? kReceiptDefaultFooterFields
           : _parseFooterFields(footerFields),
+      logoBase64: logoBase64?.trim() ?? '',
+      blockOrder: blockOrder == null
+          ? kReceiptDefaultBlockOrder
+          : _parseBlockOrder(blockOrder),
+      fontFamily: ReceiptFontFamily.fromValue(fontFamily),
+      fontSize: _clampInt(fontSize, 15, kReceiptMinFontSize, kReceiptMaxFontSize),
+      bold: parseReceiptFlag(bold),
+      italic: parseReceiptFlag(italic),
+      alignment: ReceiptAlignment.fromValue(alignment),
+      dividerStyle: ReceiptDividerStyle.fromValue(dividerStyle),
+      sectionSpacing: _clampInt(
+        sectionSpacing,
+        12,
+        0,
+        kReceiptMaxSectionSpacing,
+      ),
     );
   }
 
@@ -228,13 +479,50 @@ final class ReceiptTemplate {
     List<ReceiptHeaderField>? headerFields,
     ReceiptMetaOrder? metaOrder,
     List<ReceiptFooterField>? footerFields,
+    String? logoBase64,
+    List<ReceiptBlock>? blockOrder,
+    ReceiptFontFamily? fontFamily,
+    int? fontSize,
+    bool? bold,
+    bool? italic,
+    ReceiptAlignment? alignment,
+    ReceiptDividerStyle? dividerStyle,
+    int? sectionSpacing,
   }) => ReceiptTemplate(
     accentColor: accentColor ?? this.accentColor,
     title: title ?? this.title,
     headerFields: headerFields ?? this.headerFields,
     metaOrder: metaOrder ?? this.metaOrder,
     footerFields: footerFields ?? this.footerFields,
+    logoBase64: logoBase64 ?? this.logoBase64,
+    blockOrder: blockOrder ?? this.blockOrder,
+    fontFamily: fontFamily ?? this.fontFamily,
+    fontSize: fontSize ?? this.fontSize,
+    bold: bold ?? this.bold,
+    italic: italic ?? this.italic,
+    alignment: alignment ?? this.alignment,
+    dividerStyle: dividerStyle ?? this.dividerStyle,
+    sectionSpacing: sectionSpacing ?? this.sectionSpacing,
   );
+}
+
+bool _sameBlocks(List<ReceiptBlock> a, List<ReceiptBlock> b) {
+  if (a.length != b.length) return false;
+  for (var index = 0; index < a.length; index++) {
+    if (a[index] != b[index]) return false;
+  }
+  return true;
+}
+
+/// Membaca bendera `1`/`0` dari `settings`; nilai lain dianggap false.
+bool parseReceiptFlag(String? value) => (value?.trim() ?? '') == '1';
+
+int _clampInt(String? raw, int fallback, int min, int max) {
+  final parsed = int.tryParse(raw?.trim() ?? '');
+  if (parsed == null) return fallback;
+  if (parsed < min) return min;
+  if (parsed > max) return max;
+  return parsed;
 }
 
 /// Baris header baku: nama toko, alamat, no. HP, lalu tanggal transaksi.
@@ -331,4 +619,21 @@ List<ReceiptFooterField> _parseFooterFields(String raw) {
     }
   }
   return List<ReceiptFooterField>.unmodifiable(fields);
+}
+
+/// Membaca urutan blok; blok yang belum disebut tetap ditambahkan di akhir.
+List<ReceiptBlock> _parseBlockOrder(String raw) {
+  final blocks = <ReceiptBlock>[];
+  for (final part in raw.split(',')) {
+    final block = ReceiptBlock.tryParse(part.trim());
+    if (block != null && !blocks.contains(block)) {
+      blocks.add(block);
+    }
+  }
+  for (final block in kReceiptDefaultBlockOrder) {
+    if (!blocks.contains(block)) {
+      blocks.add(block);
+    }
+  }
+  return List<ReceiptBlock>.unmodifiable(blocks);
 }

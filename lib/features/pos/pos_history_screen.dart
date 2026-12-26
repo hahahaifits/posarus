@@ -16,6 +16,10 @@ import '../../domain/services/pos_service.dart';
 import '../auth/staff_pin_dialog.dart';
 import '../common/keyboard_dismiss.dart';
 import '../products/money_format.dart';
+import 'pos_controller.dart';
+import 'receipt_image.dart';
+import 'receipt_share.dart';
+import 'receipt_text.dart';
 
 class PosHistoryScreen extends StatefulWidget {
   const PosHistoryScreen({super.key, required this.session, this.service});
@@ -33,6 +37,11 @@ class _PosHistoryScreenState extends State<PosHistoryScreen> {
   String? _historyError;
   bool _voidBusy = false;
 
+  /// Riwayat dipaginasi 50 baris per halaman, terbaru ke terlama.
+  static const int _pageSize = 50;
+  int _page = 1;
+  int _pageCount = 1;
+
   /// Swipe hanya untuk platform sentuh; desktop memakai tombol/menu eksplisit.
   bool get _isTouchPlatform =>
       defaultTargetPlatform == TargetPlatform.android ||
@@ -45,10 +54,20 @@ class _PosHistoryScreenState extends State<PosHistoryScreen> {
     _loadHistory();
   }
 
-  void _loadHistory() {
+  void _loadHistory({int? page}) {
     try {
-      final history = _service.recentTransactions();
+      final total = _service.transactionCount();
+      final pageCount = total == 0 ? 1 : ((total - 1) ~/ _pageSize) + 1;
+      var target = page ?? _page;
+      if (target > pageCount) target = pageCount;
+      if (target < 1) target = 1;
+      final history = _service.recentTransactions(
+        limit: _pageSize,
+        offset: (target - 1) * _pageSize,
+      );
       setState(() {
+        _page = target;
+        _pageCount = pageCount;
         _history = history;
         _historyError = null;
       });
@@ -59,6 +78,34 @@ class _PosHistoryScreenState extends State<PosHistoryScreen> {
             : 'Riwayat transaksi tidak dapat dibaca.';
       });
     }
+  }
+
+  void _goToPage(int page) {
+    if (page == _page || page < 1 || page > _pageCount) return;
+    _loadHistory(page: page);
+  }
+
+  /// Nomor halaman yang tampil; `null` berarti elipsis.
+  ///
+  /// Sampai 6 halaman, semua nomor tampil. Lebih dari itu, hanya halaman
+  /// pertama, terakhir, dan jendela di sekitar halaman aktif.
+  List<int?> _visiblePages() {
+    if (_pageCount <= 6) {
+      return [for (var page = 1; page <= _pageCount; page++) page];
+    }
+    final pages = <int?>{1, _pageCount};
+    for (var page = _page - 1; page <= _page + 1; page++) {
+      if (page >= 1 && page <= _pageCount) pages.add(page);
+    }
+    final sorted = pages.whereType<int>().toList()..sort();
+    final result = <int?>[];
+    for (var index = 0; index < sorted.length; index++) {
+      if (index > 0 && sorted[index] - sorted[index - 1] > 1) {
+        result.add(null);
+      }
+      result.add(sorted[index]);
+    }
+    return result;
   }
 
   void _showMessage(String message) {
@@ -275,16 +322,92 @@ class _PosHistoryScreenState extends State<PosHistoryScreen> {
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 980),
-        child: RefreshIndicator(
-          onRefresh: () async => _loadHistory(),
-          child: RepaintBoundary(
-            child: ListView.separated(
-              padding: const EdgeInsets.all(16),
-              itemCount: _history.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 8),
-              itemBuilder: (context, index) =>
-                  _buildHistoryItem(context, _history[index]),
+        child: Column(
+          children: [
+            Expanded(
+              child: RefreshIndicator(
+                onRefresh: () async => _loadHistory(),
+                child: RepaintBoundary(
+                  child: ListView.separated(
+                    padding: const EdgeInsets.all(16),
+                    itemCount: _history.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 8),
+                    itemBuilder: (context, index) =>
+                        _buildHistoryItem(context, _history[index]),
+                  ),
+                ),
+              ),
             ),
+            if (_pageCount > 1)
+              _buildPaginationBar(context, theme),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Baris navigasi halaman: Prev, nomor halaman, Next.
+  ///
+  /// Hanya tampil saat transaksi lebih dari satu halaman. Prev nonaktif di
+  /// halaman pertama, Next nonaktif di halaman terakhir, dan halaman aktif
+  /// ditandai.
+  Widget _buildPaginationBar(BuildContext context, ThemeData theme) {
+    final pages = _visiblePages();
+    return Material(
+      color: theme.colorScheme.surfaceContainerLow,
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              IconButton(
+                key: const Key('history-page-prev'),
+                tooltip: 'Halaman sebelumnya',
+                onPressed: _page > 1 ? () => _goToPage(_page - 1) : null,
+                icon: const Icon(Icons.chevron_left),
+              ),
+              Expanded(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (final page in pages)
+                        if (page == null)
+                          const Padding(
+                            padding: EdgeInsets.symmetric(horizontal: 4),
+                            child: Text('...'),
+                          )
+                        else
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 2),
+                            child: page == _page
+                                ? FilledButton(
+                                    key: Key('history-page-$page'),
+                                    onPressed: null,
+                                    child: Text('$page'),
+                                  )
+                                : TextButton(
+                                    key: Key('history-page-$page'),
+                                    onPressed: () => _goToPage(page),
+                                    child: Text('$page'),
+                                  ),
+                          ),
+                    ],
+                  ),
+                ),
+              ),
+              IconButton(
+                key: const Key('history-page-next'),
+                tooltip: 'Halaman berikutnya',
+                onPressed: _page < _pageCount
+                    ? () => _goToPage(_page + 1)
+                    : null,
+                icon: const Icon(Icons.chevron_right),
+              ),
+            ],
           ),
         ),
       ),
@@ -424,6 +547,9 @@ class _HistoryDetailsSheet extends StatefulWidget {
 class _HistoryDetailsSheetState extends State<_HistoryDetailsSheet> {
   List<PosTransactionItemRow>? _items;
   String? _error;
+  String? _feedback;
+  bool _feedbackIsError = false;
+  bool _shareBusy = false;
 
   @override
   void initState() {
@@ -442,6 +568,107 @@ class _HistoryDetailsSheetState extends State<_HistoryDetailsSheet> {
     'voided' => 'Void',
     _ => widget.row.status,
   };
+
+  PosReceipt _receipt() {
+    final row = widget.row;
+    return PosReceipt(
+      transactionId: row.transactionId,
+      invoiceNumber: row.invoiceNumber,
+      lines: [
+        for (final item in _items ?? const <PosTransactionItemRow>[])
+          PosReceiptLine(
+            productName: item.productName,
+            unitName: item.unitName,
+            qty: item.qty,
+            unitPrice: item.unitPrice,
+            lineTotal: item.lineTotal,
+          ),
+      ],
+      totalAmount: row.totalAmount,
+      paidAmount: row.paidAmount,
+      changeAmount: row.changeAmount,
+      stockShortage: false,
+    );
+  }
+
+  ReceiptImageData _imageData() {
+    final row = widget.row;
+    final session = widget.service.session;
+    final template = session.receiptTemplate;
+    final identity = session.receiptIdentity;
+    final parsed = DateTime.tryParse(row.createdAt)?.toLocal();
+    return ReceiptImageData(
+      storeName: session.storeName,
+      storeAddress: identity.address,
+      storePhone: identity.phone,
+      storeEmail: identity.email,
+      storeLink: identity.link,
+      invoiceNumber: row.invoiceNumber,
+      lines: [
+        for (final item in _items ?? const <PosTransactionItemRow>[])
+          ReceiptImageLine(
+            productName: item.productName,
+            unitName: item.unitName,
+            qty: item.qty,
+            unitPrice: item.unitPrice,
+            lineTotal: item.lineTotal,
+          ),
+      ],
+      totalAmount: row.totalAmount,
+      paidAmount: row.paidAmount,
+      changeAmount: row.changeAmount,
+      footer: identity.footer,
+      printedAtLabel: parsed == null
+          ? null
+          : formatReceiptDateLabel(parsed),
+      accentColor: template.accentColor,
+      title: template.effectiveTitle,
+      headerFields: template.headerFields,
+      metaOrder: template.metaOrder,
+      footerFields: template.footerFields,
+      logoBase64: template.logoBase64,
+      blockOrder: template.blockOrder,
+      fontFamily: template.fontFamily,
+      fontSize: template.fontSize,
+      bold: template.bold,
+      italic: template.italic,
+      alignment: template.alignment,
+      dividerStyle: template.dividerStyle,
+      sectionSpacing: template.sectionSpacing,
+    );
+  }
+
+  Future<void> _copyReceipt() async {
+    final text = buildReceiptText(
+      storeName: widget.service.session.storeName,
+      receipt: _receipt(),
+    );
+    await copyTextToClipboard(text);
+    if (!mounted) return;
+    setState(() {
+      _feedbackIsError = false;
+      _feedback = 'Struk disalin ke papan klip.';
+    });
+  }
+
+  Future<void> _shareReceipt() async {
+    if (_shareBusy) return;
+    setState(() {
+      _shareBusy = true;
+      _feedback = null;
+    });
+    final caption = 'Struk ${widget.row.invoiceNumber}';
+    final result = await shareReceiptData(
+      data: _imageData(),
+      caption: caption,
+    );
+    if (!mounted) return;
+    setState(() {
+      _shareBusy = false;
+      _feedbackIsError = !result.shared && !result.cancelled;
+      _feedback = result.message;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -492,6 +719,39 @@ class _HistoryDetailsSheetState extends State<_HistoryDetailsSheet> {
               label: 'Kembalian',
               value: formatRupiah(row.changeAmount),
             ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: TextButton.icon(
+                    key: const Key('history-copy-receipt'),
+                    onPressed: _copyReceipt,
+                    icon: const Icon(Icons.copy_outlined),
+                    label: const Text('Salin Struk'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: FilledButton.tonalIcon(
+                    key: const Key('history-share-receipt'),
+                    onPressed: _shareBusy ? null : _shareReceipt,
+                    icon: const Icon(Icons.share_outlined),
+                    label: Text(_shareBusy ? 'Menyiapkan…' : 'Bagikan Struk'),
+                  ),
+                ),
+              ],
+            ),
+            if (_feedback != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  _feedback!,
+                  key: const Key('history-receipt-feedback'),
+                  style: _feedbackIsError
+                      ? TextStyle(color: theme.colorScheme.error)
+                      : null,
+                ),
+              ),
           ],
         ),
       ),

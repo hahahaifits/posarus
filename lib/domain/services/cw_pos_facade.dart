@@ -572,6 +572,18 @@ class CwPosFacade {
     ];
   }
 
+  /// Kategori produk katalog (termasuk usulan) untuk saran dropdown.
+  List<String> categoryNames() {
+    final rows = temp.database.select(
+      "SELECT DISTINCT category FROM catalog_products "
+      "WHERE category IS NOT NULL AND TRIM(category) <> '' "
+      'ORDER BY category COLLATE NOCASE',
+    );
+    return [
+      for (final row in rows) (row['category'] as String).trim(),
+    ];
+  }
+
   /// UUIDv7 baru untuk ID sementara barang/satuan usulan di layar Gudang.
   String newTempId() => (ids ?? UuidV7Generator(clock: clock ?? Clock())).nextId();
 

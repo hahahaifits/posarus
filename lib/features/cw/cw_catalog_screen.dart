@@ -97,17 +97,7 @@ class _CwCatalogScreenState extends State<CwCatalogScreen> {
     final theme = Theme.of(context);
     final grouped = _grouped();
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Katalog'),
-        actions: [
-          IconButton(
-            key: const Key('cw-catalog-refresh'),
-            tooltip: 'Muat ulang katalog',
-            onPressed: _reload,
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
-      ),
+      appBar: AppBar(title: const Text('Katalog')),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(

@@ -205,12 +205,25 @@ class PosController extends ChangeNotifier {
     return count;
   }
 
-  void addProduct(
+  /// Menambah produk ke keranjang.
+  ///
+  /// Mengembalikan pesan penolakan bila produk belum layak dijual: harga jual
+  /// satuan masih kosong atau stok belum pernah masuk lewat Stok & Gudang.
+  /// `null` berarti baris berhasil ditambahkan.
+  String? addProduct(
     ProductCatalogRow product,
     ProductUnitRow unit, {
     int qty = 1,
   }) {
-    if (_busy || qty <= 0) return;
+    if (_busy || qty <= 0) return null;
+    if (unit.sellPrice <= 0) {
+      return 'Harga jual ${product.name} (${unit.name}) belum diisi. '
+          'Lengkapi dulu di menu Produk.';
+    }
+    if (!product.hasStockEntry) {
+      return 'Stok ${product.name} belum pernah masuk. Catat restok dulu di '
+          'Stok & Gudang.';
+    }
     // Stok dibaca sekali saat produk masuk keranjang; rebuild berikutnya hanya
     // membaca map ini sehingga tidak ada query berulang per frame.
     _stockByProduct.putIfAbsent(
@@ -241,6 +254,7 @@ class PosController extends ChangeNotifier {
     }
     _invalidateDraft();
     notifyListeners();
+    return null;
   }
 
   void setQty(int index, int qty) {

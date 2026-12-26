@@ -126,11 +126,13 @@ void main() {
     );
     expect(find.byKey(const Key('pairing-staff-list')), findsOneWidget);
     expect(find.text('Siti'), findsOneWidget);
+    // Halaman 1 hanya data perangkat + staf; PIN pairing ada di halaman 2.
+    expect(find.byKey(const Key('pairing-device-pin')), findsNothing);
+    await tester.tap(find.byKey(const Key('pairing-device-next')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('pairing-device-code')), findsNothing);
+
     await tester.enterText(find.byKey(const Key('pairing-device-pin')), '1357');
-    await tester.enterText(
-      find.byKey(const Key('pairing-device-pin-confirm')),
-      '1357',
-    );
     await tester.tap(find.byKey(const Key('pairing-device-create')));
     await pumpUntil(tester, () => io.savedBytes != null);
 

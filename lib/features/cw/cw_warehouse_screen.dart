@@ -17,6 +17,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../domain/services/cw_pos_facade.dart';
 import '../common/barcode_scan_sheet.dart';
+import '../common/dynamic_choice_field.dart';
 import '../products/money_format.dart';
 
 /// Layar Gudang offline berkas temp `C&W`.
@@ -277,8 +278,10 @@ class _CwWarehouseScreenState extends State<CwWarehouseScreen> {
     if (supplier == null) return;
     final request = await showDialog<_NewProductRequest>(
       context: context,
-      builder: (context) =>
-          _NewProductDialog(scanBarcode: widget.scanBarcode),
+      builder: (context) => _NewProductDialog(
+        scanBarcode: widget.scanBarcode,
+        categories: widget.facade.categoryNames(),
+      ),
     );
     if (request == null || !mounted) {
       return;
@@ -322,17 +325,7 @@ class _CwWarehouseScreenState extends State<CwWarehouseScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(
-        title: Text('Gudang · ${widget.staffName}'),
-        actions: [
-          IconButton(
-            key: const Key('cw-wh-refresh'),
-            tooltip: 'Muat ulang katalog',
-            onPressed: _busy ? null : _reload,
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
-      ),
+      appBar: AppBar(title: Text('Gudang · ${widget.staffName}')),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
@@ -340,34 +333,18 @@ class _CwWarehouseScreenState extends State<CwWarehouseScreen> {
             child: ListView(
               padding: const EdgeInsets.all(16),
               children: [
-                TextField(
-                  key: const Key('cw-wh-supplier'),
+                DynamicChoiceField(
+                  fieldKey: const Key('cw-wh-supplier'),
+                  addButtonKey: const Key('cw-wh-supplier-add'),
+                  addFieldKey: const Key('cw-wh-supplier-new'),
+                  addTitle: 'Tambah Pemasok',
                   controller: _supplier,
-                  textInputAction: TextInputAction.next,
+                  options: _supplierOptions,
+                  enabled: !_busy,
+                  labelText: 'Pemasok / consignor (wajib)',
+                  helperText: 'Wajib diisi sebelum barang ditambahkan.',
                   onChanged: (_) => setState(() => _error = null),
-                  decoration: const InputDecoration(
-                    labelText: 'Pemasok / consignor (wajib)',
-                    prefixIcon: Icon(Icons.local_shipping_outlined),
-                    helperText: 'Wajib diisi sebelum barang ditambahkan.',
-                  ),
                 ),
-                if (_supplierOptions.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (final name in _supplierOptions)
-                        ActionChip(
-                          key: Key('cw-wh-supplier-option-$name'),
-                          label: Text(name),
-                          onPressed: _busy
-                              ? null
-                              : () => setState(() => _supplier.text = name),
-                        ),
-                    ],
-                  ),
-                ],
                 if (_error != null) ...[
                   const SizedBox(height: 8),
                   Text(
@@ -747,10 +724,13 @@ final class _NewProductRequest {
 }
 
 class _NewProductDialog extends StatefulWidget {
-  const _NewProductDialog({this.scanBarcode});
+  const _NewProductDialog({this.scanBarcode, this.categories = const []});
 
   /// Pembuka kamera scan barcode; tes boleh menggantinya.
   final BarcodeScanLauncher? scanBarcode;
+
+  /// Kategori katalog tersimpan untuk dropdown.
+  final List<String> categories;
 
   @override
   State<_NewProductDialog> createState() => _NewProductDialogState();
@@ -849,12 +829,14 @@ class _NewProductDialogState extends State<_NewProductDialog> {
               controller: _name,
               decoration: const InputDecoration(labelText: 'Nama barang'),
             ),
-            TextField(
-              key: const Key('cw-wh-new-category'),
+            DynamicChoiceField(
+              fieldKey: const Key('cw-wh-new-category'),
+              addButtonKey: const Key('cw-wh-new-category-add'),
+              addFieldKey: const Key('cw-wh-new-category-new'),
+              addTitle: 'Tambah Kategori',
               controller: _category,
-              decoration: const InputDecoration(
-                labelText: 'Kategori (opsional)',
-              ),
+              options: widget.categories,
+              labelText: 'Kategori (opsional)',
             ),
             TextField(
               key: const Key('cw-wh-new-unit'),

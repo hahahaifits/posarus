@@ -997,3 +997,31 @@ BEFORE DELETE ON staging_events
 BEGIN
     SELECT RAISE(ABORT, 'staging_events: DELETE ditolak (karantina)');
 END;
+
+------------------------------------------------------------------------------
+-- v008: harga beli opsional + draf restok yang tahan tutup
+------------------------------------------------------------------------------
+
+ALTER TABLE product_units
+    ADD COLUMN buy_price INTEGER NOT NULL DEFAULT 0 CHECK (buy_price >= 0);
+
+ALTER TABLE purchase_items
+    ADD COLUMN sell_price INTEGER NOT NULL DEFAULT 0 CHECK (sell_price >= 0);
+
+CREATE TABLE restock_draft_meta (
+    id           TEXT PRIMARY KEY NOT NULL CHECK (id = 'current'),
+    supplier     TEXT NOT NULL DEFAULT '',
+    warehouse_id TEXT REFERENCES warehouses (id) ON DELETE SET NULL,
+    updated_at   TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE restock_draft_lines (
+    line_no         INTEGER PRIMARY KEY NOT NULL CHECK (line_no >= 1),
+    product_id      TEXT NOT NULL REFERENCES products (id) ON DELETE CASCADE,
+    product_unit_id TEXT NOT NULL REFERENCES product_units (id) ON DELETE CASCADE,
+    qty             INTEGER NOT NULL CHECK (qty > 0),
+    unit_cost       INTEGER NOT NULL CHECK (unit_cost >= 0),
+    sell_price      INTEGER NOT NULL DEFAULT 0 CHECK (sell_price >= 0),
+    note            TEXT,
+    created_at      TEXT NOT NULL
+) STRICT;

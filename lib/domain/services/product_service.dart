@@ -43,6 +43,7 @@ final class ProductUnitInput {
     required this.conversionFactor,
     required this.isBaseUnit,
     required this.sellPrice,
+    this.buyPrice = 0,
   });
 
   /// `null` untuk satuan baru.
@@ -51,7 +52,12 @@ final class ProductUnitInput {
   final String? barcode;
   final int conversionFactor;
   final bool isBaseUnit;
+
+  /// Harga jual master; `0` berarti belum diisi.
   final int sellPrice;
+
+  /// Harga beli master; `0` berarti belum diisi.
+  final int buyPrice;
 }
 
 /// Permintaan pembuatan produk baru.
@@ -128,6 +134,12 @@ class ProductService {
     return readProductCatalog(_db, productId);
   }
 
+  /// Kategori produk tersimpan untuk saran dropdown form produk.
+  List<String> categoryNames() {
+    requireCapability(session, Capability.manageProducts);
+    return listProductCategories(_db);
+  }
+
   /// Gudang default untuk stok awal.
   String? get defaultWarehouseIdValue {
     requireCapability(session, Capability.manageProducts);
@@ -192,6 +204,7 @@ class ProductService {
                   'conversion_factor': unit.conversionFactor,
                   'is_base_unit': unit.isBaseUnit,
                   'sell_price': unit.sellPrice,
+                  'buy_price': unit.buyPrice,
                 },
             ],
           }),
@@ -279,13 +292,14 @@ class ProductService {
             _db.execute(
               'UPDATE product_units SET name = ?, barcode = ?, '
               'conversion_factor = ?, is_base_unit = ?, sell_price = ?, '
-              'updated_at = ? WHERE id = ? AND product_id = ?',
+              'buy_price = ?, updated_at = ? WHERE id = ? AND product_id = ?',
               [
                 unit.name,
                 unit.barcode,
                 unit.conversionFactor,
                 unit.isBaseUnit ? 1 : 0,
                 unit.sellPrice,
+                unit.buyPrice,
                 now,
                 unitId,
                 productId,
@@ -394,8 +408,8 @@ class ProductService {
   }) {
     _db.execute(
       'INSERT INTO product_units (id, product_id, name, barcode, '
-      'conversion_factor, is_base_unit, sell_price, created_at, updated_at) '
-      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      'conversion_factor, is_base_unit, sell_price, buy_price, created_at, '
+      'updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       [
         _ids.nextId(),
         productId,
@@ -404,6 +418,7 @@ class ProductService {
         unit.conversionFactor,
         unit.isBaseUnit ? 1 : 0,
         unit.sellPrice,
+        unit.buyPrice,
         now,
         now,
       ],
@@ -455,6 +470,9 @@ class ProductService {
       if (unit.sellPrice < 0) {
         throw const ProductServiceException('Harga jual tidak boleh negatif.');
       }
+      if (unit.buyPrice < 0) {
+        throw const ProductServiceException('Harga beli tidak boleh negatif.');
+      }
       if (unit.isBaseUnit) {
         baseCount += 1;
         if (unit.conversionFactor != 1) {
@@ -478,6 +496,7 @@ class ProductService {
           conversionFactor: unit.conversionFactor,
           isBaseUnit: unit.isBaseUnit,
           sellPrice: unit.sellPrice,
+          buyPrice: unit.buyPrice,
         ),
       );
     }

@@ -52,16 +52,23 @@ final class PosTransactionItemRow {
 }
 
 /// Daftar transaksi terbaru, opsional dibatasi sejak [sinceUtc].
+///
+/// Urutan selalu terbaru ke terlama. Riwayat menampilkan 50 baris per halaman
+/// lewat [limit] + [offset].
 List<PosTransactionRow> listPosTransactions(
   Database db, {
   String? sinceUtc,
-  int limit = 20,
+  int limit = 50,
+  int offset = 0,
 }) {
   if (limit <= 0) {
     throw ArgumentError('limit wajib > 0');
   }
+  if (offset < 0) {
+    throw ArgumentError('offset wajib >= 0');
+  }
   final where = sinceUtc == null ? '' : 'WHERE t.created_at >= ? ';
-  final arguments = <Object?>[?sinceUtc, limit];
+  final arguments = <Object?>[?sinceUtc, limit, offset];
   final rows = selectQuery(
     db,
     'SELECT t.id, t.invoice_number, t.status, t.payment_method, '
@@ -69,7 +76,7 @@ List<PosTransactionRow> listPosTransactions(
     '(SELECT COUNT(*) FROM transaction_items ti '
     ' WHERE ti.transaction_id = t.id) AS item_count '
     'FROM transactions t $where'
-    'ORDER BY t.created_at DESC, t.id DESC LIMIT ?',
+    'ORDER BY t.created_at DESC, t.id DESC LIMIT ? OFFSET ?',
     arguments,
   );
   return [
@@ -86,6 +93,17 @@ List<PosTransactionRow> listPosTransactions(
         createdAt: row['created_at'] as String,
       ),
   ];
+}
+
+/// Jumlah seluruh transaksi, opsional dibatasi sejak [sinceUtc].
+int countPosTransactions(Database db, {String? sinceUtc}) {
+  final where = sinceUtc == null ? '' : 'WHERE created_at >= ? ';
+  final rows = selectQuery(
+    db,
+    'SELECT COUNT(*) AS total FROM transactions $where',
+    [?sinceUtc],
+  );
+  return (rows.first['total'] as int?) ?? 0;
 }
 
 /// Item satu transaksi untuk struk.

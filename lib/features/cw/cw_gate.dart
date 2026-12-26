@@ -348,16 +348,9 @@ class _CwGateState extends State<CwGate> {
     );
   }
 
-  Future<void> _pairDevice(String pairingPin) async {
+  Future<void> _pairDevice() async {
     final service = _service;
     if (service == null || _busy) {
-      return;
-    }
-    if (pairingPin.trim().length < 4) {
-      await _showErrorPopup(
-        'Isi PIN pairing dari Admin (4-6 angka).',
-        messageKey: const Key('cw-pair-error'),
-      );
       return;
     }
     PickedPairingFile? picked;
@@ -370,7 +363,14 @@ class _CwGateState extends State<CwGate> {
       );
       return;
     }
-    if (picked == null) {
+    if (picked == null || !mounted) {
+      return;
+    }
+    final pairingPin = await _askPairingPin(
+      title: 'Pairing PIN',
+      actionLabel: 'Konfirmasi',
+    );
+    if (pairingPin == null || !mounted) {
       return;
     }
     setState(() {
@@ -381,7 +381,7 @@ class _CwGateState extends State<CwGate> {
     try {
       final paired = await service.pair(
         picked.bytes,
-        pairingPin: pairingPin.trim(),
+        pairingPin: pairingPin,
       );
       if (!mounted) {
         return;
@@ -421,6 +421,77 @@ class _CwGateState extends State<CwGate> {
     }
   }
 
+  /// Popup Pairing PIN setelah berkas undangan dipilih.
+  ///
+  /// PIN ditampilkan terbuka agar pengguna bisa memeriksa angka yang diketik.
+  Future<String?> _askPairingPin({
+    required String title,
+    required String actionLabel,
+  }) {
+    final input = TextEditingController();
+    String? error;
+    return showDialog<String>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          void submit() {
+            final pin = input.text.trim();
+            if (!RegExp(r'^[0-9]{4,6}$').hasMatch(pin)) {
+              setDialogState(() => error = 'PIN pairing harus 4-6 angka.');
+              return;
+            }
+            Navigator.of(context).pop(pin);
+          }
+
+          return AlertDialog(
+            title: Text(title),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextField(
+                  key: const Key('cw-pair-pin'),
+                  controller: input,
+                  autofocus: true,
+                  keyboardType: TextInputType.number,
+                  maxLength: 6,
+                  decoration: const InputDecoration(
+                    labelText: 'PIN pairing dari Admin (4-6 angka)',
+                  ),
+                  onSubmitted: (_) => submit(),
+                ),
+                Text(
+                  'PIN ditampilkan terbuka. PIN pairing hanya untuk '
+                  'impor/ekspor berkas, bukan PIN pribadi staf.',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                if (error != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    error!,
+                    style: TextStyle(color: Theme.of(context).colorScheme.error),
+                  ),
+                ],
+              ],
+            ),
+            actions: [
+              TextButton(
+                key: const Key('cw-pair-cancel'),
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('Batal'),
+              ),
+              FilledButton(
+                key: const Key('cw-pair-confirm'),
+                onPressed: submit,
+                child: Text(actionLabel),
+              ),
+            ],
+          );
+        },
+      ),
+    ).whenComplete(input.dispose);
+  }
+
   /// Membuka layar undangan dari login/beranda tanpa menutup berkas temp.
   ///
   /// Dipakai juga saat perangkat sudah dipasangkan untuk menerima undangan
@@ -450,16 +521,16 @@ class _CwGateState extends State<CwGate> {
   }
 
   /// Menyimpan ulang berkas balasan pairing dari identitas tersimpan.
-  Future<void> _exportExistingResponse(String pairingPin) async {
+  Future<void> _exportExistingResponse() async {
     final service = _service;
     if (service == null || _busy) {
       return;
     }
-    if (pairingPin.trim().length < 4) {
-      await _showErrorPopup(
-        'Isi PIN pairing dari Admin (4-6 angka).',
-        messageKey: const Key('cw-pair-error'),
-      );
+    final pairingPin = await _askPairingPin(
+      title: 'Ekspor ulang berkas balasan',
+      actionLabel: 'Ekspor',
+    );
+    if (pairingPin == null || !mounted) {
       return;
     }
     setState(() {
@@ -468,7 +539,7 @@ class _CwGateState extends State<CwGate> {
       _notice = null;
     });
     try {
-      final bytes = await service.exportResponse(pairingPin: pairingPin.trim());
+      final bytes = await service.exportResponse(pairingPin: pairingPin);
       final device = service.device();
       if (!mounted || device == null) {
         return;
@@ -1330,9 +1401,9 @@ class _PairingScreen extends StatefulWidget {
 
   /// Staf lokal berkas ini (bisa dihapus per perangkat setelah konfirmasi).
   final List<CwLocalStaff> staff;
-  final Future<void> Function(String pairingPin) onPair;
+  final Future<void> Function() onPair;
   final Future<void> Function() onSave;
-  final Future<void> Function(String pairingPin) onExportResponse;
+  final Future<void> Function() onExportResponse;
   final Future<void> Function(CwLocalStaff staff) onDeleteStaff;
   final Future<void> Function() onForgetPairing;
   final VoidCallback onBack;
@@ -1342,14 +1413,6 @@ class _PairingScreen extends StatefulWidget {
 }
 
 class _PairingScreenState extends State<_PairingScreen> {
-  final _pin = TextEditingController();
-
-  @override
-  void dispose() {
-    _pin.dispose();
-    super.dispose();
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -1377,24 +1440,15 @@ class _PairingScreenState extends State<_PairingScreen> {
               children: [
                 Text(
                   alreadyPaired
-                      ? 'Impor undangan terbaru dari Pemilik/Admin untuk '
-                            'memperbarui staf dan batas sesi.'
+                      ? 'Pilih berkas undangan terbaru dari Pemilik/Admin untuk '
+                            'memperbarui staf dan batas sesi. PIN pairing '
+                            'ditanyakan setelah berkas dipilih.'
                       : 'Berkas ${_roleLabel(widget.role)} belum dipasangkan. '
-                            'Impor undangan dari Pemilik/Admin, lalu isi PIN '
-                            'pairing.',
+                            'Pilih berkas undangan dari Pemilik/Admin; PIN '
+                            'pairing ditanyakan setelah berkas dipilih.',
                 ),
                 const SizedBox(height: 12),
                 if (device == null) ...[
-                  TextField(
-                    key: const Key('cw-pair-pin'),
-                    controller: _pin,
-                    obscureText: true,
-                    keyboardType: TextInputType.number,
-                    maxLength: 6,
-                    decoration: const InputDecoration(
-                      labelText: 'PIN pairing dari Admin (4-6 angka)',
-                    ),
-                  ),
                   const Text(
                     'PIN pairing hanya untuk impor/ekspor berkas. PIN pribadi '
                     'dibuat tiap petugas.',
@@ -1402,11 +1456,9 @@ class _PairingScreenState extends State<_PairingScreen> {
                   const SizedBox(height: 8),
                   FilledButton.icon(
                     key: const Key('cw-pair-pick'),
-                    onPressed: widget.busy
-                        ? null
-                        : () => widget.onPair(_pin.text),
+                    onPressed: widget.busy ? null : widget.onPair,
                     icon: const Icon(Icons.file_open),
-                    label: const Text('Impor berkas undangan'),
+                    label: const Text('Pilih berkas undangan'),
                   ),
                 ] else ...[
                   Card(
@@ -1462,39 +1514,28 @@ class _PairingScreenState extends State<_PairingScreen> {
                           ),
                           const SizedBox(height: 4),
                           const Text(
-                            'Pilih berkas undangan, isi PIN pairing-nya, lalu '
-                            'impor.',
+                            'Pilih berkas undangan dulu; PIN pairing '
+                            'ditanyakan setelah berkas dipilih.',
                           ),
                           const SizedBox(height: 8),
-                          TextField(
-                            key: const Key('cw-pair-import-pin'),
-                            controller: _pin,
-                            obscureText: true,
-                            keyboardType: TextInputType.number,
-                            maxLength: 6,
-                            decoration: const InputDecoration(
-                              labelText: 'PIN pairing dari Admin (4-6 angka)',
-                            ),
-                          ),
                           OutlinedButton.icon(
                             key: const Key('cw-pair-import'),
-                            onPressed: widget.busy
-                                ? null
-                                : () => widget.onPair(_pin.text),
+                            onPressed: widget.busy ? null : widget.onPair,
                             icon: const Icon(Icons.file_open),
                             label: const Text('Impor undangan terbaru'),
                           ),
                           const SizedBox(height: 8),
                           const Text(
                             'Ekspor ulang berkas balasan hanya bila Admin '
-                            'meminta.',
+                            'meminta. PIN pairing ditanyakan setelah tombol '
+                            'ditekan.',
                           ),
                           const SizedBox(height: 4),
                           OutlinedButton.icon(
                             key: const Key('cw-pair-reexport'),
                             onPressed: widget.busy
                                 ? null
-                                : () => widget.onExportResponse(_pin.text),
+                                : widget.onExportResponse,
                             icon: const Icon(Icons.ios_share),
                             label: const Text('Ekspor ulang berkas balasan'),
                           ),
@@ -1695,7 +1736,7 @@ class _LoginScreenState extends State<_LoginScreen> {
 
   /// Auto-submit hanya pada 6 digit; PIN 4-5 digit memakai tombol Masuk.
   void _onPinChanged(String value) {
-    if (_pinStatus == PinDotFieldStatus.error) {
+    if (_pinStatus != PinDotFieldStatus.idle) {
       setState(() => _pinStatus = PinDotFieldStatus.idle);
     }
     if (value.length < 6) {
@@ -1710,6 +1751,14 @@ class _LoginScreenState extends State<_LoginScreen> {
   }
 
   void _onConfirmChanged(String value) {
+    final matches =
+        value.trim().length == 6 && value.trim() == _pin.text.trim();
+    final wanted = matches
+        ? PinDotFieldStatus.success
+        : PinDotFieldStatus.idle;
+    if (_confirmStatus != wanted) {
+      setState(() => _confirmStatus = wanted);
+    }
     if (value.length < 6) {
       _autoSubmitted = false;
       return;
@@ -1935,17 +1984,29 @@ class _LoginScreenState extends State<_LoginScreen> {
           const LinearProgressIndicator(),
         ],
         const SizedBox(height: 16),
-        FilledButton.icon(
-          key: Key(confirming ? 'cw-pin-confirm-submit' : 'cw-login'),
-          onPressed: widget.busy ? null : _submit,
-          icon: Icon(confirming ? Icons.check : Icons.login),
-          label: Text(
-            confirming
-                ? 'Simpan PIN'
-                : creating
-                ? 'Lanjut'
-                : 'Masuk',
-          ),
+        Builder(
+          builder: (context) {
+            final confirmComplete =
+                confirming &&
+                _confirm.text.trim().length == 6 &&
+                _confirm.text.trim() == _pin.text.trim();
+            return FilledButton.icon(
+              key: Key(confirming ? 'cw-pin-confirm-submit' : 'cw-login'),
+              onPressed: widget.busy ? null : _submit,
+              icon: Icon(
+                confirming
+                    ? (confirmComplete ? Icons.check : Icons.lock_outline)
+                    : Icons.login,
+              ),
+              label: Text(
+                confirming
+                    ? 'Simpan PIN'
+                    : creating
+                    ? 'Lanjut'
+                    : 'Masuk',
+              ),
+            );
+          },
         ),
         const SizedBox(height: 8),
         TextButton.icon(

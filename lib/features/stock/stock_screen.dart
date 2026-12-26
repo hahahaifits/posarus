@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../domain/queries/stock_queries.dart';
 import '../../domain/services/app_bootstrap.dart';
 import '../../domain/services/domain_errors.dart';
+import '../../domain/services/product_service.dart';
 import '../../domain/services/stock_service.dart';
 import '../common/keyboard_dismiss.dart';
 import '../products/money_format.dart';
@@ -159,6 +160,7 @@ class _StockScreenState extends State<StockScreen> {
                     service: _service,
                     controller: _purchase,
                     onSaved: _onSaved,
+                    productService: ProductService(session: widget.session),
                   ),
                   StockAdjustmentForm(
                     service: _service,

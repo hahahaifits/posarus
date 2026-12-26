@@ -250,7 +250,12 @@ class _PosScreenState extends State<PosScreen> {
 
   void _addProduct(ProductCatalogRow product, ProductUnitRow unit) {
     _scanDebounce?.cancel();
-    _controller.addProduct(product, unit);
+    final blocked = _controller.addProduct(product, unit);
+    if (blocked != null) {
+      setState(() => _scanError = blocked);
+      _restoreScanFocusSoon();
+      return;
+    }
     _scan.clear();
     setState(() {
       _suggestions = const [];
@@ -408,6 +413,15 @@ class _PosScreenState extends State<PosScreen> {
       headerFields: template.headerFields,
       metaOrder: template.metaOrder,
       footerFields: template.footerFields,
+      logoBase64: template.logoBase64,
+      blockOrder: template.blockOrder,
+      fontFamily: template.fontFamily,
+      fontSize: template.fontSize,
+      bold: template.bold,
+      italic: template.italic,
+      alignment: template.alignment,
+      dividerStyle: template.dividerStyle,
+      sectionSpacing: template.sectionSpacing,
     );
     await showDialog<void>(
       context: context,

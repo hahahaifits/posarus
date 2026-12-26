@@ -7,6 +7,7 @@ library;
 
 import 'package:sqlite3/sqlite3.dart';
 
+import '../../core/db/database.dart';
 import '../../core/utils/clock.dart';
 import '../../core/utils/id_gen.dart';
 import '../../core/utils/invoice_gen.dart';
@@ -48,6 +49,7 @@ final class StockPurchaseLineInput {
     required this.qty,
     required this.totalAmount,
     this.note,
+    this.sellPrice,
   });
 
   final String productId;
@@ -57,6 +59,43 @@ final class StockPurchaseLineInput {
 
   /// Catatan per baris (opsional); disimpan di `purchase_items.note`.
   final String? note;
+
+  /// Harga jual master yang dipakai saat restok; `null` = jangan ubah.
+  final int? sellPrice;
+}
+
+/// Satu baris draf restok yang tersimpan di SQLCipher lokal.
+final class RestockDraftLine {
+  const RestockDraftLine({
+    required this.productId,
+    required this.productUnitId,
+    required this.qty,
+    required this.unitCost,
+    required this.sellPrice,
+    this.note,
+  });
+
+  final String productId;
+  final String productUnitId;
+  final int qty;
+  final int unitCost;
+  final int sellPrice;
+  final String? note;
+}
+
+/// Draf batch restok yang belum disimpan sebagai dokumen pembelian.
+final class RestockDraft {
+  const RestockDraft({
+    required this.supplier,
+    required this.warehouseId,
+    required this.lines,
+  });
+
+  final String supplier;
+  final String? warehouseId;
+  final List<RestockDraftLine> lines;
+
+  bool get isEmpty => supplier.isEmpty && warehouseId == null && lines.isEmpty;
 }
 
 /// Layanan baca/tulis stok untuk layar stok.
@@ -176,6 +215,97 @@ class StockService {
     return listActiveSupplierNames(_db);
   }
 
+  /// Draf restok tersimpan, atau `null` bila belum ada.
+  ///
+  /// Draf ditulis di DB SQLCipher lokal supaya isian batch bertahan saat
+  /// pengguna pindah layar atau aplikasi ditutup.
+  RestockDraft? loadRestockDraft() {
+    requireCapability(session, Capability.viewStock);
+    final meta = _db.select(
+      'SELECT supplier, warehouse_id FROM restock_draft_meta '
+      "WHERE id = 'current'",
+    );
+    final rows = _db.select(
+      'SELECT product_id, product_unit_id, qty, unit_cost, sell_price, note '
+      'FROM restock_draft_lines ORDER BY line_no',
+    );
+    if (meta.isEmpty && rows.isEmpty) return null;
+    final draft = RestockDraft(
+      supplier: meta.isEmpty ? '' : meta.first['supplier'] as String,
+      warehouseId: meta.isEmpty
+          ? null
+          : meta.first['warehouse_id'] as String?,
+      lines: [
+        for (final row in rows)
+          RestockDraftLine(
+            productId: row['product_id'] as String,
+            productUnitId: row['product_unit_id'] as String,
+            qty: row['qty'] as int,
+            unitCost: row['unit_cost'] as int,
+            sellPrice: row['sell_price'] as int,
+            note: row['note'] as String?,
+          ),
+      ],
+    );
+    return draft.isEmpty ? null : draft;
+  }
+
+  /// Menyimpan ulang seluruh draf restok (header + baris).
+  void saveRestockDraft({
+    required String supplier,
+    required String? warehouseId,
+    required List<RestockDraftLine> lines,
+  }) {
+    requireCapability(session, Capability.manageStock);
+    final now = formatUtcIso8601(_clock.nowUtc());
+    for (final line in lines) {
+      if (line.qty <= 0) {
+        throw const StockServiceException('Jumlah draf wajib lebih dari 0.');
+      }
+      if (line.unitCost < 0 || line.sellPrice < 0) {
+        throw const StockServiceException('Harga draf tidak boleh negatif.');
+      }
+    }
+    _db.inTransaction(() {
+      _db.execute(
+        'INSERT INTO restock_draft_meta (id, supplier, warehouse_id, '
+        "updated_at) VALUES ('current', ?, ?, ?) "
+        'ON CONFLICT(id) DO UPDATE SET supplier = excluded.supplier, '
+        'warehouse_id = excluded.warehouse_id, '
+        'updated_at = excluded.updated_at',
+        [supplier.trim(), warehouseId, now],
+      );
+      _db.execute('DELETE FROM restock_draft_lines');
+      for (var index = 0; index < lines.length; index++) {
+        final line = lines[index];
+        _db.execute(
+          'INSERT INTO restock_draft_lines (line_no, product_id, '
+          'product_unit_id, qty, unit_cost, sell_price, note, created_at) '
+          'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+          [
+            index + 1,
+            line.productId,
+            line.productUnitId,
+            line.qty,
+            line.unitCost,
+            line.sellPrice,
+            line.note,
+            now,
+          ],
+        );
+      }
+    });
+  }
+
+  /// Menghapus draf restok (tombol "Kosongkan draf" / setelah simpan sukses).
+  void clearRestockDraft() {
+    requireCapability(session, Capability.manageStock);
+    _db.inTransaction(() {
+      _db.execute('DELETE FROM restock_draft_lines');
+      _db.execute('DELETE FROM restock_draft_meta');
+    });
+  }
+
   /// Restok satu baris demi kompatibilitas; lihat [purchaseBatch].
   ///
   /// Harga per unit dihitung dengan `divRoundHalfUp` agar tetap integer; total
@@ -228,6 +358,9 @@ class StockService {
       if (line.totalAmount < 0) {
         throw const StockServiceException('Total bayar tidak boleh negatif.');
       }
+      if (line.sellPrice != null && line.sellPrice! < 0) {
+        throw const StockServiceException('Harga jual tidak boleh negatif.');
+      }
       resolved.add(
         PurchaseLineInput(
           productId: line.productId,
@@ -235,6 +368,7 @@ class StockService {
           qty: line.qty,
           unitCost: divRoundHalfUp(line.totalAmount, line.qty),
           note: line.note,
+          sellPrice: line.sellPrice,
         ),
       );
     }

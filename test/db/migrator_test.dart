@@ -1,4 +1,4 @@
-import 'package:flutter_test/flutter_test.dart';
+﻿import 'package:flutter_test/flutter_test.dart';
 import 'package:kasir_app/core/db/migrations/migrator.dart';
 import 'package:kasir_app/core/db/migrations/rebuild.dart';
 import 'package:kasir_app/core/db/migrations/v001_init.dart';
@@ -6,7 +6,7 @@ import 'package:kasir_app/core/db/migrations/v002_product_price.dart';
 import 'package:kasir_app/core/db/migrations/v003_customer_phone.dart';
 import 'package:kasir_app/core/db/migrations/v004_staff_roles.dart';
 import 'package:kasir_app/core/db/migrations/v005_sync_staging.dart';
-import 'package:kasir_app/core/db/migrations/v007_purchases.dart';
+import 'package:kasir_app/core/db/migrations/v008_buy_price_and_draft.dart';
 import 'package:kasir_app/core/errors.dart';
 import 'package:sqlite3/sqlite3.dart';
 
@@ -120,7 +120,7 @@ void _seedV001Data(Database db) {
 }
 
 void main() {
-  test('migrate menaikkan user_version 0 -> 7 dan membuat 23 tabel', () {
+  test('migrate menaikkan user_version 0 -> 8 dan membuat 25 tabel', () {
     final db = sqlite3.openInMemory();
     addTearDown(db.close);
     db.execute('PRAGMA foreign_keys = ON');
@@ -129,8 +129,8 @@ void main() {
     migrate(db);
 
     expect(db.userVersion, currentSchemaVersion);
-    expect(db.userVersion, v007Version);
-    expect(_count(db, 'table'), 23);
+    expect(db.userVersion, v008Version);
+    expect(_count(db, 'table'), 25);
     expect(_count(db, 'trigger'), 26);
     expect(foreignKeyViolations(db), isEmpty);
   });
@@ -172,7 +172,7 @@ void main() {
     expect(db.userVersion, currentSchemaVersion + 1);
   });
 
-  test('migrate 1 -> 6 menjaga seluruh data v001 dan sell_price default 0', () {
+  test('migrate 1 -> 8 menjaga seluruh data v001 dan sell_price default 0', () {
     final db = sqlite3.openInMemory();
     addTearDown(db.close);
     db.execute('PRAGMA foreign_keys = ON');
@@ -208,7 +208,7 @@ void main() {
     migrate(db);
 
     expect(db.userVersion, currentSchemaVersion);
-    expect(db.userVersion, v007Version);
+    expect(db.userVersion, v008Version);
 
     // Data v001 tidak boleh berubah sedikit pun.
     expect(_rows(db, 'SELECT * FROM products ORDER BY id'), productsBefore);
@@ -233,12 +233,16 @@ void main() {
     final unitsAfter = _rows(
       db,
       'SELECT id, product_id, name, barcode, conversion_factor, is_base_unit, '
-      'created_at, updated_at, sell_price FROM product_units ORDER BY id',
+      'created_at, updated_at, sell_price, buy_price FROM product_units '
+      'ORDER BY id',
     );
     expect(unitsAfter, hasLength(unitsBefore.length));
     for (var index = 0; index < unitsBefore.length; index++) {
       expect(unitsAfter[index]['sell_price'], 0);
-      final withoutPrice = {...unitsAfter[index]}..remove('sell_price');
+      expect(unitsAfter[index]['buy_price'], 0);
+      final withoutPrice = {...unitsAfter[index]}
+        ..remove('sell_price')
+        ..remove('buy_price');
       expect(withoutPrice, unitsBefore[index]);
     }
 
@@ -259,7 +263,7 @@ void main() {
 
     expect(foreignKeyViolations(db), isEmpty);
     expect(db.select('PRAGMA integrity_check').first.columnAt(0), 'ok');
-    expect(db.select('PRAGMA user_version').first.columnAt(0), 7);
+    expect(db.select('PRAGMA user_version').first.columnAt(0), 8);
   });
 
   test('migrate 2 -> 6 menormalkan phone dan memasang batas unik', () {
@@ -310,7 +314,7 @@ void main() {
 
     migrate(db);
 
-    expect(db.userVersion, v007Version);
+    expect(db.userVersion, v008Version);
     expect(
       _rows(
         db,
@@ -381,7 +385,7 @@ void main() {
 
     migrate(db);
 
-    expect(db.userVersion, v007Version);
+    expect(db.userVersion, v008Version);
     expect(_rows(db, 'SELECT id, name, role FROM staff_users ORDER BY id'), [
       {'id': 's1', 'name': 'Admin', 'role': 'owner'},
       {'id': 's2', 'name': 'Kasir', 'role': 'cashier'},
@@ -451,7 +455,7 @@ void main() {
 
     migrate(db);
 
-    expect(db.userVersion, v007Version);
+    expect(db.userVersion, v008Version);
     expect(
       _rows(
         db,

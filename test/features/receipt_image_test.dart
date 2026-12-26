@@ -95,4 +95,50 @@ void main() {
     expect(_pngHeight(noFooterFields!), _pngHeight(blankNote!));
     expect(_pngHeight(withFooter!), greaterThan(_pngHeight(blankNote)));
   });
+
+  testWidgets('template tampilan lanjutan tetap menghasilkan PNG', (
+    WidgetTester tester,
+  ) async {
+    final advanced = await tester.runAsync(
+      () => renderReceiptPng(
+        ReceiptImageData(
+          storeName: 'Warung Ari',
+          invoiceNumber: 'AB12-261222-0002',
+          cashierName: 'Siti',
+          printedAtLabel: '23 Des 2026 11:32',
+          footer: 'Terima kasih',
+          lines: const [
+            ReceiptImageLine(
+              productName: 'Produk 1',
+              unitName: 'pcs',
+              qty: 2,
+              unitPrice: 5000,
+              lineTotal: 10000,
+            ),
+          ],
+          totalAmount: 10000,
+          paidAmount: 20000,
+          changeAmount: 10000,
+          blockOrder: const [
+            ReceiptBlock.items,
+            ReceiptBlock.header,
+            ReceiptBlock.meta,
+            ReceiptBlock.totals,
+            ReceiptBlock.footer,
+          ],
+          fontFamily: ReceiptFontFamily.mono,
+          fontSize: 22,
+          bold: true,
+          italic: true,
+          alignment: ReceiptAlignment.center,
+          dividerStyle: ReceiptDividerStyle.double_,
+          sectionSpacing: 20,
+        ),
+      ),
+    );
+
+    expect(advanced, isNotNull);
+    expect(_pngHeight(advanced!), greaterThan(0));
+    expect(ByteData.sublistView(advanced).getUint32(16), 1200);
+  });
 }

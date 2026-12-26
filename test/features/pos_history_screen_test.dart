@@ -223,6 +223,57 @@ void main() {
     expect(find.byType(Dialog), findsNothing);
   });
 
+  testWidgets('riwayat dipaginasi 50 baris dan tombol halaman dinonaktifkan '
+      'di ujung', (WidgetTester tester) async {
+    final service = PosService(session: setup.session);
+    for (var index = 0; index < 54; index++) {
+      service.checkout(
+        transactionId: service.newDraftId(),
+        lines: [
+          PosCheckoutLine(
+            productId: product.id,
+            productUnitId: product.baseUnit!.id,
+            qty: 1,
+            unitPrice: 5000,
+          ),
+        ],
+        paidAmount: 5000,
+      );
+    }
+
+    await pumpHistory(tester);
+
+    expect(service.recentTransactions(offset: 50), hasLength(5));
+    expect(find.text(sale.invoiceNumber), findsNothing);
+    expect(find.byKey(const Key('history-page-1')), findsOneWidget);
+    expect(find.byKey(const Key('history-page-2')), findsOneWidget);
+    final prev = tester.widget<IconButton>(
+      find.byKey(const Key('history-page-prev')),
+    );
+    final next = tester.widget<IconButton>(
+      find.byKey(const Key('history-page-next')),
+    );
+    expect(prev.onPressed, isNull);
+    expect(next.onPressed, isNotNull);
+
+    await tester.tap(find.byKey(const Key('history-page-next')));
+    await tester.pumpAndSettle();
+
+    expect(find.text(sale.invoiceNumber), findsOneWidget);
+    expect(
+      tester
+          .widget<IconButton>(find.byKey(const Key('history-page-prev')))
+          .onPressed,
+      isNotNull,
+    );
+    expect(
+      tester
+          .widget<IconButton>(find.byKey(const Key('history-page-next')))
+          .onPressed,
+      isNull,
+    );
+  });
+
   testWidgets('desktop: klik kanan kartu menampilkan menu Rincian dan Void', (
     WidgetTester tester,
   ) async {

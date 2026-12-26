@@ -226,7 +226,14 @@ class _ContinuousScanScreenState extends State<ContinuousScanScreen> {
       );
       return;
     }
-    widget.controller.addProduct(product, unit);
+    final blocked = widget.controller.addProduct(product, unit);
+    if (blocked != null) {
+      unawaited(HapticFeedback.heavyImpact());
+      _setFeedback(
+        _ScanFeedback(kind: _FeedbackKind.notFound, message: blocked),
+      );
+      return;
+    }
     unawaited(HapticFeedback.mediumImpact());
     final line = _lineFor(product.id, unit.id);
     final stock = line == null ? null : widget.controller.stockFor(line);

@@ -72,6 +72,55 @@ void main() {
     });
   });
 
+  test('tampilan lanjutan: baku tidak aktif, nilai sah dibaca, nilai liar '
+      'dijepit', () {
+    expect(const ReceiptTemplate().isAdvancedCustomized, isFalse);
+
+    final parsed = ReceiptTemplate.fromValues(
+      logoBase64: '  QUJD  ',
+      blockOrder: 'items,header,meta,totals,footer,totals',
+      fontFamily: 'mono',
+      fontSize: '99',
+      bold: '1',
+      italic: '1',
+      alignment: 'center',
+      dividerStyle: 'dashed',
+      sectionSpacing: '999',
+    );
+    expect(parsed.logoBase64, 'QUJD');
+    expect(parsed.isAdvancedCustomized, isTrue);
+    expect(parsed.blockOrder, [
+      ReceiptBlock.items,
+      ReceiptBlock.header,
+      ReceiptBlock.meta,
+      ReceiptBlock.totals,
+      ReceiptBlock.footer,
+    ]);
+    expect(parsed.fontFamily, ReceiptFontFamily.mono);
+    expect(parsed.fontSize, kReceiptMaxFontSize);
+    expect(parsed.bold, isTrue);
+    expect(parsed.italic, isTrue);
+    expect(parsed.alignment, ReceiptAlignment.center);
+    expect(parsed.dividerStyle, ReceiptDividerStyle.dashed);
+    expect(parsed.sectionSpacing, kReceiptMaxSectionSpacing);
+
+    final fallback = ReceiptTemplate.fromValues(
+      blockOrder: '',
+      fontFamily: 'tinggi',
+      fontSize: 'abc',
+      alignment: 'bawah',
+      dividerStyle: 'zigzag',
+      sectionSpacing: 'x',
+    );
+    expect(fallback.isAdvancedCustomized, isFalse);
+    expect(fallback.blockOrder, kReceiptDefaultBlockOrder);
+    expect(fallback.fontFamily, ReceiptFontFamily.sans);
+    expect(fallback.fontSize, 15);
+    expect(fallback.alignment, ReceiptAlignment.left);
+    expect(fallback.dividerStyle, ReceiptDividerStyle.line);
+    expect(fallback.sectionSpacing, 12);
+  });
+
   test('urutan meta hanya dua pilihan dan nilai lama jatuh ke baku', () {
     expect(ReceiptMetaOrder.fromValue(null), ReceiptMetaOrder.invoiceFirst);
     expect(ReceiptMetaOrder.fromValue('lain'), ReceiptMetaOrder.invoiceFirst);

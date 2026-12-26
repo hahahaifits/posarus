@@ -49,6 +49,12 @@ class _CwPosScreenState extends State<CwPosScreen> {
   String? _notice;
   bool _busy = false;
 
+  /// True bila uang dibayar diisi lewat tombol **Uang Pas**.
+  ///
+  /// Selama aktif, setiap perubahan isi keranjang menulis ulang nominal agar
+  /// kembalian tetap nol; nominal cepat lain membatalkan mode ini.
+  bool _exactCash = false;
+
   @override
   void initState() {
     super.initState();
@@ -91,6 +97,31 @@ class _CwPosScreenState extends State<CwPosScreen> {
     return total;
   }
 
+  /// Menjaga nominal **Uang Pas** tetap sama dengan total keranjang terbaru.
+  ///
+  /// Dipanggil di dalam `setState` setiap isi keranjang berubah.
+  void _syncExactCash() {
+    if (!_exactCash || _method != 'cash') return;
+    if (_cart.isEmpty) {
+      _paid.clear();
+    } else {
+      _paid.text = _total.toString();
+    }
+  }
+
+  void _applyQuickCash(int? nominal) {
+    setState(() {
+      _error = null;
+      if (nominal == null) {
+        _exactCash = true;
+        _paid.text = _total.toString();
+      } else {
+        _exactCash = false;
+        _paid.text = nominal.toString();
+      }
+    });
+  }
+
   Future<void> _addProduct(
     CwCatalogProduct product, {
     CwCatalogUnit? scannedUnit,
@@ -118,6 +149,7 @@ class _CwPosScreenState extends State<CwPosScreen> {
       } else {
         _cart.add(_CartLine(product: product, unit: unit, qty: 1));
       }
+      _syncExactCash();
     });
   }
 
@@ -191,17 +223,22 @@ class _CwPosScreenState extends State<CwPosScreen> {
       } else {
         _cart[index] = line.copyWith(qty: next);
       }
+      _syncExactCash();
     });
   }
 
   void _removeLine(_CartLine line) {
-    setState(() => _cart.remove(line));
+    setState(() {
+      _cart.remove(line);
+      _syncExactCash();
+    });
   }
 
   void _clearCart() {
     setState(() {
       _cart.clear();
       _paid.clear();
+      _exactCash = false;
       _error = null;
     });
   }
@@ -249,6 +286,7 @@ class _CwPosScreenState extends State<CwPosScreen> {
         _busy = false;
         _cart.clear();
         _paid.clear();
+        _exactCash = false;
       });
       _reload();
       setState(
@@ -300,6 +338,15 @@ class _CwPosScreenState extends State<CwPosScreen> {
       headerFields: template.headerFields,
       metaOrder: template.metaOrder,
       footerFields: template.footerFields,
+      logoBase64: template.logoBase64,
+      blockOrder: template.blockOrder,
+      fontFamily: template.fontFamily,
+      fontSize: template.fontSize,
+      bold: template.bold,
+      italic: template.italic,
+      alignment: template.alignment,
+      dividerStyle: template.dividerStyle,
+      sectionSpacing: template.sectionSpacing,
     );
     final caption = 'Struk ${outcome.invoiceNumber}';
     return showDialog<void>(
@@ -336,12 +383,6 @@ class _CwPosScreenState extends State<CwPosScreen> {
             tooltip: 'Riwayat penjualan hari ini',
             onPressed: _busy ? null : _openHistory,
             icon: const Icon(Icons.history_rounded),
-          ),
-          IconButton(
-            key: const Key('cw-pos-refresh'),
-            tooltip: 'Muat ulang katalog',
-            onPressed: _busy ? null : _reload,
-            icon: const Icon(Icons.refresh),
           ),
         ],
       ),
@@ -515,7 +556,10 @@ class _CwPosScreenState extends State<CwPosScreen> {
                                 selected: _method == method,
                                 onSelected: _busy
                                     ? null
-                                    : (_) => setState(() => _method = method),
+                                    : (_) => setState(() {
+                                        _method = method;
+                                        _exactCash = false;
+                                      }),
                               ),
                           ],
                         ),
@@ -526,9 +570,36 @@ class _CwPosScreenState extends State<CwPosScreen> {
                             controller: _paid,
                             keyboardType: TextInputType.number,
                             inputFormatters: const [RupiahInputFormatter()],
+                            onChanged: (_) => setState(() => _error = null),
                             decoration: const InputDecoration(
                               labelText: 'Uang dibayar',
                             ),
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 4,
+                            children: [
+                              ActionChip(
+                                key: const Key('cw-pos-exact-cash'),
+                                label: const Text('Uang Pas'),
+                                onPressed: _busy || _cart.isEmpty
+                                    ? null
+                                    : () => _applyQuickCash(null),
+                              ),
+                              for (final nominal in const [
+                                20000,
+                                50000,
+                                100000,
+                              ])
+                                ActionChip(
+                                  key: Key('cw-pos-cash-$nominal'),
+                                  label: Text(formatRupiah(nominal)),
+                                  onPressed: _busy || _cart.isEmpty
+                                      ? null
+                                      : () => _applyQuickCash(nominal),
+                                ),
+                            ],
                           ),
                         ],
                         const SizedBox(height: 12),
