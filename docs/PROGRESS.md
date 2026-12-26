@@ -61,8 +61,17 @@ batch restok wajib pemasok + dokumen pembelian (skema v007), riwayat batch,
 pembayaran QRIS/transfer, dan struk `C&W` yang setara `O&A` juga perubahan
 besar, jadi angka titik ke-2 naik dan build number naik. `pubspec.yaml`,
 `kAppVersion`, tes info sistem, fixture paket, dan README disinkronkan. APK
-arm64 owner/cw dipasang langsung ke perangkat pemilik untuk uji; tag dan rilis
-GitHub `v1.3` **belum** dibuat sampai pemilik menyatakan lulus uji.
+arm64 owner/cw dipasang langsung ke perangkat pemilik untuk uji. Rilis
+`1.4.0+22` menggantikan versi ini sebelum ada tag, jadi tag dan rilis GitHub
+`v1.3` tidak dibuat.
+
+**Versi `1.4.0+22` (disetujui pemilik 26 Des 2026):** batch 8 butir (uang
+cepat `C&W`, riwayat `C&W` setara `O&A`, pairing dua halaman, centang PIN baru,
+dropdown Supplier/Kategori, Android potret, halaman Audit berkelompok) mengubah
+alur pengguna, jadi angka titik ke-2 naik dan build number naik. `pubspec.yaml`,
+`kAppVersion`, tes info sistem, dan README disinkronkan. Build uji Android +
+Windows disiapkan untuk pemilik; tag dan rilis GitHub `v1.4` **belum** dibuat
+sampai pemilik menyatakan lulus uji.
 
 ## Bagian 0: Scaffold proyek, folder, dependensi ✅
 - Proyek Flutter `kasir_app`: folder `docs/ spike/ lib/core lib/domain lib/features test/`.
@@ -2472,6 +2481,75 @@ paket baru, tanpa `MethodChannel`/NDK kustom, dan tanpa menyentuh
   dibuat aplikasi.
 - **Belum:** uji alur penuh di perangkat oleh pemilik, lalu tag + rilis GitHub
   `v1.3` dan artefak `D:\Posarus-dist\1.3.0+21\` setelah lulus uji.
+
+### Batch permintaan pemilik 26 Des 2026 (8 butir, lulus uji pemilik)
+- **Uang cepat `C&W`:** tombol **Uang Pas**, **Rp 20.000**, **Rp 50.000**, dan
+  **Rp 100.000** mengisi kolom dibayar. Mode Uang Pas menulis ulang nominal
+  setiap isi keranjang berubah (tambah/qty/hapus) supaya kembalian tetap nol;
+  nominal cepat lain, ganti metode bayar, bayar, dan kosongkan keranjang
+  membatalkan mode itu.
+- **Tanpa ikon segarkan di `C&W`:** ikon segarkan dihapus dari layar Katalog,
+  Kasir, Gudang, dan Riwayat. Data tetap dimuat ulang otomatis saat layar
+  dibuka atau berubah.
+- **Riwayat `C&W` setara `O&A`:** tata letak kartu, halaman **Rincian**,
+  tombol **Salin Struk** dan **Bagikan Struk**, status Void, serta paginasi 50
+  baris (Sebelumnya/nomor/berikutnya) mengikuti layar Riwayat `O&A`.
+- **Pairing dua halaman:** undangan `O&A` dipisah menjadi halaman 1
+  perangkat+staf (hanya **Batal** dan **Lanjut**) dan halaman 2 PIN pairing
+  terbuka (**Batal**, **Sebelumnya**, **Buat undangan**); isian halaman 1
+  dipertahankan. `C&W` dibalik: pilih berkas undangan dulu, lalu popup
+  konfirmasi berisi PIN terbuka.
+- **Centang PIN baru `C&W`:** centang sukses hanya muncul pada isian konfirmasi
+  saat sudah 6 digit dan sama persis dengan PIN baru; isian PIN pertama tidak
+  menampilkan centang sukses. Ikon tombol **Simpan PIN** ikut berubah.
+- **Dropdown Supplier/Kategori:** `DynamicChoiceField` bersama menampilkan
+  dropdown saat data tersimpan sudah ada, tombol **+** untuk menambah entri
+  baru yang langsung terpilih, dan tetap `TextField` biasa saat daftar kosong.
+  Dipakai di form produk (`O&A`), restok (`O&A`), serta pemasok dan kategori
+  barang baru di Gudang `C&W`.
+- **Android terkunci potret:** `android:screenOrientation="portrait"` pada
+  `MainActivity`; Windows tidak berubah.
+- **Halaman Audit `O&A`:** kelompok lipat tertutup untuk **Gudang** (Barang
+  Baru, Barang Masuk per Supplier, Penyesuaian/Transfer) dan **Kasir**
+  (Tanggal lalu Jam/Shift). UUID perangkat/gudang/staf/void diganti kode
+  perangkat, nama gudang/staf, dan nomor invoice; label teknis menjadi
+  Penjualan/Restok/Menunggu Tinjauan; setiap kelompok memuat 5 baris dulu
+  dengan tombol **Muat lagi**.
+- **Verifikasi:** `flutter analyze` = **No issues found!**; `flutter test` =
+  **834/834 lulus**. Tes baru: uang cepat + Uang Pas ikut keranjang, riwayat
+  `C&W` (rincian/salin/paginasi), centang PIN baru, pairing dua halaman,
+  dropdown Supplier/Kategori, dan kelompok Audit (nama menggantikan UUID,
+  Muat lagi per kelompok).
+- **Rilis `1.4.0+22` (disetujui dan lulus uji pemilik 26 Des 2026):**
+  perubahan alur pengguna (pairing dua halaman, halaman Audit baru, riwayat
+  `C&W`) termasuk perubahan besar, jadi angka titik ke-2 naik dan build number
+  naik. `pubspec.yaml`, `kAppVersion`, tes info sistem, dan README
+  disinkronkan. Artefak di `D:\Posarus-dist\1.4.0+22\`:
+  `android\posarus-owner-1.4.0+22-arm64.apk`,
+  `android\posarus-cw-1.4.0+22-arm64.apk`, `windows-owner\`, `windows-cw\`,
+  `README.md`, dan `README-uji.md`. APK `versionName` `1.4.0`, `versionCode`
+  `2022`, Windows `ProductVersion` `1.4.0+22`; kedua APK dipasang lewat
+  `adb install -r` dan terpasang di perangkat pemilik. Tag `v1.4` dibuat pada
+  commit rilis ini dan kedua APK plus `posarus-windows-1.4.0+22.zip`
+  disiapkan sebagai aset rilis GitHub `v1.4`.
+
+### Fitur pendamping di rilis 1.4.0+22
+- **Harga beli opsional:** `product_units.buy_price` (skema v008) diisi di
+  form produk, baris restok, dan penyesuaian stok; boleh kosong bila modalnya
+  belum diketahui. Restok juga mencatat `purchase_items.sell_price` per baris
+  supaya harga jual yang dipakai saat itu tersimpan.
+- **Draf restok tahan tutup:** `restock_draft_meta` + `restock_draft_lines`
+  menyimpan pemasok, gudang, dan baris yang sedang diisi (debounce 300 ms);
+  form memulihkannya saat dibuka dan menghapusnya setelah simpan sukses atau
+  tombol **Kosongkan draf**.
+- **Tampilan struk lanjutan:** Pengaturan menyimpan logo, urutan blok,
+  keluarga dan ukuran huruf, tebal/miring, perataan, gaya garis, serta jarak
+  antar bagian; struk gambar PNG dan struk teks memakai setelan yang sama.
+- **Riwayat penjualan `O&A`:** 50 baris per halaman dengan navigasi nomor
+  halaman, ditambah halaman rincian, **Salin Struk**, dan **Bagikan Struk**.
+  Tata letak ini menjadi acuan riwayat `C&W` di butir 3.
+- **Cari barcode di penyesuaian stok:** kolom barcode dan tombol kamera
+  memilih produk dari barcode satuan mana pun.
 
 ### Pasca-v1.0
 - **Bagian 8.5 - SELESAI 24 Des 2026 (dikerjakan sebelum v1.0):** Cetak struk

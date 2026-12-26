@@ -1,7 +1,7 @@
 # Posarus
 
-![Version](https://img.shields.io/badge/version-1.3.0%2B21-darkgreen)
-![Stage](https://img.shields.io/badge/stage-1.3.0-brightgreen)
+![Version](https://img.shields.io/badge/version-1.4.0%2B22-darkgreen)
+![Stage](https://img.shields.io/badge/stage-1.4.0-brightgreen)
 ![Platform](https://img.shields.io/badge/platform-Android%20%7C%20Windows-lightgrey)
 ![Framework](https://img.shields.io/badge/built%20with-Flutter-02569B)
 
@@ -9,7 +9,7 @@
 
 Built with Flutter for **Android and Windows**, Posarus keeps shop data on the device in an encrypted database. Core point-of-sale features do not require an account, server, or internet connection.
 
-> **Version in this branch:** `1.3.0+21` (not published yet)
+> **Version in this branch:** `1.4.0+22` (not published yet)
 >
 > Latest published release: `1.1.0+18`, the first stable release line for
 > Android and Windows, with a dashboard home, drawer navigation, and split
@@ -19,10 +19,13 @@ Built with Flutter for **Android and Windows**, Posarus keeps shop data on the d
 > packet with its own per-installation Ed25519 key; the public key travels in
 > the pairing invitation, and its fingerprint appears in Settings -> System
 > Info. It also carries the store timezone and the store receipt profile
-> through pairing and catalog imports. The `1.3.0+21` line adds a standalone
-> catalog menu for both C&W roles, supplier-first restock batches backed by a
-> new purchase ledger, QRIS/transfer payments in O&A, batch history for C&W,
-> and C&W receipts that match O&A.
+> through pairing and catalog imports. The `1.4.0+22` line adds two-page
+> device pairing, a grouped Audit page with readable names, quick-cash buttons
+> and O&A-style history in C&W, shared supplier/category pickers, and a
+> portrait-locked Android build. It also includes the standalone catalog menu
+> for both C&W roles, supplier-first restock batches backed by a new purchase
+> ledger, QRIS/transfer payments in O&A, batch history for C&W, and C&W
+> receipts that match O&A.
 
 ## Download
 
